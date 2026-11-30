@@ -77,7 +77,7 @@ function tablesIn(file: string): string[] {
 }
 
 describe('run, on SQLite', () => {
-  it('compiles Cypher to SQLite\'s SQL, and gives each node, relationship and path whole', async () => {
+  it('compiles Cypher to SQLite\'s SQL, and gives each node and relationship whole', async () => {
     const connection = on(await graphFile())
     const result = await run(connection, 'MATCH (a)-[r:KNOWS]->(b) RETURN a, r, b.name AS name')
     expect(result.columns).toEqual(['a', 'r', 'name'])
@@ -86,10 +86,79 @@ describe('run, on SQLite', () => {
       { kind: 'relationship', relationship: { id: '1', type: 'KNOWS', from: '1', to: '2', properties: { since: 2001 } } },
       { kind: 'value', value: 'Bo' },
     ]])
-    const path = await run(connection, 'MATCH p = ()-->() RETURN p')
-    expect(path.rows[0]![0]).toMatchObject({ kind: 'path', nodes: [{ id: '1' }, { id: '2', labels: ['Person', 'Pet'] }], relationships: [{ id: '1' }] })
     const listed = await run(connection, 'MATCH (n:Person) RETURN collect(n) AS people')
     expect(listed.graph.nodes.map(n => n.id).sort()).toEqual(['1', '2'])
+  })
+
+  it('refuses a path, saying what to return in its place, and gives its nodes and relationships whole', async () => {
+    const connection = on(await graphFile())
+    await expect(run(connection, 'MATCH p = ()-->() RETURN p')).rejects.toThrow(/use nodes\(p\), relationships\(p\)/)
+    const { graph } = await run(connection, 'MATCH p = ()-->() RETURN nodes(p) AS ns, relationships(p) AS rs')
+    expect(graph.nodes.map(n => n.labels)).toEqual([['Person'], ['Person', 'Pet']])
+    expect(graph.relationships).toEqual([{ id: '1', type: 'KNOWS', from: '1', to: '2', properties: { since: 2001 } }])
+  })
+
+  it.each([
+    ['a comment after it', "MATCH (n:Pet) RETURN n // the pet", ['n'], 1],
+    ['a semicolon after it', 'MATCH (n) RETURN n;', ['n'], 2],
+    ['a comment after a semicolon', 'MATCH (n:Pet) RETURN n; // the pet', ['n'], 1],
+    ['names that need quoting', 'MATCH (n:Pet) RETURN n AS `the pet`', ['the pet'], 1],
+    ['names that hold a backtick', 'MATCH (n:Pet) RETURN n AS `a``b`', ['a`b'], 1],
+    ['an item with no alias', 'MATCH (n:Pet) RETURN n, n.name', ['n', 'n.name'], 1],
+    ['a star', 'MATCH (b)<-[r]-(a) RETURN *', ['a', 'b', 'r'], 1],
+    ['a UNION', 'MATCH (n:Pet) RETURN n UNION MATCH (n:Person) RETURN n', ['n'], 2],
+    ['a list of nodes and a list of relationships', 'MATCH (a)-[r]->(b) RETURN [a, b] AS ns, collect(r) AS rs', ['ns', 'rs'], 1],
+    ['a node that is not there', 'OPTIONAL MATCH (n:Nobody) RETURN n', ['n'], 1],
+    ['a variable of the name the studio gives a list item', 'MATCH (studio_x:Pet) RETURN collect(studio_x) AS studio_x', ['studio_x'], 1],
+  ])('runs a statement with %s', async (_, statement, columns, rows) => {
+    const result = await run(on(await graphFile()), statement)
+    expect(result.columns).toEqual(columns)
+    expect(result.rows).toHaveLength(rows)
+    const kinds = JSON.stringify(result.rows)
+    expect(kinds).toMatch(/"kind":"(node|null)"/)
+    expect(result.graph.relationships.every(r => r.from === '1' && r.to === '2')).toBe(true)
+  })
+
+  it('never takes a semicolon or a comment mark in a text or a quoted name for the statement\'s end', async () => {
+    const result = await run(on(await graphFile()), "MATCH (n:Pet) RETURN n, 'a;//' AS `x;/*` /* done; */ ;")
+    expect(result.columns).toEqual(['n', 'x;/*'])
+    expect(result.rows[0]).toMatchObject([{ kind: 'node' }, { kind: 'value', value: 'a;//' }])
+  })
+
+  it.each([[false, 'MATCH (n) RETURN n'], [true, "CREATE (:Person {name: 'x'})"]])(
+    'refuses a graph kept in an earlier layout, and changes nothing in it (writes: %s)', async (writes, statement) => {
+      const file = await graphFile()
+      const db = new DatabaseSync(file)
+      // The stamp an application's manager gives a store, as an earlier layout's was.
+      db.exec(`INSERT INTO drivine_node (labels, props) VALUES ('["DrivineStore"]', '{"key":"singleton","storeId":"s","engine":"SQLITE","layout":1}')`)
+      db.close()
+      const before = written(file)
+      const connection = on(file, { allowWrites: true })
+      const refusal = run(connection, statement, {}, 10, { writes })
+      await expect(refusal).rejects.toThrow(StatementError)
+      await expect(refusal).rejects.toThrow(/layout/)
+      await expect(readSql(connection, 'SELECT 1')).rejects.toThrow(/layout/)
+      expect(written(file)).toEqual(before)
+    })
+
+  it('runs no statement twice: one that writes adds what it adds once, whatever it returns', async () => {
+    const connection = on(await graphFile(), { allowWrites: true })
+    for (const tail of ['', ' RETURN c', ' RETURN c.name AS name', ' RETURN *', ' RETURN collect(c) AS cs;']) {
+      await run(connection, `CREATE (c:Cat {name: $name})${tail}`, { name: 'Cy' }, 10, { writes: true })
+    }
+    expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 5 }]])
+  })
+
+  it('keeps the order and the limit of the statement', async () => {
+    const connection = on(await graphFile())
+    const names = async (statement: string) => (await run(connection, statement)).graph.nodes.map(n => n.properties.name)
+    expect(await names('MATCH (n) RETURN n ORDER BY n.name DESC')).toEqual(['Bo', 'Ann'])
+    expect(await names('MATCH (n) RETURN n ORDER BY n.name DESC SKIP 1 LIMIT 1')).toEqual(['Ann'])
+  })
+
+  it('binds a map whose keys start with a dollar, as the compiler\'s tags do', async () => {
+    const result = await run(on(await graphFile()), "RETURN $m['$float'] AS v", { m: { $float: 'x' } })
+    expect(result.rows).toEqual([[{ kind: 'value', value: 'x' }]])
   })
 
   it('binds a statement\'s parameters, where it reads and where it writes', async () => {
@@ -181,7 +250,8 @@ describe('run, on SQLite', () => {
     const file = await graphFile('movies')
     await expect(check(on(file, { graph: 'movies' }))).resolves.toMatchObject({ milliseconds: expect.any(Number) })
     await expect(check(on(file))).rejects.toThrow(/no graph drivine/)
-    expect(tablesIn(file)).toEqual(['movies_edge', 'movies_node', 'movies_schema'])
+    expect(tablesIn(file)).toEqual(expect.arrayContaining(['movies_edge', 'movies_node', 'movies_schema']))
+    expect(tablesIn(file).filter(name => name.startsWith('drivine'))).toEqual([])
   })
 
   it('says a file that is not SQLite\'s is not', async () => {

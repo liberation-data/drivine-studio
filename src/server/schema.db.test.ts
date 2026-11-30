@@ -35,7 +35,9 @@ describe('the schema of a graph on Postgres', () => {
       id: 'schema-postgres', name: 'Postgres', type: 'POSTGRES', host: container.getHost(), port: container.getMappedPort(5432),
       user: 'studio', password: 'studio-test-pass', database: 'studio', source: 'studio', allowWrites: true,
     }
-    // A small graph, written as the Cypher window writes, which also has Drivine make the tables.
+    // The tables are made as an application's first connection makes them: the studio makes none.
+    await (await (await providerFor(connection)).connect()).release()
+    // A small graph, written as the Cypher window writes.
     await run(connection, "CREATE (:Person {name: 'Keanu', born: 1964})-[:ACTED_IN {roles: ['Neo']}]->(:Movie {title: 'The Matrix'})", {}, 10, { writes: true })
   }, 400_000)
 

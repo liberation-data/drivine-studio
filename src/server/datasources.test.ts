@@ -1,4 +1,4 @@
-import { DatabaseRegistry, DatabaseType } from '@liberation-data/drivine'
+import { DatabaseRegistry, DatabaseType, OracleGraph, PostgresGraph } from '@liberation-data/drivine'
 import neo4j from 'neo4j-driver'
 import { describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
@@ -12,11 +12,17 @@ describe('run', () => {
     ['POSTGRES', 'MATCH (p) DETACH DELETE p'],
     ['ORACLE', "MERGE (:Intruder {name: 'x'})"],
     ['ORACLE', 'MATCH (p) CALL { WITH p REMOVE p:Person } RETURN p'],
-    ['ORACLE', "MATCH (p) RETURN p.name AS n UNION MATCH (q) FOREACH (x IN [1] | SET q.x = x) RETURN q.name AS n"],
   ] as const)('refuses a statement that writes on %s, before connecting: %s', async (type, statement) => {
     const connection: Connection = { id: type, name: type, type, host: 'nowhere.invalid', database: 'db', source: 'studio' }
     await expect(run(connection, statement)).rejects.toThrow(StatementError)
     await expect(run(connection, statement)).rejects.toThrow(/^The studio reads and never writes.* a statement that writes .* is not sent\.$/)
+  })
+
+  it.each(['POSTGRES', 'ORACLE', 'SQLITE'] as const)('refuses a write in a UNION on %s, which Drivine does not compile', async type => {
+    const connection: Connection = { id: `union-${type}`, name: type, type, host: 'nowhere.invalid', database: '/nowhere/db', source: 'studio' }
+    const statement = 'MATCH (p) RETURN p.name AS n UNION MATCH (q) FOREACH (x IN [1] | SET q.x = x) RETURN q.name AS n'
+    await expect(run(connection, statement)).rejects.toThrow(StatementError)
+    await expect(run(connection, statement)).rejects.toThrow(/^A write in a UNION/)
   })
 
   it.each(['POSTGRES', 'ORACLE'] as const)('says where a statement is not Cypher, or is Cypher Drivine does not compile, on %s, before connecting', async type => {
@@ -29,19 +35,19 @@ describe('run', () => {
     await expect(run(connection, 'MATCH (n) RETURN n UNION MATCH (m) RETURN m')).rejects.toThrow(/Each query of a UNION returns the same names/)
   })
 
-  it('never connects on Oracle as Drivine\'s provider does, which makes the graph\'s tables, if it cannot find the pool', async () => {
-    const connection: Connection = { id: 'oracle-no-pool', name: 'Oracle', type: 'ORACLE', host: 'nowhere.invalid', database: 'db', source: 'studio' }
-    const probe = DatabaseRegistry.getInstance().builder().withType(DatabaseType.ORACLE).host('nowhere.invalid').databaseName('db')
-      .register('oracle-no-pool-probe')
-    const Provider = Object.getPrototypeOf(probe) as { poolOf?: unknown; connect: () => Promise<unknown> }
-    const poolOf = Provider.poolOf
+  it.each(['POSTGRES', 'ORACLE'] as const)('never connects on %s as Drivine\'s provider does, which makes the graph\'s tables, if it has no other way', async type => {
+    const connection: Connection = { id: `${type}-no-way`, name: type, type, host: 'nowhere.invalid', database: 'db', source: 'studio' }
+    const probe = DatabaseRegistry.getInstance().builder().withType(type as DatabaseType).host('nowhere.invalid').databaseName('db')
+      .register(`${type}-no-way-probe`)
+    const Provider = Object.getPrototypeOf(probe) as { connectUnjudged?: unknown; connect: () => Promise<unknown> }
+    const connectUnjudged = Provider.connectUnjudged
     const connect = vi.spyOn(Provider, 'connect')
-    delete Provider.poolOf
+    delete Provider.connectUnjudged
     try {
-      await expect(run(connection, 'MATCH (n) RETURN n')).rejects.toThrow(/keeps its Oracle pool where the studio cannot find it/)
+      await expect(run(connection, 'MATCH (n) RETURN n')).rejects.toThrow(/has no connection that makes nothing/)
       expect(connect).not.toHaveBeenCalled()
     } finally {
-      Provider.poolOf = poolOf
+      Provider.connectUnjudged = connectUnjudged
       connect.mockRestore()
       await forget(connection.id)
       await probe.end()
@@ -60,16 +66,16 @@ describe('run', () => {
     const rollback = vi.fn(async () => undefined)
     // Postgres's session is Drivine's connection; Oracle's is oracledb's own, from the pool, which the studio wraps.
     const spy = type === 'POSTGRES'
-      ? vi.spyOn(Provider as { connect: () => Promise<unknown> }, 'connect').mockResolvedValue({
+      ? vi.spyOn(Provider as { connectUnjudged: () => Promise<unknown> }, 'connectUnjudged').mockResolvedValue({
         startTransaction: async () => undefined,
-        query: async () => [],
-        openCursor: async () => Promise.reject(write),
+        query: async (spec: { statement: { language: string } }) => (spec.statement.language === 'CYPHER' ? Promise.reject(write) : []),
         rollbackTransaction: rollback,
         release: async () => undefined,
       })
       : vi.spyOn(Provider as { poolOf: () => Promise<unknown> }, 'poolOf').mockResolvedValue({
         getConnection: async () => ({
-          execute: vi.fn().mockResolvedValueOnce({ rows: [] }).mockRejectedValueOnce(write),
+          // Only the statement itself is turned down: Drivine asks the catalog and the store's functions first.
+          execute: vi.fn(async (sql: string) => (sql !== new OracleGraph('drivine').tablesMade && sql.includes('drivine_node') ? Promise.reject(write) : { rows: [] })),
           rollback,
           close: async () => undefined,
         }),
@@ -98,11 +104,15 @@ async function onPostgres(id: string, session: Record<string, unknown>) {
   const connection: Connection = { id, name: id, type: 'POSTGRES', host: 'nowhere.invalid', database: 'db', source: 'studio' }
   const probe = DatabaseRegistry.getInstance().builder().withType(DatabaseType.POSTGRES).host('nowhere.invalid').databaseName('db')
     .register(`${id}-probe`)
-  const Provider = Object.getPrototypeOf(probe) as { connect: () => Promise<unknown> }
-  const spy = vi.spyOn(Provider, 'connect').mockResolvedValue({
+  const Provider = Object.getPrototypeOf(probe) as { connectUnjudged: () => Promise<unknown> }
+  const asked = session.query as ((spec: { statement: { text: string } }) => Promise<unknown>) | undefined
+  const { tablesMade } = new PostgresGraph('drivine')
+  const spy = vi.spyOn(Provider, 'connectUnjudged').mockResolvedValue({
     startTransaction: async () => undefined,
     release: async () => undefined,
     ...session,
+    // The layout's question has its tests on SQLite: here the graph is one with no tables, which asks no more.
+    query: async (spec: { statement: { text: string } }) => (spec.statement.text === tablesMade ? [{ made: 0 }] : asked?.(spec)),
   })
   return {
     connection,
@@ -183,14 +193,14 @@ describe('run, where it may write', () => {
     }
   })
 
-  it('gives a write\'s RETURN * as one value, named *', async () => {
+  it('gives a write\'s RETURN * as its variables, each named', async () => {
     const query = vi.fn(async () => [{ n: { name: 'Ada' } }])
     const { connection, done } = await onPostgres('postgres-writes-star', {
       query, commitTransaction: async () => undefined, rollbackTransaction: async () => undefined,
     })
     try {
       const result = await run(connection, "CREATE (n:Person {name: 'Ada'}) RETURN *", {}, 10, { writes: true })
-      expect(result.columns).toEqual(['*'])
+      expect(result.columns).toEqual(['n'])
       expect(result.rows).toHaveLength(1)
       expect(result.rows[0]).toHaveLength(1)
     } finally {
@@ -199,18 +209,17 @@ describe('run, where it may write', () => {
   })
 
   it('still runs a statement that only reads read-only, and rolls it back, with nothing said to be written', async () => {
-    const query = vi.fn(async (_spec: { statement: { text: string } }) => [])
+    const query = vi.fn(async (spec: { statement: { text: string } }) => (spec.statement.text.startsWith('SET') ? [] : [1]))
     const commit = vi.fn(async () => undefined)
     const rollback = vi.fn(async () => undefined)
-    const cursor = { close: async () => undefined, async *[Symbol.asyncIterator]() { yield { result: [1] } } }
     const { connection, done } = await onPostgres('postgres-writes-reads', {
-      query, openCursor: async () => cursor, commitTransaction: commit, rollbackTransaction: rollback,
+      query, commitTransaction: commit, rollbackTransaction: rollback,
     })
     try {
       const result = await run(connection, 'RETURN 1 AS one', {}, 10, { writes: true })
       expect(result.rows).toEqual([[{ kind: 'value', value: 1 }]])
       expect(result).not.toHaveProperty('written')
-      expect(query.mock.calls.map(([spec]) => spec.statement.text)).toEqual(['SET TRANSACTION READ ONLY'])
+      expect(query.mock.calls.map(([spec]) => spec.statement.text)).toEqual(['SET TRANSACTION READ ONLY', 'CALL {\nRETURN 1 AS one\n}\nRETURN `one` AS studio_c0'])
       expect(commit).not.toHaveBeenCalled()
       expect(rollback).toHaveBeenCalledOnce()
     } finally {

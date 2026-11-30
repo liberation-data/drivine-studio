@@ -7,6 +7,10 @@ import type { StartedTestContainer } from 'testcontainers'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Connection } from './connections'
 import { check, forget, run, StatementError } from './datasources'
+import * as sqlCypherModule from './sqlCypher'
+
+// Its functions, so that one can be replaced: an ES module's own can't be.
+vi.mock('./sqlCypher', async original => ({ ...(await original<typeof import('./sqlCypher')>()) }))
 
 // Against real databases, in Docker: `npm run test:db`. Each on :latest, so a change in one shows here first.
 
@@ -237,16 +241,45 @@ function onSqlStore(
       expect(result.graph).toEqual({ nodes: [], relationships: [] })
     })
 
-    it('gives a path whole, and a list of nodes', async () => {
-      const result = await run(connection, "MATCH p = (:Person {name: 'Keanu'})-[:KNOWS*2]->(b) RETURN p, nodes(p) AS ns")
-      const [path, nodes] = result.rows[0]!
-      expect(path).toMatchObject({
-        kind: 'path',
-        nodes: [{ properties: { name: 'Keanu' } }, { properties: { name: 'Carrie' } }, { properties: { name: 'Hugo' } }],
-        relationships: [{ type: 'KNOWS' }, { type: 'KNOWS' }],
-      })
-      expect(nodes).toMatchObject({ kind: 'list', items: [{ kind: 'node' }, { kind: 'node' }, { kind: 'node' }] })
+    it('refuses a path, and gives its nodes and relationships, as lists of them, whole', async () => {
+      await expect(run(connection, 'MATCH p = ()-->() RETURN p')).rejects.toThrow(/use nodes\(p\), relationships\(p\)/)
+      const result = await run(connection, "MATCH p = (:Person {name: 'Keanu'})-[:KNOWS*2]->(b) RETURN nodes(p) AS ns, relationships(p) AS rs")
+      const [nodes, relationships] = result.rows[0]!
+      expect(nodes).toMatchObject({ kind: 'list', items: ['Keanu', 'Carrie', 'Hugo'].map(name => ({ kind: 'node', node: { properties: { name } } })) })
+      expect(relationships).toMatchObject({ kind: 'list', items: [{ kind: 'relationship' }, { kind: 'relationship' }] })
+      const ids = result.graph.nodes.map(n => n.id)
       expect(result.graph.relationships).toHaveLength(2)
+      expect(result.graph.relationships.every(r => ids.includes(r.from) && ids.includes(r.to))).toBe(true)
+    })
+
+    it('keeps the order and the limit of the statement it runs inside another', async () => {
+      const names = async (statement: string) => (await run(connection, statement)).graph.nodes.map(n => n.properties.name)
+      expect(await names('MATCH (p:Person) RETURN p ORDER BY p.name DESC')).toEqual(['Keanu', 'Hugo', 'Carrie'])
+      expect(await names('MATCH (p:Person) RETURN p ORDER BY p.name DESC SKIP 1 LIMIT 1')).toEqual(['Hugo'])
+    })
+
+    it('runs a write once, whatever it returns, and binds its parameters', async () => {
+      const before = await counts()
+      for (const tail of ['', ' RETURN c', ' RETURN c.name AS name', ' RETURN *', ' RETURN collect(c) AS cs']) {
+        await run(connection, `CREATE (c:Once {name: $name, at: $m.n})${tail}`, { name: 'x', m: { n: 7 } }, 10, WRITES)
+      }
+      expect((await run(connection, 'MATCH (c:Once {name: $n}) WHERE c.at = $m.n RETURN count(c) AS c', { n: 'x', m: { n: 7 } })).rows)
+        .toEqual([[{ kind: 'value', value: 5 }]])
+      await run(connection, 'MATCH (c:Once) DETACH DELETE c', {}, 10, WRITES)
+      expect(await counts()).toEqual(before)
+    })
+
+    it('is refused a write by the database itself, should one be taken for a read', async () => {
+      const before = await counts()
+      const unseen = vi.spyOn(sqlCypherModule, 'statementWrites').mockReturnValue(false)
+      try {
+        for (const statement of ["CREATE (:Intruder {name: 'x'})", "CREATE (i:Intruder) RETURN i", 'MATCH (n) DETACH DELETE n', "MATCH (p:Person) SET p.name = 'x' RETURN p"]) {
+          await expect(run(connection, statement, {}, 10, WRITES)).rejects.toThrow()
+        }
+      } finally {
+        unseen.mockRestore()
+      }
+      expect(await counts()).toEqual(before)
     })
 
     it('gives a UNION whole, a row given twice once, and every row of a UNION ALL', async () => {
@@ -291,7 +324,11 @@ function onSqlStore(
       const commit = vi.spyOn(Session.prototype, 'commitTransaction')
       try {
         await run(connection, 'MATCH (n) RETURN n')
-        expect(query.mock.calls.map(([spec]) => spec.statement.text)).toEqual(['SET TRANSACTION READ ONLY'])
+        // Made read-only before anything else, the layout's questions among it, and the statement sent once, in no other.
+        const sent = query.mock.calls.map(([spec]) => spec.statement)
+        expect(sent[0]!.text).toBe('SET TRANSACTION READ ONLY')
+        expect(sent.filter(it => it.language === 'CYPHER').map(it => it.text)).toHaveLength(1)
+        expect(sent.filter(it => /\b(CREATE|INSERT|UPDATE|DELETE|DROP|MERGE)\b/.test(it.text)).map(it => it.text)).toEqual([])
         expect(rollback).toHaveBeenCalledOnce()
         expect(commit).not.toHaveBeenCalled()
       } finally {
