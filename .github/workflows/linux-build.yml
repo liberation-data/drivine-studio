@@ -2,7 +2,8 @@ name: Linux build
 
 # Builds the Linux Studio app with electron-builder: a .deb and an .rpm, x64.
 # Part of #77. Nothing is signed: Linux has no Gatekeeper or SmartScreen to
-# satisfy, so this needs no secrets and no environment.
+# satisfy, so this needs no secrets. Attaching the packages to a release waits
+# for a reviewer, in the `linux-release` environment.
 #
 # - By hand (workflow_dispatch), and on a pull request that changes the
 #   packaging: builds, checks, and keeps the packages as the run's artifacts.
@@ -149,6 +150,7 @@ jobs:
     name: Attach to the release
     needs: build
     if: github.event_name == 'release'
+    environment: linux-release
     runs-on: ubuntu-latest
     permissions:
       contents: write
