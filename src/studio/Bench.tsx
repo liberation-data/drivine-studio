@@ -13,6 +13,7 @@ import { useOnline } from './online'
 import type { StudioConnection } from './database'
 import { listQueries } from './savedQueries'
 import type { SavedQuery } from './savedQueries'
+import { ask } from './backend'
 import { json, read } from './fetching'
 import { folderPicker } from './nativeMenu'
 
@@ -24,10 +25,10 @@ import { folderPicker } from './nativeMenu'
  */
 
 const API = '/api/bench'
-const listSets = (): Promise<{ sets: BenchSet[]; links: string[] }> => fetch(API, { cache: 'no-store' }).then(r => read(r))
+const listSets = (): Promise<{ sets: BenchSet[]; links: string[] }> => ask(API, { cache: 'no-store' }).then(r => read(r))
 const resultsOf = (s: BenchSet, scale: number): Promise<EngineResults[]> =>
-  fetch(`${API}/results?${new URLSearchParams({ source: s.source, set: s.set, scale: String(scale) })}`, { cache: 'no-store' }).then(r => read(r))
-const linkBench = (path: string): Promise<string[]> => fetch(`${API}/links`, json('POST', { path })).then(r => read(r))
+  ask(`${API}/results?${new URLSearchParams({ source: s.source, set: s.set, scale: String(scale) })}`, { cache: 'no-store' }).then(r => read(r))
+const linkBench = (path: string): Promise<string[]> => ask(`${API}/links`, json('POST', { path })).then(r => read(r))
 
 const keyOf = (s: BenchSet) => `${s.source}|${s.set}`
 const nameOf = (s: BenchSet, all: BenchSet[]) => {
@@ -60,7 +61,7 @@ export function Bench() {
   useEffect(() => {
     if (!load || load.state !== 'running') return
     const timer = setInterval(() => {
-      fetch(`${API}/loads/${encodeURIComponent(load.id)}`, { cache: 'no-store' }).then(r => read<LoadBatch>(r)).then(setLoad, () => undefined)
+      ask(`${API}/loads/${encodeURIComponent(load.id)}`, { cache: 'no-store' }).then(r => read<LoadBatch>(r)).then(setLoad, () => undefined)
     }, 1000)
     return () => clearInterval(timer)
   }, [load])
@@ -70,7 +71,7 @@ export function Bench() {
     // Gone, as when the studio was restarted under it: said so, so it can be closed, rather than polled forever.
     const gone: RunJob = { ...job, state: 'failed', now: '', error: 'The studio no longer knows of this run: it was restarted while it ran.' }
     const timer = setInterval(() => {
-      fetch(`${API}/runs/${encodeURIComponent(job.id)}`, { cache: 'no-store' }).then(r => (r.status === 404 ? gone : read<RunJob>(r))).then(now => {
+      ask(`${API}/runs/${encodeURIComponent(job.id)}`, { cache: 'no-store' }).then(r => (r.status === 404 ? gone : read<RunJob>(r))).then(now => {
         setJob(now)
         if (now.state === 'done' && now.set) {
           void reload()
@@ -159,7 +160,7 @@ export function Bench() {
               <RunProgress
                 job={job}
                 onClose={() => setJob(null)}
-                onStop={() => fetch(`${API}/runs/${encodeURIComponent(job.id)}`, { method: 'DELETE' }).then(r => read<RunJob>(r)).then(setJob, (e: unknown) => setProblem(message(e)))}
+                onStop={() => ask(`${API}/runs/${encodeURIComponent(job.id)}`, { method: 'DELETE' }).then(r => read<RunJob>(r)).then(setJob, (e: unknown) => setProblem(message(e)))}
               />
             ) : scaling && set ? (
               <Scaling set={set} />
@@ -640,7 +641,7 @@ function NewRun({ onStarted, onCancel }: { onStarted: (job: RunJob) => void; onC
   const [problem, setProblem] = useState<string | null>(null)
   useEffect(() => {
     listQueries().then(shelf => setQueries(shelf.queries), (e: unknown) => setProblem(message(e)))
-    fetch(`${API}/loads`, { cache: 'no-store' }).then(r => read<Record<string, Loaded>>(r)).then(setLoaded, () => undefined)
+    ask(`${API}/loads`, { cache: 'no-store' }).then(r => read<Record<string, Loaded>>(r)).then(setLoaded, () => undefined)
   }, [])
   const toggle = (set: Set<string>, id: string, on: boolean) => {
     const next = new Set(set)
@@ -650,7 +651,7 @@ function NewRun({ onStarted, onCancel }: { onStarted: (job: RunJob) => void; onC
   }
   const folders = [...new Set((queries ?? []).map(q => q.folder))].sort()
   const start = () =>
-    fetch(`${API}/runs`, json('POST', { name, connections: chosen, queries: [...pickedQueries], warmup: Number(warmup), runs: Number(runs) }))
+    ask(`${API}/runs`, json('POST', { name, connections: chosen, queries: [...pickedQueries], warmup: Number(warmup), runs: Number(runs) }))
       .then(r => read<RunJob>(r))
       .then(onStarted, (e: unknown) => setProblem(message(e)))
   return (
@@ -718,12 +719,12 @@ function LoadData({ onStarted, onCancel }: { onStarted: (batch: LoadBatch) => vo
   const [step, setStep] = useState(SCALES.indexOf(0.01))
   const [problem, setProblem] = useState<string | null>(null)
   useEffect(() => {
-    fetch(`${API}/loads`, { cache: 'no-store' }).then(r => read<Record<string, Loaded>>(r)).then(setLoaded, () => undefined)
+    ask(`${API}/loads`, { cache: 'no-store' }).then(r => read<Record<string, Loaded>>(r)).then(setLoaded, () => undefined)
   }, [])
   const scale = SCALES[step]!
   const size = new Scale(scale)
   const start = () =>
-    fetch(`${API}/loads`, json('POST', { connections: chosen, scale }))
+    ask(`${API}/loads`, json('POST', { connections: chosen, scale }))
       .then(r => read<LoadBatch>(r))
       .then(onStarted, (e: unknown) => setProblem(message(e)))
   return (

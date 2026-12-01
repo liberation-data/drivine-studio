@@ -2,6 +2,7 @@
 // app's server answers, in src/app/api/connections, src/app/api/cypher and src/app/api/docker.
 
 import type { DockerDraft, DockerStatus } from './docker'
+import { ask } from './backend'
 import { json, read } from './fetching'
 
 export const DATABASE_TYPES = ['NEO4J', 'MEMGRAPH', 'FALKORDB', 'NEPTUNE', 'POSTGRES', 'ORACLE', 'SQLITE'] as const
@@ -125,37 +126,37 @@ export interface CypherRequest {
 const API = '/api'
 
 export const listConnections = (): Promise<StudioConnection[]> =>
-  fetch(`${API}/connections`, { cache: 'no-store' }).then(r => read<StudioConnection[]>(r))
+  ask(`${API}/connections`, { cache: 'no-store' }).then(r => read<StudioConnection[]>(r))
 
 export const addConnection = (input: ConnectionInput): Promise<StudioConnection> =>
-  fetch(`${API}/connections`, json('POST', input)).then(r => read<StudioConnection>(r))
+  ask(`${API}/connections`, json('POST', input)).then(r => read<StudioConnection>(r))
 
 export const updateConnection = (id: string, input: ConnectionInput): Promise<StudioConnection> =>
-  fetch(`${API}/connections/${encodeURIComponent(id)}`, json('PUT', input)).then(r => read<StudioConnection>(r))
+  ask(`${API}/connections/${encodeURIComponent(id)}`, json('PUT', input)).then(r => read<StudioConnection>(r))
 
 export const removeConnection = (id: string): Promise<void> =>
-  fetch(`${API}/connections/${encodeURIComponent(id)}`, json('DELETE')).then(r => read<void>(r))
+  ask(`${API}/connections/${encodeURIComponent(id)}`, json('DELETE')).then(r => read<void>(r))
 
 /** Connects and runs a trivial read. Answers how long it took, or throws why it could not. */
 export const testConnection = (id: string): Promise<{ milliseconds: number }> =>
-  fetch(`${API}/connections/${encodeURIComponent(id)}/test`, json('POST')).then(r => read<{ milliseconds: number }>(r))
+  ask(`${API}/connections/${encodeURIComponent(id)}/test`, json('POST')).then(r => read<{ milliseconds: number }>(r))
 
 /** How Docker and the container for these settings stand. Never the password: the status needs only type and port. */
 export const dockerStatus = (draft: Pick<DockerDraft, 'type' | 'host' | 'port'>): Promise<DockerStatus> =>
-  fetch(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port })}`, { cache: 'no-store' })
+  ask(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port })}`, { cache: 'no-store' })
     .then(r => read<DockerStatus>(r))
 
 /** A port to start a new database of this kind on in Docker: its usual one, or the next free. */
 export const freeDockerPort = (type: DatabaseType): Promise<number> =>
-  fetch(`${API}/docker?${new URLSearchParams({ type, free: '' })}`, { cache: 'no-store' }).then(r => read<{ port: number }>(r)).then(r => r.port)
+  ask(`${API}/docker?${new URLSearchParams({ type, free: '' })}`, { cache: 'no-store' }).then(r => read<{ port: number }>(r)).then(r => r.port)
 
 /** Starts, stops or removes the container for these settings; a saved connection's id lends it the kept password. */
 export const dockerAction = (action: 'start' | 'stop' | 'remove', draft: DockerDraft, id?: string): Promise<unknown> =>
-  fetch(`${API}/docker`, json('POST', { action, draft, ...(id ? { id } : {}) })).then(r => read<unknown>(r))
+  ask(`${API}/docker`, json('POST', { action, draft, ...(id ? { id } : {}) })).then(r => read<unknown>(r))
 
 /** The relationships among a result's nodes, to draw beside it as Neo4j Browser does. A read. */
 export const connectResults = (connection: string, ids: string[], signal?: AbortSignal): Promise<{ relationships: CypherRelationship[]; truncated: boolean }> =>
-  fetch(`${API}/cypher/connect`, json('POST', { connection, ids }, signal)).then(r => read<{ relationships: CypherRelationship[]; truncated: boolean }>(r))
+  ask(`${API}/cypher/connect`, json('POST', { connection, ids }, signal)).then(r => read<{ relationships: CypherRelationship[]; truncated: boolean }>(r))
 
 export const runCypher = (request: CypherRequest, signal?: AbortSignal): Promise<CypherResult> =>
-  fetch(`${API}/cypher`, json('POST', request, signal)).then(r => read<CypherResult>(r))
+  ask(`${API}/cypher`, json('POST', request, signal)).then(r => read<CypherResult>(r))

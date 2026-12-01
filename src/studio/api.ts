@@ -1,6 +1,7 @@
 // The model the studio reads from model files, and how the canvas loads it. The model types follow the model file's
 // format, drivine-model/1: https://github.com/liberation-data/drivine-cypher-spec/tree/main/model
 
+import { ask } from './backend'
 import { json, read } from './fetching'
 
 export type PropertyType =
@@ -154,10 +155,10 @@ export interface Result {
 
 const API = '/api'
 
-export const loadCatalog = (): Promise<Catalog> => fetch(`${API}/catalog`, { cache: 'no-store' }).then(r => read<Catalog>(r))
+export const loadCatalog = (): Promise<Catalog> => ask(`${API}/catalog`, { cache: 'no-store' }).then(r => read<Catalog>(r))
 
 export const runQuery = (connection: string, query: Query, signal?: AbortSignal): Promise<Result> =>
-  fetch(`${API}/query`, json('POST', { connection, query }, signal)).then(r => read<Result>(r))
+  ask(`${API}/query`, json('POST', { connection, query }, signal)).then(r => read<Result>(r))
 
 /** Where the studio looks for model files: a folder, searched for .drivine/model.json, or a file. */
 export interface ModelPath {
@@ -167,13 +168,13 @@ export interface ModelPath {
 }
 
 export const listModelPaths = (): Promise<ModelPath[]> =>
-  fetch(`${API}/models`, { cache: 'no-store' }).then(r => read<ModelPath[]>(r))
+  ask(`${API}/models`, { cache: 'no-store' }).then(r => read<ModelPath[]>(r))
 
 export const addModelPath = (path: string): Promise<ModelPath[]> =>
-  fetch(`${API}/models`, json('POST', { path })).then(r => read<ModelPath[]>(r))
+  ask(`${API}/models`, json('POST', { path })).then(r => read<ModelPath[]>(r))
 
 export const removeModelPath = (path: string): Promise<ModelPath[]> =>
-  fetch(`${API}/models`, json('DELETE', { path })).then(r => read<ModelPath[]>(r))
+  ask(`${API}/models`, json('DELETE', { path })).then(r => read<ModelPath[]>(r))
 
 /** A model file found under a path the studio reads, as the Files window lists it. */
 export interface ModelFileEntry {
@@ -187,7 +188,7 @@ export interface ModelFileEntry {
 }
 
 export const listModelFiles = (): Promise<ModelFileEntry[]> =>
-  fetch(`${API}/models/files`, { cache: 'no-store' }).then(r => read<ModelFileEntry[]>(r))
+  ask(`${API}/models/files`, { cache: 'no-store' }).then(r => read<ModelFileEntry[]>(r))
 
 export const readModelFile = (path: string): Promise<string> =>
-  fetch(`${API}/models/files?${new URLSearchParams({ path })}`, { cache: 'no-store' }).then(r => read<{ text: string }>(r)).then(r => r.text)
+  ask(`${API}/models/files?${new URLSearchParams({ path })}`, { cache: 'no-store' }).then(r => read<{ text: string }>(r)).then(r => r.text)
