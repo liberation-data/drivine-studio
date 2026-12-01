@@ -1,5 +1,6 @@
 // Each label's icon, as the server finds it (src/server/icons/labels.ts), and each icon drawn for a node.
 import { useEffect, useState } from 'react'
+import { ask, urlOf } from './backend'
 import { json, read } from './fetching'
 
 /** A label's icon, and how the server found it: as LabelIcon in src/server/icons/labels.ts says. */
@@ -13,15 +14,15 @@ const API = '/api/icons'
 
 /** The icon of each label given, found by the server. */
 export const iconsOf = (labels: string[]): Promise<Record<string, LabelIcon>> =>
-  fetch(API, json('POST', { labels })).then(r => read<Record<string, LabelIcon>>(r))
+  ask(API, json('POST', { labels })).then(r => read<Record<string, LabelIcon>>(r))
 
 /** Chooses a label's icon: an icon's name, null for none, or undefined to have it found again. */
 export const chooseIcon = (label: string, icon: string | null | undefined): Promise<LabelIcon> =>
-  fetch(API, json('PUT', icon === undefined ? { label, forget: true } : { label, icon })).then(r => read<LabelIcon>(r))
+  ask(API, json('PUT', icon === undefined ? { label, forget: true } : { label, icon })).then(r => read<LabelIcon>(r))
 
 /** Every icon's name, with the words it is tagged with. */
 export const iconCatalog = (): Promise<Record<string, string[]>> =>
-  fetch(`${API}/catalog`).then(r => read<Record<string, string[]>>(r))
+  ask(`${API}/catalog`).then(r => read<Record<string, string[]>>(r))
 
 /** An icon the model found for a label, and how near, from -1 to 1. */
 export interface Pick {
@@ -41,7 +42,7 @@ export interface Explained extends LabelIcon {
  * looks up labels not explained yet, and `constructor` must read as none of them.
  */
 export const explainIcons = (labels: string[], picks?: number, signal?: AbortSignal): Promise<Record<string, Explained>> =>
-  fetch(`${API}/explain`, json('POST', { labels, ...(picks ? { picks } : {}) }, signal))
+  ask(`${API}/explain`, json('POST', { labels, ...(picks ? { picks } : {}) }, signal))
     .then(r => read<Record<string, Explained>>(r))
     .then(answer => byLabel(Object.entries(answer)))
 
@@ -56,18 +57,20 @@ export interface IconLists {
 }
 
 /** The icons chosen and the lists, read fresh each time, as Settings shows them after any change. */
-export const iconLists = (): Promise<IconLists> => fetch(`${API}/lists`, { cache: 'no-store' }).then(r => read<IconLists>(r))
+export const iconLists = (): Promise<IconLists> => ask(`${API}/lists`, { cache: 'no-store' }).then(r => read<IconLists>(r))
 
 /** Gives a word of the person's own its icon, or with undefined takes it off their list. */
 export const changeWord = (word: string, icon: string | undefined): Promise<IconLists> =>
-  fetch(`${API}/lists`, json('PUT', icon === undefined ? { word, forget: true } : { word, icon })).then(r => read<IconLists>(r))
+  ask(`${API}/lists`, json('PUT', icon === undefined ? { word, forget: true } : { word, icon })).then(r => read<IconLists>(r))
 
 /** Puts an icon on the person's own list of icons taken only by name, or takes it off. */
 export const changeOnlyByName = (icon: string, listed: boolean): Promise<IconLists> =>
-  fetch(`${API}/lists`, json('PUT', { onlyByName: icon, listed })).then(r => read<IconLists>(r))
+  ask(`${API}/lists`, json('PUT', { onlyByName: icon, listed })).then(r => read<IconLists>(r))
+
+const svgPath = (name: string) => `${API}/svg/${encodeURIComponent(name)}`
 
 /** Where an icon's SVG is, in the colour of the text around it. */
-export const iconUrl = (name: string): string => `${API}/svg/${encodeURIComponent(name)}`
+export const iconUrl = (name: string): string => urlOf(svgPath(name))
 
 // Icons found, and drawn, once a page: a label's is found again when it is chosen.
 const found = new Map<string, LabelIcon>()
@@ -127,7 +130,7 @@ export const byLabel = <T>(entries: Iterable<readonly [string, T]>): Record<stri
 function nodeImage(name: string): Promise<string | undefined> {
   let image = drawn.get(name)
   if (!image) {
-    image = fetch(iconUrl(name))
+    image = ask(svgPath(name))
       .then(r => (r.ok ? r.text() : undefined))
       .then(svg => svg && `data:image/svg+xml;utf8,${encodeURIComponent(svg.replaceAll('currentColor', '#ffffff'))}`)
       .catch(() => undefined)

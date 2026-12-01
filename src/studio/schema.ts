@@ -3,6 +3,7 @@
 // fresh one when it lands.
 
 import { useEffect, useState } from 'react'
+import { ask } from './backend'
 import { read } from './fetching'
 
 /** A graph's labels, relationship types and property keys, each sorted, each once. */
@@ -92,7 +93,7 @@ export const stale = (kept: Kept | undefined, now: number): boolean => !kept || 
 
 /** The connection's schema from the studio, refused where what came back isn't one, so a bad answer is never kept. */
 export async function fetchSchema(connection: string, signal?: AbortSignal): Promise<GraphSchema> {
-  const answered = await read<unknown>(await fetch(`/api/schema?connection=${encodeURIComponent(connection)}`, { signal }))
+  const answered = await read<unknown>(await ask(`/api/schema?connection=${encodeURIComponent(connection)}`, { signal }))
   const schema = schemaOf(answered)
   if (!schema) throw new Error('The studio gave back no schema.')
   return schema
