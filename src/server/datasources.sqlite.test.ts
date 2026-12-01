@@ -154,6 +154,14 @@ describe('run, on SQLite', () => {
     expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 5 }]])
   })
 
+  it('gives a node in a map, or picked by an expression, as its properties, and one named first whole', async () => {
+    const connection = on(await graphFile())
+    const bo = { kind: 'map', entries: [{ key: 'name', value: { kind: 'value', value: 'Bo' } }] }
+    expect((await run(connection, 'MATCH (n:Pet) RETURN head(collect(n)) AS n')).rows).toEqual([[bo]])
+    expect((await run(connection, 'MATCH (n:Pet) RETURN {n: n} AS m')).rows).toEqual([[{ kind: 'map', entries: [{ key: 'n', value: bo }] }]])
+    expect((await run(connection, 'MATCH (n:Pet) WITH n LIMIT 1 RETURN n')).rows).toMatchObject([[{ kind: 'node' }]])
+  })
+
   it('gives a node or a relationship that is not there, in a list, as null', async () => {
     const result = await run(on(await graphFile()), 'MATCH (n:Pet) OPTIONAL MATCH (n)-[r:KNOWS]->(x) RETURN [n, x] AS ns, [r] AS rs')
     expect(result.rows).toMatchObject([[{ kind: 'list', items: [{ kind: 'node' }, { kind: 'null' }] }, { kind: 'list', items: [{ kind: 'null' }] }]])

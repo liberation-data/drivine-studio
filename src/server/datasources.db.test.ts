@@ -175,13 +175,16 @@ function onSqlStore(
     let connection: Connection
     const counts = async () =>
       (await run(connection, 'MATCH (n) OPTIONAL MATCH (n)-[r]->() RETURN count(DISTINCT n) AS nodes, count(r) AS relationships')).rows
+    // As text on Oracle: its driver can't read a document updated in place (drivine-cypher-spec#165), which compiled
+    // Cypher never gives as stored.
+    const stored = (column: string) => (type === 'ORACLE' ? `JSON_SERIALIZE(${column} RETURNING CLOB)` : column)
     /** The tables there are, and every node and relationship, a stamp among them, as the graph's tables hold them. */
     const held = async () => ({
       tables: await readSql(connection, type === 'POSTGRES'
         ? 'SELECT tablename AS "name" FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename'
         : 'SELECT table_name AS "name" FROM user_tables ORDER BY table_name'),
-      nodes: await readSql(connection, 'SELECT nid, labels, props, stamp FROM drivine_node ORDER BY nid'),
-      edges: await readSql(connection, 'SELECT eid, src, dst, type, props FROM drivine_edge ORDER BY eid'),
+      nodes: await readSql(connection, `SELECT nid, labels, ${stored('props')} AS props, stamp FROM drivine_node ORDER BY nid`),
+      edges: await readSql(connection, `SELECT eid, src, dst, type, ${stored('props')} AS props FROM drivine_edge ORDER BY eid`),
     })
     const onces = async () => (await run(connection, 'MATCH (c:Once) RETURN count(c) AS c')).rows
     const times = (n: number) => [[{ kind: 'value', value: n }]]
@@ -447,6 +450,26 @@ function onSqlStore(
         await run(connection, "MATCH (s:DrivineStore {storeId: 'studio-test'}) DETACH DELETE s", {}, 10, WRITES)
       }
       expect(await held()).toEqual(empty)
+    }, 60_000)
+
+    it('gives a node and a relationship updated in place, again and again, read or returned by the write', async () => {
+      const before = await held()
+      try {
+        await run(connection, "CREATE (:Once {name: 'a', layout: 2})-[:ONCE {layout: 2}]->(:Once {name: 'b'})", {}, 10, WRITES)
+        for (const layout of [1, 3, 12345]) {
+          const set = await run(connection, "MATCH (a:Once {name: 'a'})-[r:ONCE]->(b) SET a.layout = $layout, r.layout = $layout RETURN a, r, a.layout AS v", { layout }, 10, WRITES)
+          expect(set.rows[0]![2]).toEqual({ kind: 'value', value: layout })
+          for (const items of ['a, r, b', 'r, a, b', '*']) {
+            const { graph } = await run(connection, `MATCH (a:Once {name: 'a'})-[r:ONCE]->(b) RETURN ${items}`)
+            expect(graph.nodes.map(n => n.properties.layout)).toContain(layout)
+            expect(graph.relationships.map(r => r.properties.layout)).toEqual([layout])
+          }
+          expect((await run(connection, "MATCH (a:Once {name: 'a'}) RETURN properties(a) AS p, a{.layout} AS m, collect(a) AS l")).rows).toHaveLength(1)
+        }
+      } finally {
+        await clearOnces()
+      }
+      expect(await held()).toEqual(before)
     }, 60_000)
 
     it('reads a graph of this layout that has no stamp, with writes off or on, and gives it none', async () => {

@@ -88,7 +88,7 @@ export interface RunOptions {
  * the database will not let write, and which is rolled back all the same. On FalkorDB, which has no transactions, as
  * a read-only query, which FalkorDB will not let write. A procedure that opens transactions of its own, as some of
  * APOC's do, is beyond either: a user that may only read is the whole guarantee. On Postgres, Oracle and SQLite,
- * Drivine compiles the Cypher to SQL: a statement that writes is refused before it is compiled, and the SQL runs in a
+ * Drivine compiles the Cypher to SQL: a statement that writes is refused before it is sent, and the SQL runs in a
  * read-only transaction, which is rolled back all the same, or on SQLite on the file opened read-only.
  *
  * Told it `writes`, it runs in a transaction that may write, which is committed: a write session over Bolt,
@@ -306,7 +306,7 @@ async function sqlWrite<T>(
 }
 
 /**
- * Postgres, Oracle and SQLite: SQL of the studio's own, not Cypher, run as `sql` runs a compiled statement, read-only
+ * Postgres, Oracle and SQLite: SQL of the studio's own, not Cypher, run as `sqlRead` runs a statement, read-only
  * (see readOnly) and rolled back all the same. For reading what a graph's tables hold, as the editor's completion does
  * (see schema). Each row as Drivine's result mapper gives it back.
  */
