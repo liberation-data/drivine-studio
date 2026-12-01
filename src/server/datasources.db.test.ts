@@ -6,7 +6,7 @@ import { GenericContainer, Wait } from 'testcontainers'
 import type { StartedTestContainer } from 'testcontainers'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Connection } from './connections'
-import { check, forget, run, StatementError } from './datasources'
+import { check, forget, NoGraphError, readRows, readSql, run, StatementError } from './datasources'
 import * as sqlCypherModule from './sqlCypher'
 
 // Its functions, so that one can be replaced: an ES module's own can't be.
@@ -175,6 +175,17 @@ function onSqlStore(
     let connection: Connection
     const counts = async () =>
       (await run(connection, 'MATCH (n) OPTIONAL MATCH (n)-[r]->() RETURN count(DISTINCT n) AS nodes, count(r) AS relationships')).rows
+    /** The tables there are, and every node and relationship, a stamp among them, as the graph's tables hold them. */
+    const held = async () => ({
+      tables: await readSql(connection, type === 'POSTGRES'
+        ? 'SELECT tablename AS "name" FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename'
+        : 'SELECT table_name AS "name" FROM user_tables ORDER BY table_name'),
+      nodes: await readSql(connection, 'SELECT nid, labels, props, stamp FROM drivine_node ORDER BY nid'),
+      edges: await readSql(connection, 'SELECT eid, src, dst, type, props FROM drivine_edge ORDER BY eid'),
+    })
+    const onces = async () => (await run(connection, 'MATCH (c:Once) RETURN count(c) AS c')).rows
+    const times = (n: number) => [[{ kind: 'value', value: n }]]
+    const clearOnces = async () => void (await run(connection, 'MATCH (c:Once) DETACH DELETE c', {}, 10, WRITES))
 
     beforeAll(async () => {
       ;({ container, connection } = await start())
@@ -268,6 +279,201 @@ function onSqlStore(
       await run(connection, 'MATCH (c:Once) DETACH DELETE c', {}, 10, WRITES)
       expect(await counts()).toEqual(before)
     })
+
+    it.each([
+      'UNWIND [1, 0] AS x CREATE (c:Once {x: 1 / x})',
+      'CREATE (c:Once) WITH c UNWIND [1, 0] AS x SET c.x = 1 / x',
+      'CREATE (c:Once) RETURN 1 / $zero AS x',
+    ])('commits nothing of a write that fails partway, so that running it again adds it once: %s', async statement => {
+      const before = await held()
+      try {
+        await expect(run(connection, statement, { zero: 0 }, 10, WRITES)).rejects.toThrow(StatementError)
+        expect(await held()).toEqual(before)
+        await run(connection, 'CREATE (c:Once)', {}, 10, WRITES)
+        expect(await onces()).toEqual(times(1))
+      } finally {
+        await clearOnces()
+      }
+      expect(await held()).toEqual(before)
+    }, 60_000)
+
+    it('commits nothing of a write whose rows can\'t be read', async () => {
+      const before = await held()
+      const unread = () => { throw new Error('unread') }
+      try {
+        await expect(readRows(connection, 'CREATE (c:Once)-[:TO]->(:Once) RETURN c', {}, 10, unread, WRITES)).rejects.toThrow('unread')
+        expect(await held()).toEqual(before)
+        await run(connection, 'CREATE (c:Once) RETURN c', {}, 10, WRITES)
+        expect(await onces()).toEqual(times(1))
+      } finally {
+        await clearOnces()
+      }
+      expect(await held()).toEqual(before)
+    }, 60_000)
+
+    it('runs writes asked for at once each once, beside reads, with the parameters of its own', async () => {
+      const before = await held()
+      try {
+        const results = await Promise.all(Array.from({ length: 30 }, async (_, i) => {
+          const [written, read] = await Promise.all([
+            run(connection, 'CREATE (c:Once {i: $i, at: $m.n, label: $m.deep.label}) RETURN c.i AS i', { i, m: { n: i, deep: { label: `l${i}` } } }, 10, WRITES),
+            run(connection, 'MATCH (p:Person)-[r:ACTED_IN]->(m) RETURN p, r, m'),
+          ])
+          return { rows: written.rows, read: read.rows.length }
+        }))
+        expect(results).toEqual(Array.from({ length: 30 }, (_, i) => ({ rows: times(i), read: 2 })))
+        const found = await run(connection, 'MATCH (c:Once) WHERE c.i = c.at RETURN c.i AS i, c.label AS label ORDER BY i')
+        expect(found.rows).toEqual(Array.from({ length: 30 }, (_, i) => [{ kind: 'value', value: i }, { kind: 'value', value: `l${i}` }]))
+        expect(await onces()).toEqual(times(30))
+      } finally {
+        await clearOnces()
+      }
+      expect(await held()).toEqual(before)
+    }, 120_000)
+
+    // Each is run on one node, (:Once {name: 'seed'}), and leaves so many.
+    it.each([
+      ['CALL { CREATE (c:Once) RETURN c } RETURN c', 2],
+      ['MATCH (n:Once) CALL (n) { CREATE (c:Once {x: n.name}) RETURN c } RETURN n', 2],
+      ['MATCH (n:Once) CALL (n) { SET n.x = 1 } RETURN n', 1],
+      ['MATCH (n:Once) CALL { WITH n SET n.x = 1 } RETURN n', 1],
+      ['FOREACH (x IN [1, 2] | CREATE (:Once))', 3],
+      ["/* MATCH (n) RETURN n */ MERGE (c:Once {name: 'RETURN'}) // RETURN\n RETURN c", 2],
+      ["MERGE (c:Once {name: 'seed'}) ON MATCH SET c.x = 1", 1],
+      ['MATCH (n:Once) REMOVE n.name', 1],
+      ['MATCH (n:Once) SET n:Twice', 1],
+      ['MATCH (n:Once) WITH n LIMIT 1 DETACH DELETE n', 0],
+      ['MATCH (n:Once) DELETE n', 0],
+      ['CREATE (`MATCH (n) RETURN n`:Once)', 2],
+      ["CREATE (:Once {name: '} RETURN 1 AS x //'})", 2],
+    ])('takes a statement for one that writes, wherever its write is, and where it may, runs it once: %s', async (statement, left) => {
+      const empty = await held()
+      try {
+        await run(connection, "CREATE (:Once {name: 'seed'})", {}, 10, WRITES)
+        const before = await held()
+        const query = vi.spyOn(Session.prototype, 'query')
+        try {
+          await expect(run(connection, statement)).rejects.toThrow(/^The studio reads and never writes.* is not sent\.$/)
+          expect(query).not.toHaveBeenCalled()
+        } finally {
+          query.mockRestore()
+        }
+        expect(await held()).toEqual(before)
+        expect(await run(connection, statement, {}, 10, WRITES)).toMatchObject({ written: { counts: null } })
+        expect(await onces()).toEqual(times(left))
+        expect(await held()).not.toEqual(before)
+      } finally {
+        await clearOnces()
+      }
+      expect(await held()).toEqual(empty)
+    }, 60_000)
+
+    it.each([
+      'MATCH (n) RETURN n } CREATE (m:Once) //',
+      'MATCH (n) RETURN n; CREATE (m:Once)',
+    ])('refuses a statement that would close the block it is run in, or is two: %s', async statement => {
+      const before = await held()
+      await expect(run(connection, statement, {}, 10, WRITES)).rejects.toThrow(/not Cypher/)
+      expect(await held()).toEqual(before)
+    }, 60_000)
+
+    it.each([
+      ["'CREATE (n)' AS v", 'CREATE (n)'],
+      ["'it\\'s; DELETE n' AS v", "it's; DELETE n"],
+      ['1 AS v // SET n.x = 1', 1],
+      ['1 AS v /* } DELETE n; */ ; //', 1],
+    ])('takes a statement for one that reads, whatever its texts and comments say: RETURN %s', async (item, value) => {
+      expect((await run(connection, `RETURN ${item}`)).rows).toEqual([[{ kind: 'value', value }]])
+    }, 60_000)
+
+    it.each([
+      ['WITH * WHERE true MATCH (n:Person) RETURN n.name AS name ORDER BY name LIMIT 2', 'name', ['Carrie', 'Hugo']],
+      ['CALL db.labels()', 'label', ['Movie', 'Person']],
+      ['CALL db.relationshipTypes()', 'relationshipType', ['ACTED_IN', 'KNOWS']],
+    ])('runs a statement the compiler doesn\'t take inside another as it is, its own LIMIT kept: %s', async (statement, column, values) => {
+      const result = await run(connection, statement)
+      expect(result.columns).toEqual([column])
+      expect(result.rows.map(([cell]) => (cell?.kind === 'value' ? cell.value : cell)).sort()).toEqual(values)
+      expect(result.truncated).toBe(false)
+      const first = await run(connection, statement, {}, 1)
+      expect(first.rows).toHaveLength(1)
+      expect(first.truncated).toBe(true)
+    }, 60_000)
+
+    it('gives a node or a relationship that is not there, in a list, as null', async () => {
+      const result = await run(
+        connection, "MATCH (n:Person) WHERE n.name IN ['Carrie', 'Hugo'] OPTIONAL MATCH (n)-[r:KNOWS]->(x) RETURN [n, x] AS ns, [r] AS rs, n.name AS name ORDER BY name",
+      )
+      expect(result.rows).toMatchObject([
+        [
+          { kind: 'list', items: [{ kind: 'node', node: { properties: { name: 'Carrie' } } }, { kind: 'node', node: { properties: { name: 'Hugo' } } }] },
+          { kind: 'list', items: [{ kind: 'relationship', relationship: { type: 'KNOWS' } }] },
+          { kind: 'value', value: 'Carrie' },
+        ],
+        [
+          { kind: 'list', items: [{ kind: 'node', node: { properties: { name: 'Hugo' } } }, { kind: 'null' }] },
+          { kind: 'list', items: [{ kind: 'null' }] },
+          { kind: 'value', value: 'Hugo' },
+        ],
+      ])
+    }, 60_000)
+
+    it('asks a graph\'s layout and changes nothing in it: not its tables, its stamp or its nodes, nor of one it refuses', async () => {
+      const empty = await held()
+      // Asked by a connection of its own, as what was asked by another is not asked again.
+      let asked = 0
+      const fresh = async (of: (c: Connection) => Promise<unknown>) => {
+        const c = { ...connection, id: `${connection.id}-layout-${++asked}` }
+        try {
+          await of(c)
+        } finally {
+          await forget(c.id)
+        }
+      }
+      try {
+        await run(connection, "CREATE (:DrivineStore {key: 'studio-test', storeId: 'studio-test', engine: $engine, layout: 2})", { engine: type }, 10, WRITES)
+        const stamped = await held()
+        expect(stamped).not.toEqual(empty)
+        await fresh(async c => expect((await run(c, 'MATCH (p:Person) RETURN p')).rows).toHaveLength(3))
+        await fresh(async c => void (await readSql(c, 'SELECT nid FROM drivine_node')))
+        expect(await held()).toEqual(stamped)
+        await run(connection, "MATCH (s:DrivineStore {storeId: 'studio-test'}) SET s.layout = 1", {}, 10, WRITES)
+        const earlier = await held()
+        await fresh(c => expect(run(c, 'MATCH (n) RETURN n')).rejects.toThrow(/layout/))
+        await fresh(c => expect(run(c, 'CREATE (:Once)', {}, 10, WRITES)).rejects.toThrow(/layout/))
+        await fresh(c => expect(readSql(c, 'SELECT nid FROM drivine_node')).rejects.toThrow(StatementError))
+        expect(await held()).toEqual(earlier)
+      } finally {
+        await run(connection, "MATCH (s:DrivineStore {storeId: 'studio-test'}) DETACH DELETE s", {}, 10, WRITES)
+      }
+      expect(await held()).toEqual(empty)
+    }, 60_000)
+
+    it('reads a graph of this layout that has no stamp, with writes off or on, and gives it none', async () => {
+      const before = await held()
+      for (const writes of [false, true]) {
+        const c = { ...connection, id: `${connection.id}-unstamped-${writes}`, allowWrites: writes }
+        try {
+          expect((await run(c, 'MATCH (p:Person) RETURN p', {}, 10, { writes })).rows).toHaveLength(3)
+          expect((await run(c, 'MATCH (s:DrivineStore) RETURN count(s) AS n', {}, 10, { writes })).rows).toEqual(times(0))
+        } finally {
+          await forget(c.id)
+        }
+      }
+      expect(await held()).toEqual(before)
+    }, 60_000)
+
+    it('makes no graph that is not there, for a read or a write', async () => {
+      const before = await held()
+      const missing = { ...connection, id: `${type}-missing-write`, graph: 'nothing_here' }
+      try {
+        await expect(run(missing, 'MATCH (n) RETURN n')).rejects.toThrow(NoGraphError)
+        await expect(run(missing, 'CREATE (c:Once) RETURN c', {}, 10, WRITES)).rejects.toThrow(NoGraphError)
+      } finally {
+        await forget(missing.id)
+      }
+      expect(await held()).toEqual(before)
+    }, 60_000)
 
     it('is refused a write by the database itself, should one be taken for a read', async () => {
       const before = await counts()

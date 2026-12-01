@@ -261,6 +261,15 @@ describe('run, on SQLite', () => {
     await expect(run(connection, 'MATCH (n) RETURN n')).rejects.toThrow(/layout/)
   })
 
+  it('reads a graph of this layout that has no stamp, and gives it none', async () => {
+    const file = await graphFile()
+    const before = written(file)
+    const connection = on(file)
+    expect((await run(connection, 'MATCH (n:Person) RETURN n')).rows).toHaveLength(2)
+    expect((await run(connection, 'MATCH (s:DrivineStore) RETURN count(s) AS n')).rows).toEqual([[{ kind: 'value', value: 0 }]])
+    expect(written(file)).toEqual(before)
+  })
+
   it('refuses a graph an earlier Drivine made and left empty, and stamps nothing in it', async () => {
     const file = await graphFile()
     const db = new DatabaseSync(file)

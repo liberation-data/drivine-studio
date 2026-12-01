@@ -287,7 +287,14 @@ async function sqlWrite<T>(
     )
     // Read before it is committed: a write said to have failed, which a person would run again, has done nothing.
     const rows = got.slice(0, limit).map(row => valuesOf(columns, row).map(item => read(item)))
-    await session.commitTransaction()
+    await session.commitTransaction().catch((e: unknown) => {
+      // Lost as it answered, Postgres or Oracle may have committed it: it is not said to have failed. SQLite is in the process.
+      if (type === 'SQLITE') throw e
+      throw new Error(
+        `${DATABASE_NAMES[type]} didn't answer that the statement was committed, and it may have been committed: look before running it again. (${e instanceof Error ? e.message : String(e)})`,
+        { cause: e },
+      )
+    })
     committed = true
     return { columns: columns.map(c => c.name), rows, truncated: got.length > limit, written: { counts: null } }
   } catch (e) {
@@ -452,8 +459,9 @@ function sqlRefused(e: unknown, type: SqlStore, graph: string, writes = false): 
   // Postgres's read_only_sql_transaction; Oracle's ORA-01456, a write in a READ ONLY transaction; SQLite's
   // SQLITE_READONLY, a write to a file opened read-only.
   if (code === '25006' || oracle === 1456 || sqlite === 8) return new StatementError(writes ? e.message : `${READS_ONLY} ${e.message}`)
-  // Postgres's undefined_table; Oracle's ORA-00942, a table or view that does not exist; SQLite's, said in words alone.
-  if (code === '42P01' || oracle === 942 || (sqlite === 1 && /^no such table/.test(e.message))) {
+  // Postgres's undefined_table; Oracle's ORA-00942, a table or view that does not exist, in an ORA-06550 where the block
+  // a write is could not be compiled for it; SQLite's, said in words alone.
+  if (code === '42P01' || oracle === 942 || (oracle === 6550 && /\bORA-00942\b/.test(e.message)) || (sqlite === 1 && /^no such table/.test(e.message))) {
     return new NoGraphError(`${DATABASE_NAMES[type]} has no graph ${graph} here: the tables ${graph}_node and ${graph}_edge are not there. (${e.message})`)
   }
   // Postgres's data exceptions: a value the statement could not take, as a regular expression that is not one.

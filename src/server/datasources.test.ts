@@ -3,7 +3,7 @@ import neo4j from 'neo4j-driver'
 import { describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { boltParameters, falkorCounts, forget, readSql, run, StatementError } from './datasources'
+import { boltParameters, falkorCounts, forget, NoGraphError, readSql, run, StatementError } from './datasources'
 
 describe('run', () => {
   it.each([
@@ -175,6 +175,40 @@ describe('run, where it may write', () => {
       expect(rollback).toHaveBeenCalledOnce()
     } finally {
       await done()
+    }
+  })
+
+  it('says a write may have been committed, where the database fell silent as it was', async () => {
+    const commit = vi.fn(async () => Promise.reject(new Error('Connection terminated unexpectedly')))
+    const query = vi.fn(async () => [])
+    const { connection, done } = await onPostgres('postgres-write-unsure', { query, commitTransaction: commit, rollbackTransaction: async () => undefined })
+    try {
+      await expect(run(connection, 'CREATE (n:Person)', {}, 10, { writes: true }))
+        .rejects.toThrow(/may have been committed.*before running it again.*\(Connection terminated unexpectedly\)/)
+      expect(query).toHaveBeenCalledOnce()
+      expect(commit).toHaveBeenCalledOnce()
+    } finally {
+      await done()
+    }
+  })
+
+  it('says there is no graph where Oracle turns down the block a write is, for a table that is not there', async () => {
+    const connection: Connection = { id: 'oracle-no-graph', name: 'o', type: 'ORACLE', host: 'nowhere.invalid', database: 'db', source: 'studio' }
+    const probe = DatabaseRegistry.getInstance().builder().withType(DatabaseType.ORACLE).host('nowhere.invalid').databaseName('db').register('oracle-no-graph-probe')
+    const block = Object.assign(new Error('ORA-06550: line 9, column 5:\nPL/SQL: ORA-00942: table or view does not exist'), { errorNum: 6550 })
+    const spy = vi.spyOn(Object.getPrototypeOf(probe) as { poolOf: () => Promise<unknown> }, 'poolOf').mockResolvedValue({
+      getConnection: async () => ({
+        execute: async (sql: string) => (sql.startsWith('DECLARE') ? Promise.reject(block) : { rows: sql === new OracleGraph('drivine').tablesMade ? [{ made: 0 }] : [] }),
+        rollback: async () => undefined,
+        close: async () => undefined,
+      }),
+    })
+    try {
+      await expect(run(connection, 'CREATE (n:Person)', {}, 10, { writes: true })).rejects.toThrow(NoGraphError)
+    } finally {
+      spy.mockRestore()
+      await forget(connection.id)
+      await probe.end()
     }
   })
 
