@@ -2,7 +2,8 @@ name: Linux build
 
 # Builds the Linux Studio app with electron-builder: a .deb and an .rpm, x64.
 # Part of #77. Nothing is signed: Linux has no Gatekeeper or SmartScreen to
-# satisfy, so this needs no secrets and no environment.
+# satisfy, so this needs no secrets. Attaching the packages to a release waits
+# for a reviewer, in the `linux-release` environment.
 #
 # - By hand (workflow_dispatch), and on a pull request that changes the
 #   packaging: builds, checks, and keeps the packages as the run's artifacts.
@@ -139,8 +140,9 @@ jobs:
             dist/*.deb
             dist/*.rpm
           if-no-files-found: error
-          # About a gigabyte a run; a release keeps its own copy as release assets.
-          retention-days: 7
+          # About a gigabyte a run. A release's are kept past the 30 days its attach
+          # job may wait for a reviewer; it then has a copy of its own, as assets.
+          retention-days: ${{ github.event_name == 'release' && 31 || 7 }}
 
   # Attach the packages to the release. A job of its own, so the token that may
   # write to the repo never shares a job with npm or the build. Runs on a
@@ -149,6 +151,7 @@ jobs:
     name: Attach to the release
     needs: build
     if: github.event_name == 'release'
+    environment: linux-release
     runs-on: ubuntu-latest
     permissions:
       contents: write
