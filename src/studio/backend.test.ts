@@ -10,6 +10,12 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+/** Whether a file of the page's asks the server by itself, or has the browser load one of its paths. */
+const around = (text: string): boolean =>
+  /\bfetch\b|XMLHttpRequest|EventSource|WebSocket|sendBeacon/.test(text)
+  || /(?:\b(?:src|href|action)\s*=\s*\{?|url\()\s*['"`]?(?:\/api\b|(?:\$\{)?API\b)/.test(text)
+  || (/['"`(]\/api\b/.test(text) && !/from '(?:\.\.?\/)+(?:studio\/)?backend'/.test(text))
+
 describe('the page’s requests', () => {
   it('go to the studio’s server as they are made, the same arguments and the same answer', async () => {
     const answer = Response.json({})
@@ -39,9 +45,22 @@ describe('the page’s requests', () => {
   })
 
   it('are all made here: nothing else in the page asks the server by itself', () => {
-    const files = readdirSync(__dirname).filter(it => /\.tsx?$/.test(it) && !/\.test\./.test(it) && it !== 'backend.ts')
+    const pages = (dir: string) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).map(it => join(dir, it))
+    const app = join(__dirname, '../app')
+    const files = [...pages(__dirname), ...pages(app).filter(it => !it.startsWith(join(app, 'api')))]
+      .filter(it => /\.(tsx?|css)$/.test(it) && !/\.test\./.test(it) && it !== join(__dirname, 'backend.ts'))
     expect(files.length).toBeGreaterThan(30)
-    const around = files.filter(it => /\bfetch\s*\(|\bfetch\b\s*[,)]|XMLHttpRequest|EventSource|WebSocket|sendBeacon/.test(readFileSync(join(__dirname, it), 'utf8')))
-    expect(around).toEqual([])
+    expect(files).toEqual(expect.arrayContaining([join(app, 'layout.tsx'), join(__dirname, 'studio.css')]))
+    expect(files.filter(it => around(readFileSync(it, 'utf8')))).toEqual([])
   })
+
+  it.each([
+    ["fetch('/x')"], ['const get = fetch\n'], ['fetch.call(null, x)'], ["window['fetch'](x)"], ["new EventSource(x)"],
+    ["<img src={`/api/icons/svg/${name}`} />"], ["mask: url('/api/icons/svg/user');"], ['mask: url(/api/icons/svg/user);'],
+    ["import { ask } from './backend'\nimage.src = `${API}/svg/user`"], ["import { ask } from './backend'\nstyle={{ maskImage: `url(${API}/svg/user)` }}"],
+    ["import { ask } from './backend'\n<a href={'/api/x'}>"], ["import { ask } from './backend'\n<img src={API} />"],
+  ])('are seen to go round it: %s', text => expect(around(text)).toBe(true))
+
+  it.each([["import { ask } from './backend'\nask('/api/x')"], ["import { listQueries } from './savedQueries'"], ["from src/app/api/connections"]])(
+    'are not seen to go round it: %s', text => expect(around(text)).toBe(false))
 })
