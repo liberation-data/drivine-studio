@@ -333,6 +333,76 @@ describe('run, where it may write', () => {
     }
   })
 
+  describe('a write FalkorDB may have done', () => {
+    class ErrorReply extends Error {}
+    const asked = async (query: () => Promise<unknown>, writes: boolean) => {
+      const connection: Connection = { id: 'falkor-unanswered', name: 'FalkorDB', type: 'FALKORDB', host: 'nowhere.invalid', source: 'studio' }
+      const probe = DatabaseRegistry.getInstance().builder().withType(DatabaseType.FALKORDB).host('nowhere.invalid').register('falkor-unanswered-probe')
+      const sent = vi.fn(query)
+      const spy = vi.spyOn(Object.getPrototypeOf(probe) as { connect: () => Promise<unknown> }, 'connect')
+        .mockResolvedValue({ graph: { query: sent, roQuery: sent }, release: async () => undefined })
+      try {
+        return await run({ ...connection, allowWrites: writes }, 'CREATE (n) RETURN n', {}, 10, { writes }).catch((e: unknown) => e as Error)
+      } finally {
+        expect(sent).toHaveBeenCalledOnce()
+        spy.mockRestore()
+        await forget(connection.id)
+        await probe.end()
+      }
+    }
+    const unreadable = { get n(): unknown { throw new Error('unread') } }
+
+    it('is not said to have failed where its answer is lost', async () => {
+      const said = await asked(async () => { throw new Error('Socket closed unexpectedly') }, true) as Error
+      expect(said).not.toBeInstanceOf(StatementError)
+      expect(said.message).toMatch(/^FalkorDB .*may have been committed: look before running it again\. \(Socket closed unexpectedly\)$/)
+    })
+
+    it('is said to be written where what it returned can\'t be read', async () => {
+      const said = await asked(async () => ({ data: [unreadable], metadata: [] }), true) as Error
+      expect(said.message).toMatch(/what it writes is written.*don't run it again\. \(unread\)$/)
+    })
+
+    it('is said to be turned down where FalkorDB did so', async () => {
+      const said = await asked(async () => { throw new ErrorReply('errMsg: Invalid input') }, true)
+      expect(said).toBeInstanceOf(StatementError)
+      expect((said as Error).message).toBe('errMsg: Invalid input')
+    })
+
+    it('is only of a write: a read that fails says what it says', async () => {
+      expect((await asked(async () => { throw new Error('Socket closed unexpectedly') }, false) as Error).message).toBe('Socket closed unexpectedly')
+      expect((await asked(async () => ({ data: [unreadable], metadata: [] }), false) as Error).message).toBe('unread')
+    })
+  })
+
+  it.each([
+    ['NEO4J', Object.assign(new Error('Connection was closed by server'), { code: 'ServiceUnavailable' })],
+    ['MEMGRAPH', Object.assign(new Error('At least one SYNC replica has not confirmed'), { code: 'Memgraph.ClientError.MemgraphError.MemgraphError' })],
+  ] as const)('doesn\'t say a write failed on %s where its commit isn\'t answered that it was', async (type, lost) => {
+    const connection: Connection = { id: `${type}-unanswered`, name: type, type, host: 'nowhere.invalid', user: 'neo4j', password: 'x', source: 'studio' }
+    const result = {
+      keys: async () => ['one'],
+      async *[Symbol.asyncIterator]() { yield { get: () => 1 } },
+      summary: async () => ({ counters: { updates: () => ({}) } }),
+    }
+    const commit = vi.fn(async () => Promise.reject(lost))
+    const sent = vi.fn(() => result)
+    const probe = neo4j.driver('bolt://nowhere.invalid')
+    const spy = vi.spyOn(Object.getPrototypeOf(probe) as { session: () => unknown }, 'session')
+      .mockReturnValue({ beginTransaction: () => ({ run: sent, commit, rollback: async () => undefined }), close: async () => undefined })
+    try {
+      const said = await run({ ...connection, allowWrites: true }, 'CREATE (n) RETURN 1 AS one', {}, 10, { writes: true }).catch((e: unknown) => e)
+      expect((said as Error).message).toMatch(/may have been committed: look before running it again/)
+      expect((said as { code?: unknown }).code).toBeUndefined()
+      expect(sent).toHaveBeenCalledOnce()
+      expect(commit).toHaveBeenCalledOnce()
+    } finally {
+      spy.mockRestore()
+      await probe.close()
+      await forget(connection.id)
+    }
+  })
+
   it('says, before connecting, where Drivine does not compile a statement that writes', async () => {
     const connection: Connection = { id: 'pg-no-compile', name: 'Postgres', type: 'POSTGRES', host: 'nowhere.invalid', database: 'db', source: 'studio' }
     await expect(run(connection, 'CREATE (n) RETURN apoc.x(n)', {}, 10, { writes: true })).rejects.toThrow(StatementError)

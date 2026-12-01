@@ -153,7 +153,7 @@ export async function readRows<T>(
   const provider = await providerFor(connection)
   return connection.type === 'FALKORDB'
     ? falkor(provider, statement, parameters, limit, read, writes)
-    : bolt(provider, statement, parameters, limit, read, writes)
+    : bolt(connection.type, provider, statement, parameters, limit, read, writes)
 }
 
 /**
@@ -290,10 +290,7 @@ async function sqlWrite<T>(
     await session.commitTransaction().catch((e: unknown) => {
       // Lost as it answered, Postgres or Oracle may have committed it: it is not said to have failed. SQLite is in the process.
       if (type === 'SQLITE') throw e
-      throw new Error(
-        `${DATABASE_NAMES[type]} didn't answer that the statement was committed, and it may have been committed: look before running it again. (${e instanceof Error ? e.message : String(e)})`,
-        { cause: e },
-      )
+      throw mayBeCommitted(type, e)
     })
     committed = true
     return { columns: columns.map(c => c.name), rows, truncated: got.length > limit, written: { counts: null } }
@@ -441,6 +438,15 @@ export function sqliteFile(provider: ConnectionProvider): string {
   return path
 }
 
+/**
+ * A write whose database didn't say it was done, which a person told it failed would run again. An error of its own,
+ * with no code of the database's: those are read as the statement being turned down.
+ */
+const mayBeCommitted = (type: Connection['type'], e: unknown): Error => new Error(
+  `${DATABASE_NAMES[type]} didn't answer that the statement was committed, and it may have been committed: look before running it again. (${e instanceof Error ? e.message : String(e)})`,
+  { cause: e },
+)
+
 /** Oracle's errors of a value the statement could not take: ORA-01476, ORA-01722, and the regular expression's. */
 const ORACLE_DATA_ERRORS = [1476, 1722, 12722, 12725, 12726, 12727, 12728, 12729, 12730, 12731, 12732, 12733]
 
@@ -482,6 +488,7 @@ function sqlRefused(e: unknown, type: SqlStore, graph: string, writes = false): 
  * session, whose transaction is committed, and what the database counts it changed.
  */
 async function bolt<T>(
+  type: Connection['type'],
   provider: ConnectionProvider,
   statement: string,
   parameters: Record<string, unknown>,
@@ -510,7 +517,8 @@ async function bolt<T>(
     if (!writes) return { columns, rows, truncated }
     // The statement runs to its end, past the rows not read, before it is committed.
     const { counters } = await result.summary()
-    await transaction.commit()
+    // Not only where the connection is lost: Memgraph answers with an error where it has committed, and a replica has not.
+    await transaction.commit().catch((e: unknown) => { throw mayBeCommitted(type, e) })
     committed = true
     const updates = counters.updates() as Partial<Record<Change, number>>
     const counts = Object.fromEntries(CHANGES.map(change => [change, Number(updates[change] ?? 0)]))
@@ -593,11 +601,20 @@ async function falkor<T>(
     const graph = (session as unknown as { graph: FalkorGraph }).graph
     const options = Object.keys(params).length ? { params } : undefined
     const reply = await (writes ? graph.query(statement, options) : graph.roQuery(statement, options)).catch((e: unknown) => {
-      throw refused(e, provider.graphName)
+      const said = refused(e, provider.graphName)
+      // What FalkorDB turned down, it has not done. Anything else may be its reply lost, or what its client asks after
+      // it, the labels' names, going wrong.
+      throw writes && !(said instanceof StatementError) ? mayBeCommitted('FALKORDB', e) : said
     })
     const data = reply.data ?? []
     const columns = data.length ? Object.keys(data[0]!) : []
-    const rows = data.slice(0, limit).map(row => columns.map(column => read(row[column])))
+    let rows: T[][]
+    try {
+      rows = data.slice(0, limit).map(row => columns.map(column => read(row[column])))
+    } catch (e) {
+      // FalkorDB has no transaction to roll back: what the statement writes is there.
+      throw writes ? new Error(`FalkorDB ran the statement, and what it writes is written, but what it returned can't be read: don't run it again. (${e instanceof Error ? e.message : String(e)})`, { cause: e }) : e
+    }
     const got = { columns, rows, truncated: data.length > limit }
     return writes ? { ...got, written: { counts: falkorCounts(reply.metadata ?? []) } } : got
   } finally {
