@@ -191,6 +191,25 @@ describe('a graph in a Worker', () => {
     expect(await two).toBe('B')
   })
 
+  it('sends each thing once, one at a time, where what hears that the graph went back asks of it at once, and its caller too', async () => {
+    const heard: Promise<unknown>[] = []
+    const store: ReturnType<typeof remoteStore> = remoteStore(spawn, () => void heard.push(store.run('heard')), 100)
+    const controller = new AbortController()
+    const endless = store.run('endless', {}, { signal: controller.signal })
+    const again = endless.catch(() => store.run('again'))
+    const write = store.run('CREATE (:X)', {}, { writes: true })
+    controller.abort()
+    vi.advanceTimersByTime(100)
+    await settled(Promise.resolve())
+    expect([workers.length, statements(last())]).toEqual([2, ['CREATE (:X)']])
+    last().answer('X')
+    expect(statements(last())).toEqual(['CREATE (:X)', 'heard'])
+    last().answer('H')
+    last().answer('A')
+    expect(await Promise.all([write, heard[0], again])).toEqual(['X', 'H', 'A'])
+    expect([workers.length, statements(last())]).toEqual([2, ['CREATE (:X)', 'heard', 'again']])
+  })
+
   it('tells what was asked of one that can’t start, and starts no other by itself', async () => {
     let store: ReturnType<typeof remoteStore> | undefined
     // What hears that the graph went back reads it again, as the studio does.
@@ -200,6 +219,15 @@ describe('a graph in a Worker', () => {
     last().onerror!({ message: 'not found' })
     await expect(one).rejects.toThrow(/stopped working/)
     expect([workers.length, restarted.mock.calls.length]).toEqual([1, 0])
+    // Nor where one before it had answered: what follows it can't start, and is not started again and again.
+    const two = store.run('b')
+    last().answer('B')
+    await two
+    last().onerror!({ message: 'failed' })
+    expect([workers.length, restarted.mock.calls.length]).toEqual([3, 1])
+    last().onerror!({ message: 'not found' })
+    expect([workers.length, restarted.mock.calls.length]).toEqual([3, 1])
+    restarted.mockClear()
     const thrown = remoteStore(() => { throw new Error('no Workers here') }, restarted)
     expect(await Promise.allSettled([thrown.run('a'), thrown.run('b')])).toMatchObject([{ reason: { message: 'no Workers here' } }, { reason: { message: 'no Workers here' } }])
     expect(restarted).not.toHaveBeenCalled()
