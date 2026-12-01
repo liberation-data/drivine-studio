@@ -1,0 +1,112 @@
+name: Drivine update
+
+# Keeps Studio on the latest release of Drivine (#97). Once a day, or by hand:
+# where npm has a later @liberation-data/drivine than package-lock.json, it opens
+# a pull request that moves to it, with the compiler that Drivine names and a
+# patch of Studio's own version. A person merges it, and publishes the release.
+#
+# It needs no secret. A pull request opened with GITHUB_TOKEN starts no
+# workflow, so this starts CI and the Linux build on its branch itself:
+# workflow_dispatch is the exception GitHub makes to that rule. Their runs are
+# of the branch's head commit, so the pull request shows them as its checks.
+#
+# One pull request for each Drivine version. One closed unmerged isn't opened
+# again, so closing it declines that version.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drivine-update
+
+jobs:
+  # Reads npm, and runs npm: with a token that may only read. No package's
+  # scripts are run.
+  prepare:
+    name: Look for a later Drivine
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      drivine: ${{ steps.update.outputs.drivine }}
+      studio: ${{ steps.update.outputs.studio }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: update
+        run: |
+          set -euo pipefail
+          node scripts/update-drivine.mjs > "$RUNNER_TEMP/update"
+          cat "$RUNNER_TEMP/update" >> "$GITHUB_OUTPUT"
+          if [ -s "$RUNNER_TEMP/update" ]; then
+            npm install --package-lock-only --ignore-scripts
+            git diff --stat
+          else
+            echo "Studio has the latest Drivine." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: steps.update.outputs.drivine != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: drivine-update
+          path: |
+            package.json
+            package-lock.json
+          retention-days: 7
+
+  # Opens the pull request. A job of its own, so the token that may write never
+  # shares a job with npm.
+  open:
+    name: Open the pull request
+    needs: prepare
+    if: needs.prepare.outputs.drivine != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DRIVINE: ${{ needs.prepare.outputs.drivine }}
+      STUDIO: ${{ needs.prepare.outputs.studio }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: drivine-update
+          path: ${{ runner.temp }}/update
+      - run: |
+          set -euo pipefail
+          branch="drivine-update-$DRIVINE"
+          # A fork's branch of the same name is not this workflow's.
+          if [ -n "$(gh pr list --state all --head "$branch" --json isCrossRepository --jq '.[] | select(.isCrossRepository | not)')" ]; then
+            echo "The pull request for Drivine $DRIVINE was opened before." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cp "$RUNNER_TEMP/update/package.json" "$RUNNER_TEMP/update/package-lock.json" .
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$branch"
+          git commit -am "Move to Drivine $DRIVINE, as Studio $STUDIO (#97)"
+          # Forced: without a pull request, a branch of this name is one an earlier run stopped at.
+          git push --force origin "$branch"
+          cat > "$RUNNER_TEMP/body.md" <<EOF
+          Moves Studio to Drivine $DRIVINE, the compiler it names, and Studio $STUDIO. Opened by the Drivine update workflow (#97).
+
+          CI and the Linux build are started on this branch, and their results show below. Before merging:
+
+          - Read Drivine's release notes for what changes in Studio, and raise Studio's version by more than a patch if it should be.
+          - Run \`npm run test:db\`: CI runs no database, and the rules on writes are proven only there.
+
+          Merging publishes nothing. To ship it, publish the GitHub Release v$STUDIO on the merged commit.
+          EOF
+          gh pr create --base main --head "$branch" --title "Move to Drivine $DRIVINE" --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run ci.yml --ref "$branch"
+          gh workflow run linux-build.yml --ref "$branch"
