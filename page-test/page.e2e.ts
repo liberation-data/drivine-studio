@@ -73,8 +73,29 @@ async function placed(page: Page, it: Locator, width: number, height: number) {
   expect(box.height, 'its height').toBeGreaterThanOrEqual(height)
 }
 
+const DOWNLOAD = 'https://drivine.org/#get-studio'
+
+test('says what it is, and where to go for data of one’s own, with no way to open a file', async ({ studio: page }) => {
+  await expect(page.getByText(/Runs entirely in your browser/)).toBeVisible()
+  await expect(page.getByText(/Alpha\./)).toBeVisible()
+  const link = page.getByRole('link', { name: 'Download Drivine Studio', exact: true })
+  await expect(page.getByText(/^Want to use your own data\?/)).toBeVisible()
+  await expect(link).toHaveAttribute('href', DOWNLOAD)
+  await expect(link).toHaveAttribute('target', '_blank')
+  await expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+  // In the words' own colour: a browser's blue isn't read over the picture behind.
+  const colour = (it: Locator) => it.evaluate(e => getComputedStyle(e).color)
+  expect(await colour(link)).toBe(await colour(page.getByText(/^Want to use your own data\?/)))
+  // The menu's stays once a window is open, where the desk's own words are gone.
+  await page.evaluate(() => { window.open = (...given) => { Object.assign(window, { asked: given }); return null } })
+  await open(page, 'Cypher')
+  await menu(page, 'Drivine Studio', 'Download Drivine Studio')
+  expect(await page.evaluate(() => (window as unknown as { asked: string[] }).asked)).toEqual([DOWNLOAD, '_blank', 'noopener,noreferrer'])
+  await expect(page.locator('input[type=file]')).toHaveCount(0)
+})
+
 test('fills the window, and is drawn', async ({ studio: page }) => {
-  await expect(page.getByText(/Write Cypher on a sample graph/)).toBeVisible()
+  await expect(page.getByText(/A sample sandbox to try Cypher/)).toBeVisible()
   await placed(page, page.locator('.studio'), 1200, 800)
   await placed(page, page.locator('.studio-screen'), 1200, 700)
   // The dock stands in the middle of the side, all of it.
