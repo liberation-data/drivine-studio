@@ -61,6 +61,31 @@ describe('running Cypher on a store, whatever opens it', () => {
     expect(unread.log).toEqual(['session w', 'start', 'check', 'query w CREATE', 'rollback', 'release'])
   })
 
+  it('never says a write that may be committed failed, whatever its host makes of errors, or throws before it promises', async () => {
+    const lost = (): never => { throw new Error('lost') }
+    for (const commitTransaction of [async () => lost(), lost]) {
+      const { host, log } = store([])
+      const careless: SqlHost = {
+        ...host, type: 'POSTGRES',
+        session: async writes => ({ ...(await host.session(writes)), commitTransaction }),
+        refused: e => new StatementError((e as Error).message),
+      }
+      const said = await run(careless, 'CREATE (n)', true).catch((e: unknown) => e)
+      expect(said).not.toBeInstanceOf(StatementError)
+      expect((said as Error).message).toMatch(/may have been committed.*\(lost\)$/)
+      expect(log.slice(-2)).toEqual(['rollback', 'release'])
+    }
+    const { host, log } = store([], [])
+    const careless: SqlHost = { ...host, session: async writes => ({ ...(await host.session(writes)), release: lost }) }
+    expect(await run(careless, 'CREATE (n)', true)).toMatchObject({ written: { counts: null } })
+    expect(log.slice(-1)).toEqual(['commit'])
+    // What a rollback throws neither hides what the statement did, nor keeps the session.
+    const failed = store(new Error('full'))
+    const unrolled: SqlHost = { ...failed.host, session: async writes => ({ ...(await failed.host.session(writes)), rollbackTransaction: lost }) }
+    await expect(run(unrolled, 'CREATE (n)', true)).rejects.toThrow('full')
+    expect(failed.log.slice(-1)).toEqual(['release'])
+  })
+
   it('sends nothing to a graph that is refused, and lets its session go', async () => {
     for (const statement of ['RETURN 1 AS one', 'CREATE (n)']) {
       const { host, log } = store()

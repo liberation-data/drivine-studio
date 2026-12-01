@@ -46,7 +46,12 @@ export interface SqlHost {
   readonly graph: string
   /** The table of its relationships. */
   readonly edges: string
-  /** A session that makes nothing: where not `writes`, one the store itself refuses each write, once it is readOnly. */
+  /**
+   * A session that makes nothing: where not `writes`, one the store itself refuses each write, once it is readOnly. No
+   * other session, nor anything else, may share its transaction until it is released: each is rolled back when done,
+   * which would undo another's write, or leave what it does next committed as it is sent. And on SQLite, where a commit
+   * that fails is said to have failed, one in this process.
+   */
   session(writes: boolean): Promise<SqlSession>
   /** Makes what runs next on the session read-only, where the session isn't already. */
   readOnly(session: SqlSession): Promise<void>
@@ -109,6 +114,15 @@ export async function runSqlCypher<T>(
 const valuesOf = (columns: readonly Column[], row: unknown): unknown[] =>
   columns.length > 1 && Array.isArray(row) ? row : columns.length === 0 ? [] : [row]
 
+/** Does it, whatever comes of it: what a statement did stands, and is what is said. */
+async function quietly(it: () => Promise<unknown>): Promise<void> {
+  try {
+    await it()
+  } catch {
+    // Nothing more to do.
+  }
+}
+
 /** Runs a statement on one of Drivine's connections made read-only (see readOnly), reading at most the rows wanted. */
 async function sqlRead<T>(
   host: SqlHost,
@@ -133,8 +147,8 @@ async function sqlRead<T>(
   } catch (e) {
     throw host.refused(e, false)
   } finally {
-    await session.rollbackTransaction().catch(() => undefined)
-    await session.release().catch(() => undefined)
+    await quietly(() => session.rollbackTransaction())
+    await quietly(() => session.release())
   }
 }
 
@@ -180,6 +194,7 @@ async function sqlWrite<T>(
 ): Promise<Rows<T>> {
   const session = await host.session(true)
   let committed = false
+  let unsure: Error | undefined
   try {
     await session.startTransaction()
     await host.check(session)
@@ -188,17 +203,20 @@ async function sqlWrite<T>(
     )
     // Read before it is committed: a write said to have failed, which a person would run again, has done nothing.
     const rows = got.slice(0, limit).map(row => valuesOf(columns, row).map(item => read(item)))
-    await session.commitTransaction().catch((e: unknown) => {
+    try {
+      await session.commitTransaction()
+    } catch (e) {
       // Lost as it answered, Postgres or Oracle may have committed it: it is not said to have failed. SQLite is in the process.
-      if (host.type === 'SQLITE') throw e
-      throw mayBeCommitted(host.type, e)
-    })
+      if (host.type !== 'SQLITE') unsure = mayBeCommitted(host.type, e)
+      throw e
+    }
     committed = true
     return { columns: columns.map(c => c.name), rows, truncated: got.length > limit, written: { counts: null } }
   } catch (e) {
-    throw host.refused(e, true)
+    // Not the host's to say otherwise.
+    throw unsure ?? host.refused(e, true)
   } finally {
-    if (!committed) await session.rollbackTransaction().catch(() => undefined)
-    await session.release().catch(() => undefined)
+    if (!committed) await quietly(() => session.rollbackTransaction())
+    await quietly(() => session.release())
   }
 }
