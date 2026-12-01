@@ -154,6 +154,10 @@ properties set, labels added and removed, from Neo4j's and Memgraph's summary co
 Drivine gives no counts on Postgres, Oracle and SQLite, so there the window says only that the statement ran, and what it
 returns comes back as Drivine gives it, a node as its properties alone: a later `MATCH` draws it.
 
+Where the connection is lost as a write is committed, or on FalkorDB as it runs, the database may have done it: the
+window says so rather than that it failed, so look before running it again. Where FalkorDB has run a write, and what
+it returned can't be read, the window says that it is written.
+
 The server answers only the studio's own pages, on `localhost`: a page of another site, or one whose name has been
 pointed at this machine, is refused. `DRIVINE_STUDIO_ALLOWED_HOSTS` names the hosts to answer to in its place, as a
 container behind a name of its own needs.

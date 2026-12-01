@@ -4,6 +4,8 @@ import {
 } from '@liberation-data/drivine'
 import type { Connection as DrivineConnection, ConnectionProvider, SqliteConnectionProvider } from '@liberation-data/drivine'
 import neo4j from 'neo4j-driver'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { subscribe } from 'node:diagnostics_channel'
 import { statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type { Driver } from 'neo4j-driver'
@@ -443,7 +445,7 @@ export function sqliteFile(provider: ConnectionProvider): string {
  * with no code of the database's: those are read as the statement being turned down.
  */
 const mayBeCommitted = (type: Connection['type'], e: unknown): Error => new Error(
-  `${DATABASE_NAMES[type]} didn't answer that the statement was committed, and it may have been committed: look before running it again. (${e instanceof Error ? e.message : String(e)})`,
+  `${DATABASE_NAMES[type]} didn't answer that the statement was ${type === 'FALKORDB' ? 'run, and what it writes may be written' : 'committed, and it may have been committed'}: look before running it again. (${e instanceof Error ? e.message : String(e)})`,
   { cause: e },
 )
 
@@ -518,7 +520,7 @@ async function bolt<T>(
     // The statement runs to its end, past the rows not read, before it is committed.
     const { counters } = await result.summary()
     // Not only where the connection is lost: Memgraph answers with an error where it has committed, and a replica has not.
-    await transaction.commit().catch((e: unknown) => { throw mayBeCommitted(type, e) })
+    await transaction.commit().catch((e: unknown) => { throw refusedCommit(e) ? e : mayBeCommitted(type, e) })
     committed = true
     const updates = counters.updates() as Partial<Record<Change, number>>
     const counts = Object.fromEntries(CHANGES.map(change => [change, Number(updates[change] ?? 0)]))
@@ -527,6 +529,16 @@ async function bolt<T>(
     if (!committed) await transaction.rollback().catch(() => undefined)
     await session.close().catch(() => undefined)
   }
+}
+
+/**
+ * A commit the database turned down for a constraint, which it has not done: Neo4j checks that a property is there, and
+ * Memgraph every constraint, only as it commits. Memgraph has one code for every error, so its own is known by its words.
+ */
+const refusedCommit = (e: unknown): boolean => {
+  const { code, message } = e as { code?: unknown; message?: unknown }
+  return code === 'Neo.ClientError.Schema.ConstraintValidationFailed'
+    || (code === 'Memgraph.ClientError.MemgraphError.MemgraphError' && /^Unable to commit due to .*constraint violation/.test(String(message)))
 }
 
 /**
@@ -576,6 +588,19 @@ export function falkorCounts(metadata: readonly string[]): Partial<Record<Change
   return counts
 }
 
+/** The connected client Drivine's FalkorDB provider keeps, which it gives no listener. */
+interface FalkorProvider { client?: Promise<{ listenerCount: (event: 'error') => number; on: (event: 'error', listener: () => void) => unknown }> }
+
+/**
+ * Whether FalkorDB has answered the query being run. Its client may then ask for the labels' names, and gives an error
+ * answered to that as it gives one to the query: only what the Redis client says of each reply tells them apart.
+ */
+const falkorAnswer = new AsyncLocalStorage<{ given: boolean }>()
+subscribe('node-redis:command:reply', said => {
+  const answer = falkorAnswer.getStore()
+  if (answer && (said as { args?: readonly unknown[] }).args?.[0] === 'GRAPH.QUERY') answer.given = true
+})
+
 /**
  * FalkorDB: its client's read-only query, which keeps the nodes it gives back, or, where the statement may write, its
  * query that may, and what FalkorDB says it changed. FalkorDB has no transactions: what a write does, it has done.
@@ -598,13 +623,23 @@ async function falkor<T>(
   }
   const session = await provider.connect()
   try {
+    // A lost connection is the client's 'error' event, which with no listener is thrown before the client fails the
+    // queries waiting on it: they would never end.
+    const client = await (provider as FalkorProvider).client
+    if (client?.listenerCount('error') === 0) client.on('error', () => undefined)
     const graph = (session as unknown as { graph: FalkorGraph }).graph
     const options = Object.keys(params).length ? { params } : undefined
-    const reply = await (writes ? graph.query(statement, options) : graph.roQuery(statement, options)).catch((e: unknown) => {
+    const answer = { given: false }
+    const unread = (e: unknown) => new Error(
+      `FalkorDB ran the statement, and what it writes is written, but what it returned can't be read: don't run it again. (${e instanceof Error ? e.message : String(e)})`,
+      { cause: e },
+    )
+    const reply = await falkorAnswer.run(answer, () => (writes ? graph.query(statement, options) : graph.roQuery(statement, options))).catch((e: unknown) => {
+      if (answer.given) throw unread(e)
       const said = refused(e, provider.graphName)
-      // What FalkorDB turned down, it has not done. Anything else may be its reply lost, or what its client asks after
-      // it, the labels' names, going wrong.
-      throw writes && !(said instanceof StatementError) ? mayBeCommitted('FALKORDB', e) : said
+      // What FalkorDB turned down, it has not done. Anything else may be its reply lost, as is Redis's UNBLOCKED: it
+      // stopped waiting for the query, as its server became a replica, and the query may have run.
+      throw writes && (!(said instanceof StatementError) || /^UNBLOCKED\b/.test(said.message)) ? mayBeCommitted('FALKORDB', e) : said
     })
     const data = reply.data ?? []
     const columns = data.length ? Object.keys(data[0]!) : []
@@ -613,7 +648,7 @@ async function falkor<T>(
       rows = data.slice(0, limit).map(row => columns.map(column => read(row[column])))
     } catch (e) {
       // FalkorDB has no transaction to roll back: what the statement writes is there.
-      throw writes ? new Error(`FalkorDB ran the statement, and what it writes is written, but what it returned can't be read: don't run it again. (${e instanceof Error ? e.message : String(e)})`, { cause: e }) : e
+      throw writes ? unread(e) : e
     }
     const got = { columns, rows, truncated: data.length > limit }
     return writes ? { ...got, written: { counts: falkorCounts(reply.metadata ?? []) } } : got
