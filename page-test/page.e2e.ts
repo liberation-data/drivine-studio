@@ -94,6 +94,28 @@ test('says what it is, and where to go for data of one’s own, with no way to o
   await expect(page.locator('input[type=file]')).toHaveCount(0)
 })
 
+test('opens no file dropped on it, in the editor or the desk, and still takes text', async ({ studio: page }) => {
+  const drop = (selector: string, kind: 'file' | 'text') => page.locator(selector).first().evaluate((e, kind) => {
+    const data = new DataTransfer()
+    if (kind === 'file') data.items.add(new File(['RETURN 42 AS mine'], 'mine.cypher', { type: 'text/plain' }))
+    else data.setData('text/plain', 'RETURN 7 AS text')
+    const { left, top } = e.getBoundingClientRect()
+    const at = { bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: left + 5, clientY: top + 5 }
+    // Refused both as it is over the page and as it is let go: a browser opens the file in the page's place otherwise.
+    return ['dragenter', 'dragover', 'drop'].map(type => !e.dispatchEvent(new DragEvent(type, at)))
+  }, kind)
+  expect(await drop('.studio-screen', 'file')).toEqual([true, true, true])
+  await open(page, 'Cypher')
+  await editor(page).click()
+  const before = await editor(page).innerText()
+  expect(await drop('.cm-content', 'file')).toEqual([true, true, true])
+  // The editor reads a file in its own time, so it is given some.
+  await page.waitForTimeout(500)
+  expect(await editor(page).innerText()).toBe(before)
+  await drop('.cm-content', 'text')
+  await expect(editor(page)).toContainText('RETURN 7 AS text')
+})
+
 test('fills the window, and is drawn', async ({ studio: page }) => {
   await expect(page.getByText(/A sample sandbox to try Cypher/)).toBeVisible()
   await placed(page, page.locator('.studio'), 1200, 800)

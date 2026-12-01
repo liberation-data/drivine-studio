@@ -39,6 +39,16 @@ setBackend({
     },
   },
 })
+// No file is opened here. One dropped on the editor would be read into it, and one dropped elsewhere would be opened by
+// the browser in the page's place. Taken before the editor hears of it; text dragged is left to it.
+for (const type of ['dragenter', 'dragover', 'drop'] as const) {
+  window.addEventListener(type, event => {
+    if (!event.dataTransfer?.types.includes('Files')) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    event.dataTransfer.dropEffect = 'none'
+  }, { capture: true })
+}
 const root = document.getElementById('root')!
 import('../studio/App').then(({ App }) => createRoot(root).render(<App />), (e: unknown) => {
   root.textContent = 'Drivine Studio can’t be loaded: reload the page, or try a newer browser.'
