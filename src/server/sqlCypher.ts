@@ -83,7 +83,7 @@ const TOKEN = /'(?:\\[^]|[^'\\])*'|"(?:\\[^]|[^"\\])*"|`(?:``|[^`])*`|\/\/[^\n\r
 function unended(cypher: string): string {
   let end = 0
   for (const { 0: token, index } of cypher.matchAll(TOKEN)) {
-    if (token !== ';' && !/^\s$/.test(token) && !/^\/[/*]./s.test(token)) end = index + token.length
+    if (token !== ';' && !/^\s$/.test(token) && !/^\/[/*]/.test(token)) end = index + token.length
   }
   return cypher.slice(0, end)
 }
@@ -95,8 +95,8 @@ function item(v: string, kind: string): string {
   switch (kind) {
     case 'node': return orNull(v, node(v))
     case 'relationship': return orNull(v, relationship(v))
-    case 'nodes': return `[studio_x IN ${v} | ${node('studio_x')}]`
-    case 'relationships': return `[studio_x IN ${v} | ${relationship('studio_x')}]`
+    case 'nodes': return `[studio_x IN ${v} | ${orNull('studio_x', node('studio_x'))}]`
+    case 'relationships': return `[studio_x IN ${v} | ${orNull('studio_x', relationship('studio_x'))}]`
     default: return v
   }
 }

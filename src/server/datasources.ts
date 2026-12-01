@@ -1,5 +1,5 @@
 import {
-  DatabaseRegistry, DatabaseType, DEFAULT_BUSY_TIMEOUT_MILLIS, DrivineError, FalkorDbParameterCoercer,
+  DatabaseRegistry, DatabaseType, DEFAULT_BUSY_TIMEOUT_MILLIS, FalkorDbParameterCoercer,
   OracleGraph, PostgresGraph, SqliteGraph, PostgresResultMapper, QuerySpecification, SqliteConnection, SqliteFunctions,
 } from '@liberation-data/drivine'
 import type { Connection as DrivineConnection, ConnectionProvider, SqliteConnectionProvider } from '@liberation-data/drivine'
@@ -219,10 +219,10 @@ async function sqlRead<T>(
   try {
     await readOnly(type, session)
     await checkLayout(type, provider, session)
-    // One more than the limit, to know whether there were more.
-    const got = await session.query<unknown>(
-      new QuerySpecification<unknown>().withStatement({ text: statement, language: 'CYPHER' }).bind(parameters).limit(limit + 1),
-    )
+    const query = new QuerySpecification<unknown>().withStatement({ text: statement, language: 'CYPHER' }).bind(parameters)
+    // One more than the limit, to know whether there were more. Drivine adds it to the end of the SQL, where a statement
+    // that isn't run inside another may have a LIMIT of its own, and SQL takes no second: that one's rows are all read.
+    const got = await session.query<unknown>(isWhole ? query.limit(limit + 1) : query)
     const rows = got.slice(0, limit).map(row => valuesOf(columns, row))
     if (isWhole) await giveEnds(type, graph, session, rows.flatMap(row => relationshipsIn(columns, row)))
     return { columns: columns.map(c => c.name), rows: rows.map(row => row.map(item => read(item))), truncated: got.length > limit }
@@ -285,9 +285,10 @@ async function sqlWrite<T>(
     const got = await session.query<unknown>(
       new QuerySpecification<unknown>().withStatement({ text: statement, language: 'CYPHER' }).bind(parameters),
     )
+    // Read before it is committed: a write said to have failed, which a person would run again, has done nothing.
+    const rows = got.slice(0, limit).map(row => valuesOf(columns, row).map(item => read(item)))
     await session.commitTransaction()
     committed = true
-    const rows = got.slice(0, limit).map(row => valuesOf(columns, row).map(item => read(item)))
     return { columns: columns.map(c => c.name), rows, truncated: got.length > limit, written: { counts: null } }
   } catch (e) {
     throw sqlRefused(e, type, graph, true)
@@ -337,11 +338,17 @@ async function sqlSession(type: SqlStore, provider: ConnectionProvider, writes =
 /**
  * Refuses a graph kept in a store layout other than the one this Drivine reads, as Drivine's `connect()` would: its
  * values would be read wrongly. It only asks; what `connect()` would make or drop, the studio leaves. A graph that has
- * no tables is left to the statement to find missing. Asked until the answer is that it is current.
+ * no tables is left to the statement to find missing. Asked until the answer is that it is current, and again where a
+ * SQLite file is not the one that was asked, as a backup put in its place.
  */
-const current = new WeakSet<ConnectionProvider>()
+const current = new WeakMap<ConnectionProvider, string>()
+const fileAsked = (provider: ConnectionProvider): string => {
+  const { dev, ino, birthtimeMs } = statSync((provider as SqliteConnectionProvider).path)
+  return `${dev}:${ino}:${birthtimeMs}`
+}
 async function checkLayout(type: SqlStore, provider: ConnectionProvider, session: DrivineConnection): Promise<void> {
-  if (current.has(provider)) return
+  const asked = type === 'SQLITE' ? fileAsked(provider) : ''
+  if (current.get(provider) === asked) return
   const graph = provider.graphName ?? 'drivine'
   const tables = type === 'POSTGRES' ? new PostgresGraph(graph) : type === 'SQLITE' ? new SqliteGraph(graph) : new OracleGraph(graph)
   const ask = async (text: string) => (await session.query<unknown>(new QuerySpecification<unknown>().withStatement({ text, language: 'SQL' })))
@@ -349,7 +356,7 @@ async function checkLayout(type: SqlStore, provider: ConnectionProvider, session
   if (Number(typeof made === 'object' && made !== null ? Object.values(made)[0] : made) === 0) return
   const refused = await layoutRefused(type, graph, ask)
   if (refused !== undefined) throw new StatementError(refused)
-  current.add(provider)
+  current.set(provider, asked)
 }
 
 /**

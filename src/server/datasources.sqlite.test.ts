@@ -1,13 +1,17 @@
 import { DatabaseRegistry, DatabaseType, QuerySpecification } from '@liberation-data/drivine'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { check, connect, forget, NoGraphError, readSql, run, StatementError, toWrite } from './datasources'
+import { check, connect, forget, NoGraphError, readRows, readSql, run, StatementError, toWrite } from './datasources'
 import { readSchema } from './schema'
+import * as sqlCypherModule from './sqlCypher'
+
+// Its functions, so that one can be replaced: an ES module's own can't be.
+vi.mock('./sqlCypher', async original => ({ ...(await original<typeof import('./sqlCypher')>()) }))
 
 // SQLite needs no database running: each file here is made in a folder of the test's own, by Drivine, as an
 // application using it would make one.
@@ -100,6 +104,7 @@ describe('run, on SQLite', () => {
 
   it.each([
     ['a comment after it', "MATCH (n:Pet) RETURN n // the pet", ['n'], 1],
+    ['an empty comment after a semicolon', 'MATCH (n:Pet) RETURN n; //', ['n'], 1],
     ['a semicolon after it', 'MATCH (n) RETURN n;', ['n'], 2],
     ['a comment after a semicolon', 'MATCH (n:Pet) RETURN n; // the pet', ['n'], 1],
     ['names that need quoting', 'MATCH (n:Pet) RETURN n AS `the pet`', ['the pet'], 1],
@@ -147,6 +152,123 @@ describe('run, on SQLite', () => {
       await run(connection, `CREATE (c:Cat {name: $name})${tail}`, { name: 'Cy' }, 10, { writes: true })
     }
     expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 5 }]])
+  })
+
+  it('gives a node or a relationship that is not there, in a list, as null', async () => {
+    const result = await run(on(await graphFile()), 'MATCH (n:Pet) OPTIONAL MATCH (n)-[r:KNOWS]->(x) RETURN [n, x] AS ns, [r] AS rs')
+    expect(result.rows).toMatchObject([[{ kind: 'list', items: [{ kind: 'node' }, { kind: 'null' }] }, { kind: 'list', items: [{ kind: 'null' }] }]])
+  })
+
+  it.each([
+    ['WITH * WHERE true MATCH (n:Person) RETURN n.name AS name ORDER BY name LIMIT 2', 'name', ['Ann', 'Bo']],
+    ['CALL db.labels()', 'label', ['Person', 'Pet']],
+  ])('runs a statement the compiler doesn\'t take inside another as it is, its own LIMIT kept: %s', async (statement, column, values) => {
+    const connection = on(await graphFile())
+    const result = await run(connection, statement)
+    expect(result.columns).toEqual([column])
+    expect(result.rows.map(([cell]) => (cell?.kind === 'value' ? cell.value : cell)).sort()).toEqual(values)
+    const first = await run(connection, statement, {}, 1)
+    expect(first.rows).toHaveLength(1)
+    expect(first.truncated).toBe(true)
+  })
+
+  it('is refused a write by SQLite itself, should one be taken for a read', async () => {
+    const file = await graphFile()
+    const before = written(file)
+    const connection = on(file, { allowWrites: true })
+    const unseen = vi.spyOn(sqlCypherModule, 'statementWrites').mockReturnValue(false)
+    try {
+      for (const statement of ['CREATE (:Intruder)', 'CREATE (i:Intruder) RETURN i', 'MATCH (n) DETACH DELETE n', 'MATCH (n) SET n.x = 1 RETURN n']) {
+        await expect(run(connection, statement, {}, 10, { writes: true })).rejects.toThrow(/readonly database/)
+      }
+      expect(unseen).toHaveBeenCalledTimes(4)
+    } finally {
+      unseen.mockRestore()
+    }
+    expect(written(file)).toEqual(before)
+  })
+
+  it.each([
+    "CALL { CREATE (c:Cat) RETURN c } RETURN c",
+    'MATCH (n:Pet) CALL (n) { SET n.x = 1 } RETURN n',
+    'FOREACH (x IN [1] | CREATE (:Cat))',
+    "/* MATCH (n) RETURN n */ MERGE (c:Cat {name: 'RETURN'}) // RETURN\n RETURN c",
+    'MATCH (n:Pet) REMOVE n.name',
+    'MATCH (n:Pet) WITH n LIMIT 1 DETACH DELETE n',
+    'CREATE (`MATCH (n) RETURN n`:Cat)',
+  ])('takes a statement for one that writes, wherever its write is: %s', async statement => {
+    const file = await graphFile()
+    const before = written(file)
+    await expect(run(on(file), statement)).rejects.toThrow(/is not sent\.$/)
+    expect(written(file)).toEqual(before)
+    expect(await run(on(file), statement, {}, 10, { writes: true })).toMatchObject({ written: { counts: null } })
+  })
+
+  it.each([
+    'MATCH (n) RETURN n } CREATE (m:Cat) //',
+    'MATCH (n) RETURN n } CREATE (m:Cat) WITH m CALL { RETURN 1 AS n',
+    'MATCH (n) RETURN n; CREATE (m:Cat)',
+    'MATCH (n) RETURN n; CREATE (m:Cat);',
+  ])('refuses a statement that would close the block it is run in, or is two: %s', async statement => {
+    const file = await graphFile()
+    const before = written(file)
+    await expect(run(on(file), statement, {}, 10, { writes: true })).rejects.toThrow(/not Cypher/)
+    expect(written(file)).toEqual(before)
+  })
+
+  it.each([
+    ["'CREATE (n)' AS v", 'CREATE (n)'],
+    ['1 AS v // SET n.x = 1', 1],
+    ['1 AS v /* } DELETE n; */', 1],
+  ])('takes a statement for one that reads, whatever its texts and comments say: RETURN %s', async (item, value) => {
+    expect((await run(on(await graphFile()), `RETURN ${item}`)).rows).toEqual([[{ kind: 'value', value }]])
+  })
+
+  it('commits nothing of a write that fails partway, or whose rows can\'t be read, so that running it again adds it once', async () => {
+    const file = await graphFile()
+    const connection = on(file)
+    const cats = async () => (await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows
+    await expect(run(connection, 'UNWIND [1, 0] AS x CREATE (c:Cat {x: 1 / x})', {}, 10, { writes: true })).rejects.toThrow(StatementError)
+    const unread = () => { throw new Error('unread') }
+    await expect(readRows(connection, 'CREATE (c:Cat) RETURN c', {}, 10, unread, { writes: true })).rejects.toThrow('unread')
+    expect(await cats()).toEqual([[{ kind: 'value', value: 0 }]])
+    // The file is not left locked.
+    await run(connection, 'CREATE (c:Cat)', {}, 10, { writes: true })
+    expect(await cats()).toEqual([[{ kind: 'value', value: 1 }]])
+  })
+
+  it('runs writes asked for at once each once, beside reads', async () => {
+    const connection = on(await graphFile())
+    await Promise.all(Array.from({ length: 20 }, (_, i) => Promise.all([
+      run(connection, 'CREATE (c:Cat {i: $i}) RETURN c', { i }, 10, { writes: true }), run(connection, 'MATCH (n) RETURN n'),
+    ])))
+    expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c, count(DISTINCT c.i) AS i')).rows)
+      .toEqual([[{ kind: 'value', value: 20 }, { kind: 'value', value: 20 }]])
+  })
+
+  it('asks a file\'s layout again where the file is another than was asked', async () => {
+    const file = await graphFile()
+    const connection = on(file)
+    await run(connection, 'MATCH (n) RETURN n')
+    const other = `${file}.other`
+    copyFileSync(file, other)
+    const db = new DatabaseSync(other)
+    db.exec(`INSERT INTO drivine_node (labels, props) VALUES ('["DrivineStore"]', '{"key":"singleton","storeId":"s","engine":"SQLITE","layout":1}')`)
+    db.close()
+    for (const log of ['-wal', '-shm']) rmSync(`${file}${log}`, { force: true })
+    renameSync(other, file)
+    await expect(run(connection, 'CREATE (:Cat)', {}, 10, { writes: true })).rejects.toThrow(/layout/)
+    await expect(run(connection, 'MATCH (n) RETURN n')).rejects.toThrow(/layout/)
+  })
+
+  it('refuses a graph an earlier Drivine made and left empty, and stamps nothing in it', async () => {
+    const file = await graphFile()
+    const db = new DatabaseSync(file)
+    db.exec(`DELETE FROM drivine_node; INSERT INTO drivine_node (labels, props) VALUES ('["DrivineStore"]', '{"key":"singleton","storeId":"s","engine":"SQLITE","layout":1}')`)
+    db.close()
+    const before = written(file)
+    await expect(run(on(file), 'CREATE (:Cat)', {}, 10, { writes: true })).rejects.toThrow(/made by an earlier Drivine and holds nothing yet/)
+    expect(written(file)).toEqual(before)
   })
 
   it('keeps the order and the limit of the statement', async () => {
