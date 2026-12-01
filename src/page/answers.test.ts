@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as catalogRoute from '../app/api/catalog/route'
@@ -70,11 +70,12 @@ async function server(method: string, path: string, body?: string): Promise<Resp
   throw new Error(`no route for ${path}`)
 }
 /** An answer as the page's callers see it, with what is of the moment left out. */
-const seen = async (r: Response) => ({
-  ok: r.ok,
-  status: r.status,
-  body: JSON.parse((await r.text()).replace(/"saved":"[^"]*"/g, '"saved":""')) as unknown,
-})
+const seen = async (r: Response) => {
+  const body = JSON.parse((await r.text()).replace(/"saved":"[^"]*"/g, '"saved":""')) as { queries?: { name: string; id: string }[] } | null
+  // Queries of one name, in different folders, come as the disk gives them.
+  if (Array.isArray(body?.queries)) body.queries.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1))
+  return { ok: r.ok, status: r.status, body }
+}
 const both = async (method: string, path: string, body?: unknown) => {
   const text = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)
   const [mine, theirs] = [await seen(await page.ask(path, { method, ...(text !== undefined ? { body: text } : {}) })), await seen(await server(method, path, text))]
@@ -100,6 +101,12 @@ describe('answered in the page as the server answers', () => {
       ['PUT', '/api/queries/Out.cypher', query('é ü', 'Films/Keanu')], ['PUT', '/api/queries/Films/Keanu/%C3%A9%20%C3%BC.cypher', query('Back')], ['PUT', '/api/queries/nothing', query('A')],
       ['DELETE', '/api/queries/folders', { path: 'Films' }], ['DELETE', '/api/queries/Films/Keanu/In.cypher'], ['DELETE', '/api/queries/folders', { path: 'Films/Keanu' }],
       ['DELETE', '/api/queries/folders', { path: 'Films' }], ['DELETE', '/api/queries/folders', { path: 'Films' }], ['DELETE', '/api/queries/folders', {}],
+      // A file and a folder of one name are never both there.
+      ['POST', '/api/queries/folders', { path: 'Back.cypher' }], ['POST', '/api/queries/folders', { path: 'Dir.cypher' }], ['POST', '/api/queries', query('Dir')],
+      ['PUT', '/api/queries/Back.cypher', query('Dir')], ['DELETE', '/api/queries/folders', { path: 'Dir.cypher' }],
+      ['POST', '/api/queries', query('__proto__')], ['DELETE', '/api/queries/__proto__.cypher'], ['POST', '/api/queries', query('x'.repeat(120))], ['DELETE', `/api/queries/${'x'.repeat(120)}.cypher`],
+      ['POST', '/api/queries', query('100% #1 + ü?&')], ['PUT', `/api/queries/${encodeURIComponent('100% #1 + ü &.cypher')}`, query('100% #2')], ['DELETE', '/api/queries/100%25%20%232.cypher'],
+      ['POST', '/api/queries', '[]'], ['POST', '/api/queries', '1'], ['POST', '/api/queries', ''], ['POST', '/api/queries/folders', 'null'], ['DELETE', '/api/queries/folders', '[]'],
       ['DELETE', '/api/queries/Back.cypher'], ['DELETE', '/api/queries/Back.cypher'], ['DELETE', '/api/queries/x%2F..%2Fy.cypher'], ['DELETE', '/api/queries/.hidden.cypher'],
       ['GET', '/api/queries'],
     ]
@@ -118,7 +125,10 @@ describe('answered in the page as the server answers', () => {
       ['PUT', '/api/icons/lists', { word: 'x', icon: 'nope' }], ['POST', '/api/icons', { labels }], ['POST', '/api/icons/explain', { labels }], ['PUT', '/api/icons/lists', { word: 'person', forget: true }],
       ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: true }], ['PUT', '/api/icons/lists', { onlyByName: 'cat', listed: true }], ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: true }],
       ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: false }], ['PUT', '/api/icons/lists', { onlyByName: 'dog' }], ['PUT', '/api/icons/lists', { onlyByName: 'nope', listed: true }],
-      ['PUT', '/api/icons/lists', {}], ['PUT', '/api/icons/lists', '"probe"'], ['GET', '/api/icons/lists'], ['GET', '/api/icons/catalog'],
+      ['PUT', '/api/icons/lists', {}], ['PUT', '/api/icons/lists', '"probe"'], ['PUT', '/api/icons/lists', 'null'], ['PUT', '/api/icons/lists', '[]'], ['PUT', '/api/icons/lists', { word: 1 }],
+      ['PUT', '/api/icons/lists', { word: '__proto__', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', forget: true }], ['PUT', '/api/icons/lists', { word: 'proto', forget: true }],
+      ['POST', '/api/icons', 'null'], ['POST', '/api/icons', '[]'], ['POST', '/api/icons/explain', 'null'], ['POST', '/api/icons/explain', { labels, picks: 'x' }], ['POST', '/api/icons/explain', { labels, picks: null }], ['POST', '/api/icons/explain', { labels: ['x'.repeat(10_000)] }],
+      ['PUT', '/api/icons', 'null'], ['PUT', '/api/icons', 'true'], ['PUT', '/api/icons', { label: 'X', icon: 1 }], ['PUT', '/api/icons', { label: 'X', icon: 'cat', forget: 'yes' }], ['PUT', '/api/icons', { label: 'X', icon: 'nope', forget: true }], ['PUT', '/api/icons', { label: '__proto__', forget: true }], ['GET', '/api/icons/lists'], ['GET', '/api/icons/catalog'],
     ]
     for (const [method, path, body] of steps) await both(method, path, body)
     for (const name of ['cat', 'a-arrow-down']) {
@@ -128,15 +138,15 @@ describe('answered in the page as the server answers', () => {
   })
 
   it('no model files, as where there are none', async () => {
-    for (const path of ['/api/catalog', '/api/models', '/api/models/files']) await both('GET', path)
+    for (const path of ['/api/catalog', '/api/models', '/api/models/files', '/api/models/files?path=', '/api/models/files?path=x']) await both('GET', path)
   })
 
   it('refuses what is asked wrongly, in the server’s words', async () => {
-    for (const body of [undefined, {}, { connection: 'page' }, { connection: 'page', statement: 1 }, { connection: 'page', statement: 'x', parameters: [] }, { connection: 'page', statement: 'x', parameters: 'a' },
+    for (const body of [undefined, 'null', '[]', '""', '1', {}, { connection: 'page', statement: 'x', limit: '1' }, { connection: 'page', statement: 'x', limit: -1 }, { connection: '__proto__', statement: 'RETURN 1' }, { connection: 'page' }, { connection: 'page', statement: 1 }, { connection: 'page', statement: 'x', parameters: [] }, { connection: 'page', statement: 'x', parameters: 'a' },
       { connection: 'page', statement: 'x', limit: 0 }, { connection: 'page', statement: 'x', limit: 1.5 }, { connection: 'page', statement: 'x', limit: 1e9 }, { connection: 'elsewhere', statement: 'RETURN 1' }]) {
       await both('POST', '/api/cypher', body)
     }
-    for (const body of [undefined, {}, { connection: 'page', ids: 'x' }, { connection: 'page', ids: [1] }, { connection: 'page', ids: Array(5001).fill('1') }, { connection: 'elsewhere', ids: ['1', '2'] }]) {
+    for (const body of [undefined, 'null', '[]', {}, { connection: 'elsewhere', ids: ['1'] }, { connection: 'page', ids: 'x' }, { connection: 'page', ids: [1] }, { connection: 'page', ids: Array(5001).fill('1') }, { connection: 'elsewhere', ids: ['1', '2'] }]) {
       await both('POST', '/api/cypher/connect', body)
     }
     for (const path of ['/api/schema', '/api/schema?connection=', '/api/schema?connection=elsewhere']) await both('GET', path)
@@ -201,6 +211,35 @@ describe('what its callers rely on', () => {
     expect(page.url('/desk/x.png')).toBe('/desk/x.png')
   })
 
+  it('never says a write failed for what it returned not being carried', async () => {
+    const given = (extra: object) => pageAnswers({ ...graph, run: async () => ({ rows: [[1n]], ...extra }) as never }, inMemory(), icons)
+      .ask('/api/cypher', { method: 'POST', body: JSON.stringify({ connection: 'page', statement: 'x' }) }).then(r => r.json())
+    expect(await given({ written: { counts: null } })).toMatchObject({ error: expect.stringMatching(/is written, but what it returned can't be read: don't run it again/) as string })
+    expect(await given({})).toMatchObject({ error: expect.not.stringMatching(/written/) as string })
+  })
+
+  it('says of the studio’s own read of what connects a result that it ends by itself, so the graph is not lost for it', async () => {
+    const run = vi.fn(async () => ({ graph: { relationships: [] }, truncated: false }) as never)
+    await pageAnswers({ ...graph, run }, inMemory(), icons).ask('/api/cypher/connect', { method: 'POST', body: JSON.stringify({ connection: 'page', ids: ['1', '2'] }) })
+    expect(run).toHaveBeenCalledWith(expect.any(String), { ids: [1, 2] }, expect.objectContaining({ ends: true }))
+  })
+
+  it('reaches nothing but the studio’s own code, so nothing of Node’s is in the page', () => {
+    const reached = new Set<string>()
+    const others: string[] = []
+    const follow = (file: string) => {
+      if (reached.has(file)) return
+      reached.add(file)
+      for (const [, from] of readFileSync(file, 'utf8').matchAll(/^(?:import|export)\s+(?!type\b)[^'"]*?from '([^']+)'/gm)) {
+        if (!from!.startsWith('.')) others.push(`${file}: ${from}`)
+        else follow([`${join(dirname(file), from!)}.ts`, `${join(dirname(file), from!)}.tsx`].find(existsSync)!)
+      }
+    }
+    for (const name of ['answers', 'remote', 'kept', 'queries']) follow(join(import.meta.dirname, `${name}.ts`))
+    expect(others).toEqual([])
+    expect(reached.size).toBeGreaterThan(5)
+  })
+
   it('says a fault of its own as one, not as the person’s', async () => {
     const broken = pageAnswers({ ...graph, run: async () => { throw new TypeError('broken') } }, inMemory(), icons)
     const r = await broken.ask('/api/cypher', { method: 'POST', body: JSON.stringify({ connection: 'page', statement: 'x' }) })
@@ -223,11 +262,12 @@ describe('what is kept between visits', () => {
     expect(await ask(next, 'POST', '/api/icons', { labels: ['Zed'] })).toEqual({ Zed: { icon: 'cat', source: 'chosen' } })
     expect([...there.held.keys()].every(k => k.startsWith('drivine-studio.page.'))).toBe(true)
   })
-  it('is read as none where it is not what it was, or can’t be read, and kept for the visit where it can’t be written', () => {
+  it('is read as none where it is not what it was, or can’t be read, and kept for the visit where it can’t be written', async () => {
     const there = storage()
-    for (const bad of ['{', '"text"', '[]', '{"queries":[1,null,{}],"folders":3}']) {
+    for (const bad of ['{', '"text"', '[]', '{"queries":[1,null,{}],"folders":3}', '{"queries":[{"id":"A.cypher","statement":"x"},{"id":"B.cypher","statement":"x","name":1}]}']) {
       there.held.set('drivine-studio.page.queries', bad)
-      expect(() => pageAnswers(graph, kept(() => there), icons)).not.toThrow()
+      const r = await pageAnswers(graph, kept(() => there), icons).ask('/api/queries')
+      expect([r.status, await r.json()]).toEqual([200, { folders: [], queries: [] }])
     }
     for (const denied of [() => { throw new Error('denied') }, () => undefined, () => ({ getItem: () => { throw new Error('x') }, setItem: () => { throw new Error('full') } })]) {
       const it = kept(denied as never)

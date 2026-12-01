@@ -25,12 +25,14 @@ export function pageQueries(kept: Kept, now: () => Date = () => new Date()): Pag
     const it = kept.get('queries') as Partial<Shelf> | null
     return {
       folders: Array.isArray(it?.folders) ? it.folders.filter(f => typeof f === 'string') : [],
-      queries: Array.isArray(it?.queries) ? it.queries.filter(q => typeof q?.id === 'string' && typeof q.statement === 'string') : [],
+      queries: Array.isArray(it?.queries) ? it.queries.filter(q => [q?.id, q?.name, q?.folder, q?.statement, q?.parameters].every(it => typeof it === 'string')) : [],
     }
   }
   const write = (shelf: Shelf) => kept.set('queries', shelf)
   /** A file system that keeps names' case may still take two that differ only by it for one; the page never does. */
   const find = (shelf: Shelf, id: string) => shelf.queries.find(q => q.id === id)
+  /** A folder takes a name as a query does: they are files in one folder on the server. */
+  const has = (shelf: Shelf, path: string) => shelf.folders.includes(path) || find(shelf, path) !== undefined
   const checked = (id: string) => {
     const file = nameOf(id)
     try {
@@ -69,7 +71,7 @@ export function pageQueries(kept: Kept, now: () => Date = () => new Date()): Pag
     },
     add(input) {
       const shelf = read()
-      if (find(shelf, within(input.folder, fileOf(input.name)))) throw taken(input.name)
+      if (has(shelf, within(input.folder, fileOf(input.name)))) throw taken(input.name)
       const query = saved(shelf, input)
       write({ ...shelf, queries: [...shelf.queries, query] })
       return query
@@ -79,7 +81,7 @@ export function pageQueries(kept: Kept, now: () => Date = () => new Date()): Pag
       const shelf = read()
       if (!find(shelf, id)) throw new QueryError(`There is no saved query ${id}.`)
       const to = within(input.folder, fileOf(input.name))
-      if (to !== id && find(shelf, to)) throw taken(input.name)
+      if (to !== id && has(shelf, to)) throw taken(input.name)
       const query = saved(shelf, input)
       write({ ...shelf, queries: [...shelf.queries.filter(q => q.id !== id), query] })
       return query
@@ -96,7 +98,7 @@ export function pageQueries(kept: Kept, now: () => Date = () => new Date()): Pag
       const shelf = read()
       const parent = parentOf(folder)
       if (parent && !shelf.folders.includes(parent)) throw new QueryError(`There is no folder ${parent}.`)
-      if (shelf.folders.includes(folder)) throw new QueryError(`There is a folder named ${folder} already.`)
+      if (has(shelf, folder)) throw new QueryError(`There is a folder named ${folder} already.`)
       write({ ...shelf, folders: [...shelf.folders, folder] })
       return { path: folder, name: nameOf(folder), folders: 0, queries: 0 }
     },

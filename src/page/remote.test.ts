@@ -1,7 +1,7 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StatementError } from '../server/sqlRun'
-import { perform, remoteStore } from './remote'
+import { give, perform, remoteStore } from './remote'
 import type { Answered, Asked, WorkerLike } from './remote'
 import { SAMPLE } from './sample'
 import { pageStore } from './store'
@@ -10,6 +10,7 @@ import { pageStore } from './store'
 class Fake implements WorkerLike {
   onmessage: WorkerLike['onmessage'] = null
   onerror: WorkerLike['onerror'] = null
+  onmessageerror: WorkerLike['onmessageerror'] = null
   readonly sent: Asked[] = []
   ended = false
   postMessage(message: unknown) {
@@ -144,6 +145,9 @@ describe('a graph in a Worker', () => {
   it('starts again where the Worker fails, and tells what was running, not what waited', async () => {
     const restarted = vi.fn()
     const store = remoteStore(spawn, restarted)
+    const first = store.run('first')
+    last().answer('first')
+    await first
     const [one, two] = [store.run('a'), store.run('b')]
     one.catch(() => undefined)
     last().onerror!({ message: 'out of memory' })
@@ -151,6 +155,70 @@ describe('a graph in a Worker', () => {
     expect([workers.length, restarted.mock.calls.length]).toEqual([2, 1])
     last().answer('B')
     expect(await two).toBe('B')
+  })
+
+  it('ends none for a signal aborted once its Worker failed', async () => {
+    const store = remoteStore(spawn, undefined, 100)
+    const controller = new AbortController()
+    const one = store.run('a', {}, { signal: controller.signal })
+    const two = store.run('CREATE (:X)', {}, { writes: true })
+    last().onerror!({})
+    await expect(one).rejects.toThrow(/stopped working/)
+    controller.abort()
+    vi.advanceTimersByTime(60_000)
+    expect([workers.length, last().ended]).toEqual([2, false])
+    last().answer('X')
+    expect(await two).toBe('X')
+  })
+
+  it('is told an answer can’t be read, rather than waiting for it', async () => {
+    const store = remoteStore(spawn)
+    const one = store.run('a')
+    last().onmessageerror!({})
+    await expect(one).rejects.toThrow(/stopped working/)
+  })
+
+  it('goes on with what waited where hearing that the graph went back throws', async () => {
+    const store = remoteStore(spawn, () => { throw new Error('unheard') }, 100)
+    const controller = new AbortController()
+    const one = store.run('endless', {}, { signal: controller.signal })
+    const two = store.run('b')
+    one.catch(() => undefined)
+    controller.abort()
+    expect(() => vi.advanceTimersByTime(100)).toThrow('unheard')
+    await expect(one).rejects.toThrow(/stopped/)
+    last().answer('B')
+    expect(await two).toBe('B')
+  })
+
+  it('tells what was asked of one that can’t start, and starts no other by itself', async () => {
+    let store: ReturnType<typeof remoteStore> | undefined
+    // What hears that the graph went back reads it again, as the studio does.
+    const restarted = vi.fn(() => void store!.schema().catch(() => undefined))
+    store = remoteStore(spawn, restarted)
+    const one = store.run('a')
+    last().onerror!({ message: 'not found' })
+    await expect(one).rejects.toThrow(/stopped working/)
+    expect([workers.length, restarted.mock.calls.length]).toEqual([1, 0])
+    const thrown = remoteStore(() => { throw new Error('no Workers here') }, restarted)
+    expect(await Promise.allSettled([thrown.run('a'), thrown.run('b')])).toMatchObject([{ reason: { message: 'no Workers here' } }, { reason: { message: 'no Workers here' } }])
+    expect(restarted).not.toHaveBeenCalled()
+  })
+
+  it('never ends for what is said to end by itself, but does not send it once nobody waits for it', async () => {
+    const restarted = vi.fn()
+    const store = remoteStore(spawn, restarted, 100)
+    const [sent, unsent] = [new AbortController(), new AbortController()]
+    const one = store.run('a', {}, { signal: sent.signal, ends: true })
+    const two = store.run('b', {}, { signal: unsent.signal, ends: true })
+    sent.abort()
+    unsent.abort()
+    vi.advanceTimersByTime(60_000)
+    expect([last().ended, restarted.mock.calls.length]).toEqual([false, 0])
+    last().answer('A')
+    expect(await one).toBe('A')
+    await expect(two).rejects.toMatchObject({ name: 'AbortError' })
+    expect(statements(last())).toEqual(['a'])
   })
 
   it('takes no answer to something else, and none when nothing was asked', async () => {
@@ -198,6 +266,22 @@ describe('what the Worker does', () => {
     }
     expect(await perform(graph, { id: 7, do: 'run', statement: 'MATCH (n RETURN n', parameters: {}, limit: undefined, writes: false })).toMatchObject({ id: 7, persons: true, error: expect.any(String) as string })
     expect(await perform(Promise.reject(new TypeError('no wasm')), { id: 8, do: 'schema' })).toEqual({ id: 8, persons: false, error: 'no wasm' })
+  })
+
+  it('answers always: where an answer can’t be sent it says so, and that a write was made', () => {
+    const sent: Answered[] = []
+    const post = (it: unknown) => void sent.push(structuredClone(it) as Answered)
+    const unsendable = () => 1
+    give({ id: 1, value: 'a' }, post)
+    give({ id: 2, value: { rows: unsendable } }, post)
+    give({ id: 3, value: { rows: unsendable, written: { counts: null } } }, post)
+    give({ id: 4, value: undefined }, post)
+    expect(sent).toEqual([
+      { id: 1, value: 'a' },
+      { id: 2, error: expect.stringMatching(/cloned/) as string, persons: false },
+      { id: 3, error: expect.stringMatching(/is written, but what it returned can't be read: don't run it again\. \(.*cloned/) as string, persons: false },
+      { id: 4, value: undefined },
+    ])
   })
 
   it('has a sample whose every relationship found its ends', async () => {

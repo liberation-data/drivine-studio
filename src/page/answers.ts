@@ -4,9 +4,10 @@ import { COMMON, common, commonWord, NEAREST, ONLY_BY_NAME, wordOf } from '../se
 import type { IconsFile, LabelIcon } from '../server/icons/words'
 import { QueryError, validateQuery } from '../server/queryRules'
 import { namesOf } from '../server/schemaSql'
-import { StatementError } from '../server/sqlRun'
+import { StatementError } from '../server/statementError'
 import type { Kept } from './kept'
 import { pageQueries } from './queries'
+import { madeUnread } from './remote'
 import type { RemoteStore } from './remote'
 
 /*
@@ -108,7 +109,12 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
         return refuse(400, `The limit is a whole number from 1 to ${MAX_LIMIT}.`)
       }
       mine(asked.connection)
-      return Response.json(await graph.run(asked.statement, parameters as Record<string, unknown>, { limit, writes: true, signal }))
+      const result = await graph.run(asked.statement, parameters as Record<string, unknown>, { limit, writes: true, signal })
+      try {
+        return Response.json(result)
+      } catch (e) {
+        throw result.written ? madeUnread(e) : e
+      }
     },
     'POST /api/cypher/connect': async (asked: { connection?: unknown; ids?: unknown } | undefined, _url, signal) => {
       const ids = asked?.ids
@@ -119,7 +125,7 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
       mine(asked.connection)
       if (ids.length < 2) return Response.json({ relationships: [], truncated: false })
       const result = await graph.run(
-        'MATCH (a)-[r]->(b) WHERE id(a) IN $ids AND id(b) IN $ids RETURN r', { ids: ids.map(Number).filter(Number.isFinite) }, { limit: 1000, signal },
+        'MATCH (a)-[r]->(b) WHERE id(a) IN $ids AND id(b) IN $ids RETURN r', { ids: ids.map(Number).filter(Number.isFinite) }, { limit: 1000, signal, ends: true },
       )
       return Response.json({ relationships: result.graph.relationships, truncated: result.truncated })
     },
@@ -140,7 +146,7 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
     },
     'GET /api/catalog': () => Response.json({ models: [], fragments: [], relationshipFragments: [], views: [], problems: [] }),
     'GET /api/models': () => Response.json([]),
-    'GET /api/models/files': () => Response.json([]),
+    'GET /api/models/files': (_, url) => (url.searchParams.has('path') ? refuse(400, 'That is not a model file the studio reads.') : Response.json([])),
     'POST /api/icons': (asked: unknown) => {
       const labels = labelsOf(asked)
       if (!labels) return refuse(400, 'Give the labels, a list of at most 500.')

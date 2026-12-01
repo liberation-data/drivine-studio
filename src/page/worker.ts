@@ -1,5 +1,5 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
-import { perform } from './remote'
+import { give, perform } from './remote'
 import type { Asked } from './remote'
 import { SAMPLE } from './sample'
 import { pageStore } from './store'
@@ -10,4 +10,4 @@ const graph = sqlite3InitModule().then(sqlite3 => pageStore(sqlite3, SAMPLE))
 graph.catch(() => undefined)
 
 const scope = globalThis as unknown as { onmessage: (event: { data: Asked }) => void; postMessage(message: unknown): void }
-scope.onmessage = ({ data }) => void perform(graph, data).then(answered => scope.postMessage(answered))
+scope.onmessage = ({ data }) => void perform(graph, data).then(answered => give(answered, it => scope.postMessage(it)))
