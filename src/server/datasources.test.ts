@@ -1,9 +1,11 @@
 import { DatabaseRegistry, DatabaseType, OracleGraph, PostgresGraph } from '@liberation-data/drivine'
 import neo4j from 'neo4j-driver'
+import { createServer } from 'node:net'
+import type { AddressInfo, Socket } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { boltParameters, falkorCounts, forget, NoGraphError, readSql, run, StatementError } from './datasources'
+import { boltParameters, falkorCounts, forget, NoGraphError, providerFor, readSql, run, StatementError } from './datasources'
 
 describe('run', () => {
   it.each([
@@ -330,6 +332,174 @@ describe('run, where it may write', () => {
       spy.mockRestore()
       await forget(connection.id)
       await probe.end()
+    }
+  })
+
+  describe('a write FalkorDB may have done', () => {
+    class ErrorReply extends Error {}
+    const asked = async (query: () => Promise<unknown>, writes: boolean) => {
+      const connection: Connection = { id: 'falkor-unanswered', name: 'FalkorDB', type: 'FALKORDB', host: 'nowhere.invalid', source: 'studio' }
+      const probe = DatabaseRegistry.getInstance().builder().withType(DatabaseType.FALKORDB).host('nowhere.invalid').register('falkor-unanswered-probe')
+      const sent = vi.fn(query)
+      const spy = vi.spyOn(Object.getPrototypeOf(probe) as { connect: () => Promise<unknown> }, 'connect')
+        .mockResolvedValue({ graph: { query: sent, roQuery: sent }, release: async () => undefined })
+      try {
+        return await run({ ...connection, allowWrites: writes }, 'CREATE (n) RETURN n', {}, 10, { writes }).catch((e: unknown) => e as Error)
+      } finally {
+        expect(sent).toHaveBeenCalledOnce()
+        spy.mockRestore()
+        await forget(connection.id)
+        await probe.end()
+      }
+    }
+    const unreadable = { get n(): unknown { throw new Error('unread') } }
+
+    it('is not said to have failed where its answer is lost', async () => {
+      const said = await asked(async () => { throw new Error('Socket closed unexpectedly') }, true) as Error
+      expect(said).not.toBeInstanceOf(StatementError)
+      expect(said.message).toMatch(/^FalkorDB .*may be written: look before running it again\. \(Socket closed unexpectedly\)$/)
+    })
+
+    it('is said to be written where what it returned can\'t be read', async () => {
+      const said = await asked(async () => ({ data: [unreadable], metadata: [] }), true) as Error
+      expect(said.message).toMatch(/what it writes is written.*don't run it again\. \(unread\)$/)
+    })
+
+    it('is not said to have failed where Redis stopped waiting for it', async () => {
+      const said = await asked(async () => { throw new ErrorReply('UNBLOCKED force unblock from blocking operation, instance state changed (master -> replica?)') }, true) as Error
+      expect(said).not.toBeInstanceOf(StatementError)
+      expect(said.message).toMatch(/may be written: look before running it again/)
+    })
+
+    // FalkorDB's own client, with a server that answers as given.
+    const serve = async (answer: (socket: Socket, text: string) => void) => {
+      const server = createServer(socket => {
+        socket.on('error', () => undefined)
+        socket.on('data', data => {
+          for (const [, command, text] of data.toString().matchAll(/\*\d+\r\n\$\d+\r\n([A-Z._]+)\r\n(?:\$\d+\r\n[^\r]*\r\n\$\d+\r\n([^\r]*))?/g)) {
+            if (command === 'INFO') socket.write('$0\r\n\r\n')
+            else if (!command!.startsWith('GRAPH.')) socket.write('+OK\r\n')
+            else answer(socket, text!)
+          }
+        })
+      })
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+      return { server, port: (server.address() as AddressInfo).port }
+    }
+    const REPLY = ['*3', '*1', '*2', ':1', '$1', 'n', '*1', '*1', '*2', ':8', '*3', ':0', '*1', ':0', '*0', '*1', '$16', 'Nodes created: 1', ''].join('\r\n')
+    const DENIED = "-NOPERM User x has no permissions to run the 'graph.ro_query' command\r\n"
+    it.each([
+      ['its connection is lost as it is answered', undefined, undefined, /^FalkorDB didn't answer.*may be written: look before running it again/, true],
+      ['it is answered, and the labels are refused', REPLY, DENIED, /^FalkorDB ran the statement.*don't run it again\. \(NOPERM/, true],
+      ['it is answered, and the connection is lost as the labels are read', REPLY, undefined, /^FalkorDB ran the statement.*don't run it again/, true],
+      ['it is turned down', '-errMsg: Invalid input\r\n', undefined, /^errMsg: Invalid input$/, true],
+      ['it only reads, and the labels are refused', REPLY, DENIED, /^NOPERM/, false],
+    ] as const)('is sent once, and said right, by FalkorDB\'s client where %s', async (_, query, names, says, writes) => {
+      let sent = 0
+      const give = (socket: Socket, reply: string | undefined) => (reply === undefined ? socket.destroy() : socket.write(reply))
+      const { server, port } = await serve((socket, text) => {
+        if (text.startsWith('CALL db.')) return give(socket, names)
+        sent++
+        give(socket, query)
+      })
+      const connection: Connection = { id: `falkor-served-${port}`, name: 'FalkorDB', type: 'FALKORDB', host: '127.0.0.1', port, source: 'studio' }
+      try {
+        const said = await run({ ...connection, allowWrites: writes }, 'CREATE (n:A) RETURN n', {}, 10, { writes }).catch((e: unknown) => e)
+        expect((said as Error).message).toMatch(says)
+        expect(sent).toBe(1)
+      } finally {
+        await forget(connection.id)
+        server.close()
+      }
+    })
+
+    it('keeps each of several sent at once to its own answer, and FalkorDB\'s client connects again after it is lost', async () => {
+      // The first three are answered together, once all of them are in.
+      const held: (() => void)[] = []
+      const { server, port } = await serve((socket, text) => {
+        if (text.startsWith('CALL db.')) socket.write(DENIED)
+        else if (text.includes('Lost')) socket.destroy()
+        else if (text.includes('Later')) socket.write('*1\r\n*1\r\n$16\r\nNodes created: 1\r\n')
+        else {
+          held.push(() => socket.write(text.includes('Refused') ? '-errMsg: Invalid input\r\n' : REPLY))
+          if (held.length === 3) held.forEach(answer => answer())
+        }
+      })
+      const connection: Connection = { id: `falkor-several-${port}`, name: 'FalkorDB', type: 'FALKORDB', host: '127.0.0.1', port, source: 'studio', allowWrites: true }
+      const write = (label: string) => run(connection, `CREATE (n:${label}) RETURN n`, {}, 10, { writes: true }).catch((e: unknown) => e as Error)
+      try {
+        const [one, refused, two] = await Promise.all([write('One'), write('Refused'), write('Two')]) as Error[]
+        expect(one!.message).toMatch(/don't run it again/)
+        expect(refused).toBeInstanceOf(StatementError)
+        expect(refused!.message).toBe('errMsg: Invalid input')
+        expect(two!.message).toMatch(/don't run it again/)
+
+        expect((await write('Lost') as Error).message).toMatch(/may be written/)
+        expect(await write('Later')).toMatchObject({ written: { counts: { nodesCreated: 1 } } })
+        const { client } = await providerFor(connection) as unknown as { client: Promise<NodeJS.EventEmitter> }
+        expect((await client).listenerCount('error')).toBe(1)
+      } finally {
+        await forget(connection.id)
+        server.close()
+      }
+    })
+
+    it('is said to be turned down where FalkorDB did so', async () => {
+      const said = await asked(async () => { throw new ErrorReply('errMsg: Invalid input') }, true)
+      expect(said).toBeInstanceOf(StatementError)
+      expect((said as Error).message).toBe('errMsg: Invalid input')
+    })
+
+    it('is only of a write: a read that fails says what it says', async () => {
+      expect((await asked(async () => { throw new Error('Socket closed unexpectedly') }, false) as Error).message).toBe('Socket closed unexpectedly')
+      expect((await asked(async () => ({ data: [unreadable], metadata: [] }), false) as Error).message).toBe('unread')
+    })
+  })
+
+  it.each([
+    ['NEO4J', Object.assign(new Error('Connection was closed by server'), { code: 'ServiceUnavailable' })],
+    ['MEMGRAPH', Object.assign(new Error('At least one SYNC replica has not confirmed'), { code: 'Memgraph.ClientError.MemgraphError.MemgraphError' })],
+  ] as const)('doesn\'t say a write failed on %s where its commit isn\'t answered that it was', async (type, lost) => {
+    const connection: Connection = { id: `${type}-unanswered`, name: type, type, host: 'nowhere.invalid', user: 'neo4j', password: 'x', source: 'studio' }
+    const result = {
+      keys: async () => ['one'],
+      async *[Symbol.asyncIterator]() { yield { get: () => 1 } },
+      summary: async () => ({ counters: { updates: () => ({}) } }),
+    }
+    const commit = vi.fn(async () => Promise.reject(lost))
+    const sent = vi.fn(() => result)
+    const probe = neo4j.driver('bolt://nowhere.invalid')
+    const spy = vi.spyOn(Object.getPrototypeOf(probe) as { session: () => unknown }, 'session')
+      .mockReturnValue({ beginTransaction: () => ({ run: sent, commit, rollback: async () => undefined }), close: async () => undefined })
+    try {
+      const said = await run({ ...connection, allowWrites: true }, 'CREATE (n) RETURN 1 AS one', {}, 10, { writes: true }).catch((e: unknown) => e)
+      expect((said as Error).message).toMatch(/may have been committed: look before running it again/)
+      expect((said as { code?: unknown }).code).toBeUndefined()
+      expect(sent).toHaveBeenCalledOnce()
+      expect(commit).toHaveBeenCalledOnce()
+    } finally {
+      spy.mockRestore()
+      await probe.close()
+      await forget(connection.id)
+    }
+  })
+
+  it.each([
+    ['NEO4J', 'Neo.ClientError.Schema.ConstraintValidationFailed', 'Node(0) with label `A` must have the property `name`'],
+    ['MEMGRAPH', 'Memgraph.ClientError.MemgraphError.MemgraphError', 'Unable to commit due to unique constraint violation on :A(name)'],
+  ] as const)('says a write was turned down on %s where a constraint is broken as it commits', async (type, code, message) => {
+    const connection: Connection = { id: `${type}-constraint`, name: type, type, host: 'nowhere.invalid', user: 'neo4j', password: 'x', source: 'studio' }
+    const refusal = Object.assign(new Error(message), { code })
+    const result = { keys: async () => [], async *[Symbol.asyncIterator]() {}, summary: async () => ({ counters: { updates: () => ({}) } }) }
+    const probe = neo4j.driver('bolt://nowhere.invalid')
+    const spy = vi.spyOn(Object.getPrototypeOf(probe) as { session: () => unknown }, 'session')
+      .mockReturnValue({ beginTransaction: () => ({ run: () => result, commit: async () => Promise.reject(refusal), rollback: async () => undefined }), close: async () => undefined })
+    try {
+      await expect(run({ ...connection, allowWrites: true }, 'CREATE (:A)', {}, 10, { writes: true })).rejects.toBe(refusal)
+    } finally {
+      spy.mockRestore()
+      await probe.close()
+      await forget(connection.id)
     }
   })
 
