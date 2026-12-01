@@ -11,7 +11,7 @@ name: Linux build
 #   packages attached to the release, beside macos-signed.yml's.
 #
 # The studio in the browser (#78) is built here too, as drivine-studio-page.tgz:
-# drivine.org puts the latest release's at drivine.org/studio. It is loaded in
+# drivine.org puts the latest release's (or the newest there is) at drivine.org/studio. It is loaded in
 # three browsers first, so a page that doesn't work is never attached.
 #
 # x64 only for now. onnxruntime-node and sharp are single-architecture native
@@ -154,7 +154,7 @@ jobs:
       - name: Pack it
         run: |
           set -euo pipefail
-          tar -czf dist/drivine-studio-page.tgz -C dist-page --owner=0 --group=0 --numeric-owner .
+          tar -czf dist/drivine-studio-page.tgz --format=ustar -C dist-page --owner=0 --group=0 --numeric-owner .
           ls -l dist/drivine-studio-page.tgz
 
       - name: Upload the packages
