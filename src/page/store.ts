@@ -46,7 +46,8 @@ export function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
 export async function pageStore(sqlite3: unknown, sample: readonly string[] = []): Promise<PageStore> {
   const driver = wasmSqliteDriver(sqlite3)
   useCypherCompiler(compiler)
-  const provider = new SqliteConnectionProvider('page', DatabaseType.SQLITE, DATABASE, { graph: GRAPH })
+  // Nothing locks it, to be waited for: what is opened after a wait is opened with the driver another graph may have set.
+  const provider = new SqliteConnectionProvider('page', DatabaseType.SQLITE, DATABASE, { graph: GRAPH, busyTimeoutMillis: 0 })
   const graph = new SqliteGraph(GRAPH)
   const queue = oneAtATime()
   const cypher = (text: string) => new QuerySpecification<unknown>().withStatement({ text, language: 'CYPHER' })
@@ -56,9 +57,20 @@ export async function pageStore(sqlite3: unknown, sample: readonly string[] = []
     useSqliteDriver(driver)
     return provider.connect()
   }
+  const copy = () => new driver.DatabaseSync(DATABASE, { readOnly: true })
+  /** A copy. A transaction open as one is made is a write's that failed and couldn't be rolled back: nothing else is being done. */
+  const copied = () => {
+    try {
+      return copy()
+    } catch (e) {
+      if (!/database is locked/.test(String(e))) throw e
+      new driver.DatabaseSync(DATABASE).exec('ROLLBACK')
+      return copy()
+    }
+  }
   /** A session that reads a copy, which SQLite refuses each write: see wasmSqliteDriver. Nothing locks it, to be waited for. */
   const reading = (): SqlSession => {
-    const db = new driver.DatabaseSync(DATABASE, { readOnly: true })
+    const db = copied()
     SqliteFunctions.register(db)
     return new SqliteConnection(db, new PostgresResultMapper(), 0, it => it.close(), GRAPH)
   }

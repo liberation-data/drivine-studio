@@ -146,6 +146,30 @@ describe('a graph in the page', () => {
     expect([await labels(one), await labels(two)]).toEqual([[[value('Cat')], [value('One')]], [[value('Two')]]])
   })
 
+  it('doesn’t open again, once another may have been used, what it couldn’t open at once', async () => {
+    const sqlite3 = await sqlite3InitModule()
+    vi.spyOn(sqlite3.oo1.DB.prototype, 'exec').mockImplementationOnce(() => { throw new Error('database is locked') })
+    const [one, two] = await Promise.allSettled([pageStore(sqlite3, ['CREATE (:One)']), pageStore(sqlite3, ['CREATE (:Two)'])])
+    expect(one).toMatchObject({ status: 'rejected', reason: { message: expect.stringContaining('locked') } })
+    const made = (two as PromiseFulfilledResult<PageStore>).value
+    expect((await made.run('MATCH (n) RETURN labels(n)[0] AS l')).rows).toEqual([[value('Two')]])
+  })
+
+  it('reads, and keeps nothing of a write, where the write couldn’t be rolled back', async () => {
+    const rollback = vi.spyOn(SqliteConnection.prototype, 'rollbackTransaction').mockImplementation(async function (this: SqliteConnection) {
+      // As it goes where there is no memory for it: the connection holds itself to be in no transaction, and SQLite has one open.
+      ;(this as unknown as { lockedAt?: number }).lockedAt = undefined
+      throw new Error('out of memory')
+    })
+    vi.spyOn(SqliteConnection.prototype, 'commitTransaction').mockImplementationOnce(async () => { throw new Error('not committed') })
+    await expect(store.run('CREATE (:Cat)', {}, WRITES)).rejects.toThrow('not committed')
+    rollback.mockRestore()
+    expect(await store.sql('SELECT count(*) AS n FROM studio_node')).toEqual([{ n: 2 }])
+    expect(await count('Cat')).toEqual(value(0))
+    await store.run('CREATE (:Cat)', {}, WRITES)
+    expect(await count('Cat')).toEqual(value(1))
+  })
+
   it('isn’t held up by an error whose words are those of a lock', async () => {
     const started = performance.now()
     await expect(store.run("RETURN 'a' =~ '(SQLITE_BUSY' AS x")).rejects.toThrow(StatementError)
