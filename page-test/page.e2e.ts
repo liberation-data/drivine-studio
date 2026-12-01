@@ -1,0 +1,195 @@
+import { expect, test as base } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+
+/** Each test ends with what the page must never do checked: an error, a refusal by its policy, or a request elsewhere. */
+const test = base.extend<{ studio: Page }>({
+  studio: async ({ page, baseURL }, use) => {
+    const wrong: string[] = []
+    page.on('pageerror', e => wrong.push(`error: ${e.message}`))
+    page.on('console', m => {
+      // SQLite says each statement it refuses on the console, the tests' own among them.
+      if (m.type() === 'error' && !/sqlite3_step/.test(m.text())) wrong.push(`console: ${m.text()}`)
+    })
+    page.on('request', r => {
+      if (!/^(data|blob):/.test(r.url()) && !r.url().startsWith(baseURL!)) wrong.push(`asked elsewhere: ${r.url()}`)
+    })
+    page.on('response', r => {
+      if (r.status() >= 400) wrong.push(`${r.status()} ${r.url()}`)
+    })
+    await page.goto('./')
+    await use(page)
+    expect(wrong).toEqual([])
+  },
+})
+
+const editor = (page: Page) => page.locator('.cm-content')
+const dock = (page: Page, name: string) => page.locator('[aria-label="Studio dock"]').getByRole('button', { name, exact: true })
+const open = async (page: Page, name: string) => dock(page, name).click()
+const menu = async (page: Page, name: string, item: string) => {
+  await page.getByText(name, { exact: true }).first().click()
+  await page.getByRole('menuitem', { name: new RegExp(`^${item}`) }).click()
+}
+async function cypher(page: Page, statement: string) {
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText(statement)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Run', exact: true }).click()
+}
+const ran = (page: Page) => expect(page.getByText(/^\d+ rows? in \d+ ms( · ran, and committed)?$/)).toBeVisible({ timeout: 20_000 })
+
+/** How much of it is drawn: its distinct colours, and the share of it that isn't the commonest, as pixels of a picture. */
+async function drawn(page: Page, it: Locator | Page) {
+  const png = (await it.screenshot()).toString('base64')
+  return page.evaluate(async data => {
+    const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const context = canvas.getContext('2d')!
+    context.drawImage(bitmap, 0, 0)
+    const { data: px } = context.getImageData(0, 0, bitmap.width, bitmap.height)
+    const seen = new Map<number, number>()
+    for (let i = 0; i < px.length; i += 4) {
+      const colour = ((px[i]! >> 3) << 10) | ((px[i + 1]! >> 3) << 5) | (px[i + 2]! >> 3)
+      seen.set(colour, (seen.get(colour) ?? 0) + 1)
+    }
+    const commonest = Math.max(...seen.values())
+    return { colours: seen.size, other: 1 - commonest / (px.length / 4) }
+  }, png)
+}
+/** Where it is, which must be in the window and as large as said. */
+async function placed(page: Page, it: Locator, width: number, height: number) {
+  const box = (await it.boundingBox())!
+  const { width: w, height: h } = page.viewportSize()!
+  expect(box, 'is in the page').not.toBeNull()
+  expect([box.x >= -1, box.y >= -1, box.x + box.width <= w + 1, box.y + box.height <= h + 1], JSON.stringify(box)).toEqual([true, true, true, true])
+  expect(box.width, 'its width').toBeGreaterThanOrEqual(width)
+  expect(box.height, 'its height').toBeGreaterThanOrEqual(height)
+}
+
+test('fills the window, and is drawn', async ({ studio: page }) => {
+  await expect(page.getByText(/Write Cypher on a sample graph/)).toBeVisible()
+  await placed(page, page.locator('.studio'), 1200, 800)
+  await placed(page, page.locator('.studio-screen'), 1200, 700)
+  // The dock stands in the middle of the side, all of it.
+  for (const name of ['Files', 'Cypher', 'Settings']) await placed(page, dock(page, name), 30, 30)
+  // The desk's picture, not a blank.
+  expect((await drawn(page, page)).colours).toBeGreaterThan(60)
+})
+
+test('offers what a page can be, and nothing that needs a server', async ({ studio: page }) => {
+  for (const name of ['Explore', 'Bench', 'Connections']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+  await page.getByText('Window', { exact: true }).first().click()
+  const items = await page.getByRole('menuitem').allInnerTexts()
+  expect(items.filter(it => /Explore|Bench|Connections/.test(it))).toEqual([])
+})
+
+test('draws a graph, with its icons', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'MATCH (p:Person)-[r:ACTED_IN]->(m:Movie) RETURN p, r, m')
+  await ran(page)
+  await expect(page.getByText('11 rows in', { exact: false })).toBeVisible()
+  const canvas = page.locator('canvas').last()
+  await placed(page, canvas, 600, 250)
+  // Nodes, their names and the lines between them: a blank canvas has one colour.
+  await expect.poll(async () => (await drawn(page, canvas)).colours, { timeout: 15_000 }).toBeGreaterThan(25)
+  await placed(page, editor(page), 600, 20)
+  const icon = page.locator('.studio-swatch-icon').first()
+  await expect(icon).toBeVisible()
+  expect(await icon.evaluate(e => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).toMatch(/\/studio\/icons\/[a-z-]+\.svg/)
+})
+
+test('writes, reads what was written, and goes back when told to', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  const cell = page.locator('td .studio-cell')
+  await cypher(page, "CREATE (c:Cat {name: 'Tom'}) RETURN 1 AS one")
+  await ran(page)
+  await cypher(page, 'MATCH (c:Cat) RETURN count(c) AS cats')
+  await expect(page.locator('th', { hasText: 'cats' })).toBeVisible()
+  await expect(cell).toHaveText('1')
+  await menu(page, 'Drivine Studio', 'Reset Sample Graph')
+  const notice = page.getByRole('status').filter({ hasText: 'The graph is back as it started.' })
+  await expect(notice).toBeVisible()
+  await placed(page, notice, 150, 20)
+  await notice.getByRole('button', { name: 'OK' }).click()
+  await cypher(page, 'MATCH (c:Cat) RETURN count(c) AS cats')
+  await expect(cell).toHaveText('0')
+})
+
+test('says what is wrong with a statement, and goes on', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'MATCH (n RETURN n')
+  await expect(page.getByText(/^The statement is not Cypher, at line 1/)).toBeVisible({ timeout: 20_000 })
+  await cypher(page, 'MATCH p = ()-->() RETURN p')
+  await expect(page.getByText(/A path is not a value/).first()).toBeVisible()
+  await cypher(page, 'RETURN 9007199254740993 AS n')
+  await expect(page.locator('td .studio-cell')).toHaveText('9007199254740993')
+})
+
+const ENDLESS = 'UNWIND range(1, 4000000) AS a UNWIND range(1, 4000000) AS b WITH a, b WHERE a + b < 0 RETURN count(*) AS n'
+const stopped = (page: Page) => page.getByRole('status').filter({ hasText: 'A statement was stopped, and the graph is back as it started.' })
+const cat = async (page: Page) => {
+  await open(page, 'Cypher')
+  await cypher(page, "CREATE (c:Cat {name: 'Tom'}) RETURN 1 AS one")
+  await ran(page)
+}
+
+test('a statement that never ends is stopped, and the graph goes back, said', async ({ studio: page }) => {
+  await cat(page)
+  await cypher(page, ENDLESS)
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(page.getByText(/^Stopped\./)).toBeVisible()
+  await expect(stopped(page)).toBeVisible({ timeout: 20_000 })
+  await placed(page, stopped(page), 150, 20)
+  await cypher(page, 'MATCH (c:Cat) RETURN count(c) AS cats')
+  await expect(page.locator('td .studio-cell')).toHaveText('0', { timeout: 20_000 })
+})
+
+test('running another in place of one that never ends stops it, and runs the other', async ({ studio: page }) => {
+  await cat(page)
+  await cypher(page, ENDLESS)
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('MATCH (c:Cat) RETURN count(c) AS cats')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect(stopped(page)).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('td .studio-cell')).toHaveText('0', { timeout: 20_000 })
+})
+
+test('keeps a chosen icon, and what was typed, for the next visit, and the graph for none', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, "CREATE (c:Cat {name: 'Tom'}) RETURN c.name AS name")
+  await ran(page)
+  await page.reload()
+  await open(page, 'Cypher')
+  await expect(editor(page)).toHaveText("CREATE (c:Cat {name: 'Tom'}) RETURN c.name AS name")
+  await cypher(page, 'MATCH (c:Cat) RETURN count(c) AS cats')
+  await expect(page.locator('td .studio-cell')).toHaveText('0')
+})
+
+test('opens its other windows, each drawn', async ({ studio: page }) => {
+  for (const name of ['Settings', 'Files']) {
+    await open(page, name)
+    await expect(page.getByText(name, { exact: true }).last()).toBeVisible()
+  }
+  await menu(page, 'Drivine Studio', 'About Drivine Studio')
+  await expect(page.getByText(/^Version \d+\.\d+\.\d+$/)).toBeVisible()
+  await expect(page.getByText(/^Drivine \d+\.\d+\.\d+$/)).toBeVisible()
+  expect((await drawn(page, page)).colours).toBeGreaterThan(60)
+})
+
+test.describe('at a phone’s width', () => {
+  test.use({ viewport: { width: 390, height: 780 } })
+  test('fills the window, without a scroll sideways, and runs a statement', async ({ studio: page }) => {
+    await placed(page, page.locator('.studio'), 390, 780)
+    await page.mouse.move(195, 20)
+    await page.mouse.wheel(200, 200)
+    await page.waitForTimeout(200)
+    expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0])
+    await open(page, 'Cypher')
+    await cypher(page, 'RETURN 1 AS one')
+    await expect(page.locator('td .studio-cell')).toHaveText('1')
+  })
+})

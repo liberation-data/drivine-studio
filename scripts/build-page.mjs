@@ -74,8 +74,9 @@ const early = await build({ ...common, stdin: { contents: "export { EARLY_APPEAR
 const { default: appearance } = await import(`data:text/javascript;base64,${Buffer.from(early.outputFiles[0].contents).toString('base64')}`)
 const csp = [
   `default-src 'none'`,
-  // Compiling Wasm is the one thing let that a page need not be: never eval.
-  `script-src 'self' 'wasm-unsafe-eval' 'sha256-${createHash('sha256').update(appearance).digest('base64')}'`,
+  // The window compiles no Wasm. The Worker does, and is not under this: a Worker has the policy its own file is served
+  // with, and a site of static files serves none. What it asks for is held to the page's own files by the page's tests.
+  `script-src 'self' 'sha256-${createHash('sha256').update(appearance).digest('base64')}'`,
   `style-src 'self' 'unsafe-inline'`, `img-src 'self' data: blob:`, `font-src 'self' data:`, `connect-src 'self'`, `worker-src 'self'`, `base-uri 'none'`, `form-action 'none'`,
 ].join('; ')
 writeFileSync(join(out, 'index.html'), `<!doctype html>
@@ -87,6 +88,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
 <title>Drivine Studio</title>
 <meta name="description" content="Try Drivine Studio in your browser: Cypher on SQLite, all in this page.">
 <link rel="stylesheet" href="./${style}">
+<style>body { overflow: hidden; }</style>
 <script>${appearance}</script>
 </head>
 <body>

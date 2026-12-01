@@ -31,3 +31,28 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+
+  # The studio in the browser (#78), built and loaded as a person's browser loads it: what is drawn is looked at, as a page
+  # whose words are all there can still be drawn wrong.
+  page:
+    name: The page in three browsers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run build:page
+      - run: npm run test:page
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: page-test
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
