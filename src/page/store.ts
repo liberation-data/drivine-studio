@@ -6,6 +6,7 @@ import * as compiler from '@liberation-data/drivine-cypher-compiler'
 import { DEFAULT_LIMIT, READS_ONLY } from '../studio/database'
 import type { CypherResult } from '../studio/database'
 import { Cells } from '../server/cells'
+import { sqliteSchemaSql } from '../server/schemaSql'
 import { layoutRefused } from '../server/sqlCypher'
 import { runSqlCypher, StatementError } from '../server/sqlRun'
 import type { SqlHost, SqlSession } from '../server/sqlRun'
@@ -26,6 +27,8 @@ export interface PageStore {
   sql(text: string): Promise<unknown[]>
   /** Puts the graph back as it started. */
   reset(): Promise<void>
+  /** The SQL that reads what the graph is made of. */
+  readonly schema: { labels: string; relationshipTypes: string; propertyKeys: string }
 }
 
 /**
@@ -130,5 +133,6 @@ export async function pageStore(sqlite3: unknown, sample: readonly string[] = []
         }
       }),
     reset: () => queue(fill),
+    schema: sqliteSchemaSql(graph.nodes, graph.edges),
   }
 }
