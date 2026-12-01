@@ -29,6 +29,7 @@ on:
       - preload.cjs
       - server-start.cjs
       - native-menus.cjs
+      - about.cjs
       - build/**
       - scripts/check-native-modules.cjs
       - scripts/check-native-modules.test.mjs
