@@ -10,6 +10,10 @@ name: Linux build
 # - On a published GitHub Release: the same, from the release's tag, with the
 #   packages attached to the release, beside macos-signed.yml's.
 #
+# The studio in the browser (#78) is built here too, as drivine-studio-page.tgz:
+# drivine.org puts the latest release's at drivine.org/studio. It is loaded in
+# three browsers first, so a page that doesn't work is never attached.
+#
 # x64 only for now. onnxruntime-node and sharp are single-architecture native
 # modules, so the job builds on an x64 runner, where `npm ci` installs their
 # linux-x64 builds, and checks below that the packaged app loads them. arm64
@@ -33,6 +37,11 @@ on:
       - build/**
       - scripts/check-native-modules.cjs
       - scripts/check-native-modules.test.mjs
+      # The studio in the browser.
+      - scripts/build-page.mjs
+      - playwright.config.ts
+      - page-test/**
+      - src/page/**
       # The icon routes and the model code behind them: what next.config.ts's
       # tracing includes are keyed on, and what loads the native modules.
       - src/app/api/icons/**
@@ -133,6 +142,21 @@ jobs:
             ls -l dist/*.deb dist/*.rpm | awk '{print "- " $NF ": " $5 " bytes"}'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build the studio in the browser
+        run: npm run build:page
+
+      - name: Load it in three browsers
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium firefox webkit
+          npm run test:page
+
+      - name: Pack it
+        run: |
+          set -euo pipefail
+          tar -czf dist/drivine-studio-page.tgz -C dist-page --owner=0 --group=0 --numeric-owner .
+          ls -l dist/drivine-studio-page.tgz
+
       - name: Upload the packages
         uses: actions/upload-artifact@v4
         with:
@@ -140,6 +164,7 @@ jobs:
           path: |
             dist/*.deb
             dist/*.rpm
+            dist/drivine-studio-page.tgz
           if-no-files-found: error
           # About a gigabyte a run. A release's are kept past the 30 days its attach
           # job may wait for a reviewer; it then has a copy of its own, as assets.
