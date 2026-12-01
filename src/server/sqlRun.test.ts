@@ -86,6 +86,19 @@ describe('running Cypher on a store, whatever opens it', () => {
     expect(failed.log.slice(-1)).toEqual(['release'])
   })
 
+  it('says a commit SQLite fails as the host maps it, once, and rolls it back', async () => {
+    const full = new Error('database or disk is full')
+    const mapped = new StatementError('full')
+    for (const commitTransaction of [async () => { throw full }, () => { throw full }]) {
+      const { host, log } = store([])
+      const refused = vi.fn(() => mapped)
+      const failing: SqlHost = { ...host, session: async writes => ({ ...(await host.session(writes)), commitTransaction }), refused }
+      await expect(run(failing, 'CREATE (n)', true)).rejects.toBe(mapped)
+      expect(refused.mock.calls).toEqual([[full, true]])
+      expect(log).toEqual(['session w', 'start', 'check', 'query w CREATE', 'rollback', 'release'])
+    }
+  })
+
   it('sends nothing to a graph that is refused, and lets its session go', async () => {
     for (const statement of ['RETURN 1 AS one', 'CREATE (n)']) {
       const { host, log } = store()
