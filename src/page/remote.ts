@@ -43,6 +43,12 @@ export const GRACE = 2_000
 const ENDED = 'The statement was stopped, and the graph is back as it started.'
 const FAILED = 'The studio’s database stopped working, and the graph is back as it started.'
 
+/** What is said to what waited for the graph that went back: it was asked of a graph that is no more. */
+const UNSENT = {
+  [ENDED]: 'The statement was not run: another statement was stopped, and the graph is back as it started.',
+  [FAILED]: 'The statement was not run: the studio’s database stopped working, and the graph is back as it started.',
+}
+
 type Ask = { [K in Asked['do']]: Omit<Extract<Asked, { do: K }>, 'id'> }[Asked['do']]
 interface Waiting {
   ask: Ask
@@ -55,13 +61,17 @@ interface Waiting {
 /**
  * The graph in a Worker `spawn` starts, and starts again where it is ended. `restarted` hears of the graph's going back:
  * not of a Worker that failed before it answered anything, as one that can't start, which would be started again and
- * again where `restarted` asks for the graph.
+ * again where `restarted` asks for the graph. What waited for the graph that went is refused, but for what was asked in
+ * place of the statement that was stopped.
  */
 export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () => undefined, grace = GRACE): RemoteStore {
   const waiting: Waiting[] = []
   let worker: WorkerLike | undefined
   let now: (Waiting & { id: number }) | undefined
   let ending: ReturnType<typeof setTimeout> | undefined
+  // What was asked in place of a statement that was abandoned, as running another in its window is: in the same turn.
+  let instead: Waiting | undefined
+  let replacing = false
   let ids = 0
   let answeredAny = false
 
@@ -71,9 +81,11 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
     const it = now
     now = undefined
     it?.signal?.removeEventListener('abort', abandoned)
+    instead?.signal?.removeEventListener('abort', replaced)
+    instead = undefined
     return it
   }
-  const end = (why: string) => {
+  const end = (why: typeof ENDED | typeof FAILED) => {
     if (worker) {
       worker.onmessage = null
       worker.onerror = null
@@ -81,7 +93,14 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
       worker.terminate()
     }
     worker = undefined
+    const stopper = instead
     done()?.reject(new StatementError(why))
+    // Asked of the graph that is gone, and maybe by its ids: only what took the stopped statement's place is run on this one.
+    const kept = why === ENDED ? stopper : undefined
+    for (const it of waiting.splice(0)) {
+      if (it === kept) waiting.push(it)
+      else it.reject(it.signal?.aborted ? it.signal.reason : new StatementError(UNSENT[why]))
+    }
     const told = why === ENDED || answeredAny
     answeredAny = false
     try {
@@ -90,7 +109,14 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
       next()
     }
   }
+  /** Has what is asked next in this turn be what takes the place of what was abandoned. */
+  const replaced = () => {
+    instead = undefined
+    replacing = true
+    queueMicrotask(() => (replacing = false))
+  }
   const abandoned = () => {
+    replaced()
     // It may be about to answer: ended only if it goes on holding up what comes after it.
     ending ??= setTimeout(() => end(ENDED), grace)
   }
@@ -137,7 +163,14 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
   }
   const ask = (it: Ask, signal?: AbortSignal | null, ends?: boolean): Promise<unknown> =>
     new Promise((resolve, reject) => {
-      waiting.push({ ask: it, signal, ends, resolve, reject })
+      const asked: Waiting = { ask: it, signal, ends, resolve, reject }
+      waiting.push(asked)
+      if (replacing) {
+        replacing = false
+        instead = asked
+        // Abandoned in turn, as by running another again, its own place is taken.
+        signal?.addEventListener('abort', replaced, { once: true })
+      }
       next()
     })
 

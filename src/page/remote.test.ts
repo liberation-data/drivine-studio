@@ -107,15 +107,15 @@ describe('a graph in a Worker', () => {
     expect(await after).toBe('B')
   })
 
-  it('ends one that goes on, starts again, says the graph went back, and runs what waited, once', async () => {
+  it('ends one that goes on, starts again, says the graph went back, and runs what took its place, once', async () => {
     const restarted = vi.fn()
     const store = remoteStore(spawn, restarted, 100)
     const controller = new AbortController()
     const endless = store.run('endless', {}, { signal: controller.signal })
     endless.catch(() => undefined)
-    const after = store.run('CREATE (:X)', {}, { writes: true })
     const late = workers[0]!.onmessage!
     controller.abort()
+    const after = store.run('CREATE (:X)', {}, { writes: true })
     vi.advanceTimersByTime(100)
     await expect(endless).rejects.toThrow(/stopped, and the graph is back/)
     expect([workers.length, workers[0]!.ended, restarted.mock.calls.length]).toEqual([2, true, 1])
@@ -126,6 +126,131 @@ describe('a graph in a Worker', () => {
     expect(await settled(after)).toBeUndefined()
     workers[1]!.answer('X')
     expect(await after).toBe('X')
+  })
+
+  describe('what waited for a graph that went back', () => {
+    const REFUSED = /not run: another statement was stopped, and the graph is back as it started/
+    /** An endless statement, abandoned in the same turn as `cause` is asked, as running another in its window does. */
+    const rerun = (store: ReturnType<typeof remoteStore>, cause?: () => Promise<unknown>, before: () => void = () => undefined, after: () => void = () => undefined) => {
+      const controller = new AbortController()
+      store.run('endless', {}, { signal: controller.signal, writes: true }).catch(() => undefined)
+      before()
+      controller.abort()
+      const caused = cause?.()
+      after()
+      return caused
+    }
+
+    it('is refused, a write among it, and says why; what stopped the other is run', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      const waited: Promise<unknown>[] = []
+      const caused = rerun(store, () => store.run('rerun', {}, { writes: true }),
+        () => waited.push(store.run('CREATE (:X)', {}, { writes: true }), store.sql('SELECT 1'), store.schema()),
+        () => undefined)!
+      await new Promise(resolve => setImmediate(resolve))
+      waited.push(store.run('asked while it went on', {}, { writes: true }))
+      const said = Promise.allSettled(waited)
+      vi.advanceTimersByTime(100)
+      for (const it of await said) {
+        expect(it).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(REFUSED) as string }) as unknown })
+        expect((it as PromiseRejectedResult).reason).toBeInstanceOf(StatementError)
+      }
+      expect([statements(workers[0]!), statements(workers[1]!)]).toEqual([['endless'], ['rerun']])
+      last().answer('R')
+      expect(await caused).toBe('R')
+    })
+
+    it('is all refused where nothing was asked in place of what was stopped, as its window closed', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      let other!: Promise<unknown>
+      rerun(store, undefined, () => (other = store.run('CREATE (:X)', {}, { writes: true })))
+      other.catch(() => undefined)
+      await new Promise(resolve => setImmediate(resolve))
+      const later = store.run('later', {}, { writes: true })
+      later.catch(() => undefined)
+      vi.advanceTimersByTime(100)
+      await expect(other).rejects.toThrow(REFUSED)
+      await expect(later).rejects.toThrow(REFUSED)
+      expect(workers).toHaveLength(1)
+      const next = store.run('next')
+      last().answer('N')
+      expect([await next, statements(workers[1]!)]).toEqual(['N', ['next']])
+    })
+
+    it('is run in its order where what was abandoned answers in time after all', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      let other!: Promise<unknown>
+      const caused = rerun(store, () => store.run('rerun'), () => (other = store.run('CREATE (:X)', {}, { writes: true })))!
+      vi.advanceTimersByTime(99)
+      last().answer('E')
+      last().answer('X')
+      last().answer('R')
+      expect([await other, await caused, workers.length]).toEqual(['X', 'R', 1])
+    })
+
+    it('has the last of several reruns as what stopped it', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      const second = new AbortController()
+      rerun(store, () => store.run('second', {}, { writes: true, signal: second.signal }))!.catch(() => undefined)
+      await new Promise(resolve => setImmediate(resolve))
+      second.abort()
+      const third = store.run('third', {}, { writes: true })
+      vi.advanceTimersByTime(100)
+      expect(statements(workers[1]!)).toEqual(['third'])
+      last().answer('T')
+      expect(await third).toBe('T')
+    })
+
+    it('is not what another window asked in the same turn after it', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      let other!: Promise<unknown>
+      const caused = rerun(store, () => store.run('rerun'), undefined, () => (other = store.run('CREATE (:X)', {}, { writes: true })))!
+      other.catch(() => undefined)
+      vi.advanceTimersByTime(100)
+      await expect(other).rejects.toThrow(REFUSED)
+      expect(statements(workers[1]!)).toEqual(['rerun'])
+      last().answer('R')
+      expect(await caused).toBe('R')
+    })
+
+    it('is refused where the Worker fails before it is ended, what would have taken its place too', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      const caused = rerun(store, () => store.run('rerun', {}, { writes: true }))!
+      last().onerror!({ message: 'out of memory' })
+      await expect(caused).rejects.toThrow(/not run: the studio’s database stopped working/)
+      expect(workers).toHaveLength(1)
+    })
+
+    it('says only that it was abandoned, where it was', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      const mine = new AbortController()
+      let other!: Promise<unknown>
+      rerun(store, undefined, () => (other = store.run('b', {}, { signal: mine.signal })))
+      mine.abort()
+      vi.advanceTimersByTime(100)
+      await expect(other).rejects.toMatchObject({ name: 'AbortError' })
+    })
+
+    it('runs nothing where what took its place was abandoned too, and nothing took its own', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      const second = new AbortController()
+      const caused = rerun(store, () => store.run('second', {}, { writes: true, signal: second.signal }))!
+      await new Promise(resolve => setImmediate(resolve))
+      second.abort()
+      vi.advanceTimersByTime(100)
+      await expect(caused).rejects.toMatchObject({ name: 'AbortError' })
+      expect(workers).toHaveLength(1)
+    })
+
+    it('is refused where the Worker fails, all of it', async () => {
+      const store = remoteStore(spawn)
+      const [one, two, three] = [store.run('a'), store.run('CREATE (:X)', {}, { writes: true }), store.schema()]
+      for (const it of [one, two, three]) it.catch(() => undefined)
+      last().onerror!({ message: 'out of memory' })
+      await expect(one).rejects.toThrow(/stopped working/)
+      for (const it of [two, three]) await expect(it).rejects.toThrow(/not run: the studio’s database stopped working, and the graph is back as it started/)
+      expect(workers).toHaveLength(1)
+    })
   })
 
   it('ends none for a signal aborted once it has answered', async () => {
@@ -142,28 +267,30 @@ describe('a graph in a Worker', () => {
     expect(await two).toBe('B')
   })
 
-  it('starts again where the Worker fails, and tells what was running, not what waited', async () => {
+  it('starts again where the Worker fails, and tells what was running and what waited', async () => {
     const restarted = vi.fn()
     const store = remoteStore(spawn, restarted)
     const first = store.run('first')
     last().answer('first')
     await first
     const [one, two] = [store.run('a'), store.run('b')]
-    one.catch(() => undefined)
+    for (const it of [one, two]) it.catch(() => undefined)
     last().onerror!({ message: 'out of memory' })
     await expect(one).rejects.toThrow(/stopped working, and the graph is back/)
-    expect([workers.length, restarted.mock.calls.length]).toEqual([2, 1])
-    last().answer('B')
-    expect(await two).toBe('B')
+    await expect(two).rejects.toThrow(/not run/)
+    const three = store.run('c')
+    expect([workers.length, restarted.mock.calls.length, statements(last())]).toEqual([2, 1, ['c']])
+    last().answer('C')
+    expect(await three).toBe('C')
   })
 
   it('ends none for a signal aborted once its Worker failed', async () => {
     const store = remoteStore(spawn, undefined, 100)
     const controller = new AbortController()
     const one = store.run('a', {}, { signal: controller.signal })
-    const two = store.run('CREATE (:X)', {}, { writes: true })
     last().onerror!({})
     await expect(one).rejects.toThrow(/stopped working/)
+    const two = store.run('CREATE (:X)', {}, { writes: true })
     controller.abort()
     vi.advanceTimersByTime(60_000)
     expect([workers.length, last().ended]).toEqual([2, false])
@@ -178,13 +305,13 @@ describe('a graph in a Worker', () => {
     await expect(one).rejects.toThrow(/stopped working/)
   })
 
-  it('goes on with what waited where hearing that the graph went back throws', async () => {
+  it('goes on with what took its place where hearing that the graph went back throws', async () => {
     const store = remoteStore(spawn, () => { throw new Error('unheard') }, 100)
     const controller = new AbortController()
     const one = store.run('endless', {}, { signal: controller.signal })
-    const two = store.run('b')
     one.catch(() => undefined)
     controller.abort()
+    const two = store.run('b')
     expect(() => vi.advanceTimersByTime(100)).toThrow('unheard')
     await expect(one).rejects.toThrow(/stopped/)
     last().answer('B')
@@ -197,8 +324,8 @@ describe('a graph in a Worker', () => {
     const controller = new AbortController()
     const endless = store.run('endless', {}, { signal: controller.signal })
     const again = endless.catch(() => store.run('again'))
-    const write = store.run('CREATE (:X)', {}, { writes: true })
     controller.abort()
+    const write = store.run('CREATE (:X)', {}, { writes: true })
     vi.advanceTimersByTime(100)
     await settled(Promise.resolve())
     expect([workers.length, statements(last())]).toEqual([2, ['CREATE (:X)']])
