@@ -198,5 +198,8 @@ function fieldMapping(properties: Property[]) {
     ),
     // The model files name no set: a store holds one as a list, and the studio reads what is stored.
     sets: new Set<string>(),
+    // Nor a bigint or a Date: a value is shown as it is stored.
+    bigInts: new Set<string>(),
+    dates: new Set<string>(),
   }
 }

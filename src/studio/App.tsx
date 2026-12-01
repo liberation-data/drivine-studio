@@ -8,6 +8,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 import { loadCatalog } from './api'
 import type { Catalog } from './api'
+import { About } from './About'
 import { Canvas } from './Canvas'
 import { Catalogue } from './Catalogue'
 import { Connections } from './Connections'
@@ -59,6 +60,7 @@ const LIMITS: Record<string, WindowLimits> = {
   settings: { minWidth: 760, minHeight: 400 },
   files: { minWidth: 640, minHeight: 360 },
   bench: { minWidth: 720, minHeight: 360 },
+  about: { minWidth: 280, minHeight: 160 },
 }
 
 /**
@@ -109,7 +111,7 @@ function infoOf(id: string, connection: StudioConnection | null): ReactNode {
   return null
 }
 
-const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', bench: 'Bench', connections: 'Connections', settings: 'Settings' }
+const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', bench: 'Bench', connections: 'Connections', settings: 'Settings', about: 'About Drivine Studio' }
 const title = (id: string) => TITLES[id] ?? id
 
 /** A saved query as the Cypher window knows the one it holds. */
@@ -180,6 +182,7 @@ function renderWindow(id: string): ReactNode {
   if (id === 'settings') return <Settings />
   if (id === 'files') return <Files />
   if (id === 'bench') return <Bench />
+  if (id === 'about') return <About />
   return null
 }
 
@@ -291,6 +294,8 @@ export function App() {
   const menus = useMemo(() => [
     // The app's own menu: what is about the studio and how it is set up, as a Mac app keeps its Settings there.
     { id: 'studio', label: 'Drivine Studio', emphasis: true, items: [
+        // The desktop app on a Mac has an About of its own, above these.
+        ...(native ? [] : [menuAction('About Drivine Studio', () => desk.open('about')), menuSeparator()]),
         menuCommand('Settings…', StudioCommands.settings, { shortcut: 'mod+,' }),
         menuCommand('Connections…', StudioCommands.connections),
         menuAction('Reload Connections', reloadConnections),

@@ -37,7 +37,8 @@
     "@huggingface/transformers": "^4.3.1",
     "@lezer/highlight": "^1.2.5",
     "@liberation-data/desk": "^0.39.1",
-    "@liberation-data/drivine": "^3.5.1",
+    "@liberation-data/drivine": "^8.0.0",
+    "@liberation-data/drivine-cypher-compiler": "0.54.2",
     "3d-force-graph": "^1.80.1",
     "cytoscape": "^3.30.0",
     "cytoscape-cola": "^2.5.1",
@@ -106,6 +107,7 @@
       "build/trayTemplate@2x.png",
       "preload.cjs",
       "server-start.cjs",
+      "about.cjs",
       "native-menus.cjs",
       "package.json",
       "!node_modules/**/*"

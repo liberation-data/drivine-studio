@@ -4,7 +4,7 @@ import { batches, batchSize, beginLoad, edgeStatement, LARGEST, loadBatch, nodeS
 import type { LoadBatch } from './benchLoad'
 import type { Connection } from './connections'
 import { providerFor, readRows } from './datasources'
-import { compilerFor, readCypher } from './sqlCypher'
+import { columnsOf } from './sqlCypher'
 
 // Nothing is connected to: each graph reads as empty, and a load's first step, reaching its database, fails.
 vi.mock('./datasources', async original => ({
@@ -92,11 +92,10 @@ describe('Loading Graph Bench’s data', () => {
   // What Postgres and Oracle are sent is Drivine's SQL for these: the compiler must take each.
   it.each(['POSTGRES', 'ORACLE'] as const)('loads with statements Drivine compiles for %s', type => {
     const data = new Dataset(new Scale(SMALLEST))
-    const compiler = compilerFor(type, 'drivine')
     const rows = [...data.nodes('Person')].slice(0, 2)
-    expect(() => compiler.compileQuery(readCypher(nodeStatement('Person')), { rows })).not.toThrow()
+    expect(() => columnsOf(type, 'drivine', nodeStatement('Person'), { rows })).not.toThrow()
     for (const set of data.edges) {
-      expect(() => compiler.compileQuery(readCypher(edgeStatement(set)), { rows: [{ s: 'p0', d: 'o0' }] })).not.toThrow()
+      expect(() => columnsOf(type, 'drivine', edgeStatement(set), { rows: [{ s: 'p0', d: 'o0' }] })).not.toThrow()
     }
   })
 })
