@@ -5,7 +5,7 @@ import type { AddressInfo, Socket } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { boltParameters, falkorCounts, forget, NoGraphError, readSql, run, StatementError } from './datasources'
+import { boltParameters, falkorCounts, forget, NoGraphError, providerFor, readSql, run, StatementError } from './datasources'
 
 describe('run', () => {
   it.each([
@@ -372,6 +372,20 @@ describe('run, where it may write', () => {
     })
 
     // FalkorDB's own client, with a server that answers as given.
+    const serve = async (answer: (socket: Socket, text: string) => void) => {
+      const server = createServer(socket => {
+        socket.on('error', () => undefined)
+        socket.on('data', data => {
+          for (const [, command, text] of data.toString().matchAll(/\*\d+\r\n\$\d+\r\n([A-Z._]+)\r\n(?:\$\d+\r\n[^\r]*\r\n\$\d+\r\n([^\r]*))?/g)) {
+            if (command === 'INFO') socket.write('$0\r\n\r\n')
+            else if (!command!.startsWith('GRAPH.')) socket.write('+OK\r\n')
+            else answer(socket, text!)
+          }
+        })
+      })
+      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+      return { server, port: (server.address() as AddressInfo).port }
+    }
     const REPLY = ['*3', '*1', '*2', ':1', '$1', 'n', '*1', '*1', '*2', ':8', '*3', ':0', '*1', ':0', '*0', '*1', '$16', 'Nodes created: 1', ''].join('\r\n')
     const DENIED = "-NOPERM User x has no permissions to run the 'graph.ro_query' command\r\n"
     it.each([
@@ -383,27 +397,47 @@ describe('run, where it may write', () => {
     ] as const)('is sent once, and said right, by FalkorDB\'s client where %s', async (_, query, names, says, writes) => {
       let sent = 0
       const give = (socket: Socket, reply: string | undefined) => (reply === undefined ? socket.destroy() : socket.write(reply))
-      const server = createServer(socket => {
-        socket.on('error', () => undefined)
-        socket.on('data', data => {
-          for (const [, command, text] of data.toString().matchAll(/\*\d+\r\n\$\d+\r\n([A-Z._]+)\r\n(?:\$\d+\r\n[^\r]*\r\n\$\d+\r\n([^\r]*))?/g)) {
-            if (command === 'INFO') socket.write('$0\r\n\r\n')
-            else if (!command!.startsWith('GRAPH.')) socket.write('+OK\r\n')
-            else if (text!.startsWith('CALL db.')) give(socket, names)
-            else {
-              sent++
-              give(socket, query)
-            }
-          }
-        })
+      const { server, port } = await serve((socket, text) => {
+        if (text.startsWith('CALL db.')) return give(socket, names)
+        sent++
+        give(socket, query)
       })
-      await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-      const { port } = server.address() as AddressInfo
       const connection: Connection = { id: `falkor-served-${port}`, name: 'FalkorDB', type: 'FALKORDB', host: '127.0.0.1', port, source: 'studio' }
       try {
         const said = await run({ ...connection, allowWrites: writes }, 'CREATE (n:A) RETURN n', {}, 10, { writes }).catch((e: unknown) => e)
         expect((said as Error).message).toMatch(says)
         expect(sent).toBe(1)
+      } finally {
+        await forget(connection.id)
+        server.close()
+      }
+    })
+
+    it('keeps each of several sent at once to its own answer, and FalkorDB\'s client connects again after it is lost', async () => {
+      // The first three are answered together, once all of them are in.
+      const held: (() => void)[] = []
+      const { server, port } = await serve((socket, text) => {
+        if (text.startsWith('CALL db.')) socket.write(DENIED)
+        else if (text.includes('Lost')) socket.destroy()
+        else if (text.includes('Later')) socket.write('*1\r\n*1\r\n$16\r\nNodes created: 1\r\n')
+        else {
+          held.push(() => socket.write(text.includes('Refused') ? '-errMsg: Invalid input\r\n' : REPLY))
+          if (held.length === 3) held.forEach(answer => answer())
+        }
+      })
+      const connection: Connection = { id: `falkor-several-${port}`, name: 'FalkorDB', type: 'FALKORDB', host: '127.0.0.1', port, source: 'studio', allowWrites: true }
+      const write = (label: string) => run(connection, `CREATE (n:${label}) RETURN n`, {}, 10, { writes: true }).catch((e: unknown) => e as Error)
+      try {
+        const [one, refused, two] = await Promise.all([write('One'), write('Refused'), write('Two')]) as Error[]
+        expect(one!.message).toMatch(/don't run it again/)
+        expect(refused).toBeInstanceOf(StatementError)
+        expect(refused!.message).toBe('errMsg: Invalid input')
+        expect(two!.message).toMatch(/don't run it again/)
+
+        expect((await write('Lost') as Error).message).toMatch(/may be written/)
+        expect(await write('Later')).toMatchObject({ written: { counts: { nodesCreated: 1 } } })
+        const { client } = await providerFor(connection) as unknown as { client: Promise<NodeJS.EventEmitter> }
+        expect((await client).listenerCount('error')).toBe(1)
       } finally {
         await forget(connection.id)
         server.close()
