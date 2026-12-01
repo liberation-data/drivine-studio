@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import { loadCatalog } from './api'
 import type { Catalog } from './api'
 import { About } from './About'
+import { offers, page } from './backend'
 import { Canvas } from './Canvas'
 import { Catalogue } from './Catalogue'
 import { Connections } from './Connections'
@@ -43,7 +44,7 @@ export const StudioCommands = {
 if (typeof document !== 'undefined') {
   addCommandHandler(document, StudioCommands.open, () => desk.open('files'))
   addCommandHandler(document, StudioCommands.settings, () => desk.open('settings'))
-  addCommandHandler(document, StudioCommands.connections, () => desk.open('connections'))
+  addCommandHandler(document, StudioCommands.connections, () => offers('connections') && desk.open('connections'))
 }
 // In the desktop app on a Mac, the menus are the Mac's own, at the top of the screen.
 const native = nativeMenus()
@@ -74,8 +75,17 @@ function noteOf(id: string, connection: StudioConnection | null): ReactNode {
   return connection?.allowWrites ? <>{name} · <span className="studio-warn">writes allowed</span></> : name
 }
 
+/** What each window is, where the studio is a page. */
+function pageInfoOf(id: string): ReactNode {
+  if (id === 'files') return 'Queries saved from Cypher, in folders of your own, kept in this browser alone. Double-click a query to open it in Cypher.'
+  if (id === 'settings') return 'Appearance, and each label\'s icon with why it has it, kept in this browser alone.'
+  if (id === 'cypher') return 'Cypher, compiled to SQL by Drivine and run on SQLite, all in this page: nothing is sent to a server. The graph may be changed; Reset Sample Graph, in the Drivine Studio menu, puts it back.'
+  return null
+}
+
 /** What each window is, behind the (i) in its title bar. */
 function infoOf(id: string, connection: StudioConnection | null): ReactNode {
+  if (page()) return pageInfoOf(id)
   if (id === 'explore') {
     return 'The views and fragments your code declares, read from its model files. Drag one onto the canvas, or choose it, to load it as Drivine would. Loading only ever reads.'
   }
@@ -291,14 +301,25 @@ export function App() {
     ],
   )
 
+  // In a page, the graph goes back as it started when it is asked to, and where a statement had to be stopped: said, as
+  // what was written is gone.
+  const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => page()?.onRestart(() => setNotice('A statement was stopped, and the graph is back as it started.')), [])
+  const resetGraph = useCallback(() => {
+    void page()?.reset().then(() => setNotice('The graph is back as it started.'), (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)))
+  }, [])
+
   const menus = useMemo(() => [
     // The app's own menu: what is about the studio and how it is set up, as a Mac app keeps its Settings there.
     { id: 'studio', label: 'Drivine Studio', emphasis: true, items: [
         // The desktop app on a Mac has an About of its own, above these.
         ...(native ? [] : [menuAction('About Drivine Studio', () => desk.open('about')), menuSeparator()]),
         menuCommand('Settings…', StudioCommands.settings, { shortcut: 'mod+,' }),
-        menuCommand('Connections…', StudioCommands.connections),
-        menuAction('Reload Connections', reloadConnections),
+        ...(offers('connections') ? [
+          menuCommand('Connections…', StudioCommands.connections),
+          menuAction('Reload Connections', reloadConnections),
+        ] : []),
+        ...(page() ? [menuSeparator(), menuAction('Reset Sample Graph', resetGraph)] : []),
       ] },
     // The documents: queries to make, open and keep, and the model files the studio reads.
     {
@@ -312,8 +333,7 @@ export function App() {
         menuCommand('Save', StudioCommands.save, { shortcut: 'mod+s' }),
         menuCommand('Save As…', StudioCommands.saveAs, { shortcut: 'mod+shift+s' }),
         menuSeparator(),
-        menuAction('Reload Model Files', reload),
-        menuSeparator(),
+        ...(offers('explore') ? [menuAction('Reload Model Files', reload), menuSeparator()] : []),
         menuCommand('Close Window', DeskCommands.closeWindow),
       ],
     },
@@ -322,14 +342,14 @@ export function App() {
       label: 'Window',
       // The studio's windows to open, as a Mac app lists its own tools here, then the ones open now.
       items: () => [
-        ...['files', 'explore', 'cypher', 'bench', 'connections', 'settings'].map(id => menuAction(title(id), () => desk.open(id))),
+        ...['files', 'explore', 'cypher', 'bench', 'connections', 'settings'].filter(offers).map(id => menuAction(title(id), () => desk.open(id))),
         menuSeparator(),
         menuCommand('Arrange', DeskCommands.arrange, { shortcut: 'mod+alt+a' }),
         menuSeparator(),
         ...windowMenuItems(desk.getState(), id => desk.focus(id), title),
       ],
     },
-  ], [reload, reloadConnections, openInCypher])
+  ], [reload, reloadConnections, openInCypher, resetGraph])
 
   // Whether each is up, tried every few seconds: a menu gives no word of opening or closing to try it then.
   const up = useOnline((connections ?? []).map(c => c.id))
@@ -353,7 +373,7 @@ export function App() {
         menuAction(c.name, () => chooseConnection(c.id), { checked, detail, disabled }),
       ),
       ...(connections?.length ? [menuSeparator()] : []),
-      menuAction('Connections…', () => desk.open('connections')),
+      ...(offers('connections') ? [menuAction('Connections…', () => desk.open('connections'))] : []),
     ],
   }], [connections, connection, chooseConnection, up])
   useNativeMenus(native, menus, desk, status)
@@ -381,7 +401,7 @@ export function App() {
     )
   }, [openInCypher])
   const dock = useMemo(() => [
-    ...DOCK,
+    ...DOCK.filter(it => !('id' in it) || offers(it.id)),
     ...(kept.length ? [dockSeparator('kept')] : []),
     ...kept.map(q => dockItem({
       id: `query:${q.id}`,
@@ -425,6 +445,11 @@ export function App() {
           {!native && <MenuBar menus={menus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
           {native && <div className="studio-window-bar" aria-hidden="true" />}
+          {notice && (
+            <div className="studio-notice" role="status">
+              {notice} <Button onClick={() => setNotice(null)}>OK</Button>
+            </div>
+          )}
           <main className="studio-screen">
             <Desktop
               title={title}
@@ -437,9 +462,11 @@ export function App() {
               empty={
                 <div className="studio-hint">
                   <h2>Drivine Studio</h2>
-                  <p>Explore the views and fragments your code declares, or write Cypher of your own.</p>
+                  {page()
+                    ? <p>Write Cypher on a sample graph of films, held in this page. It may be changed, and is gone when the page is.</p>
+                    : <p>Explore the views and fragments your code declares, or write Cypher of your own.</p>}
                   <div className="studio-hint-actions">
-                    <Button onClick={() => desk.open('explore')}>Explore</Button>
+                    {offers('explore') && <Button onClick={() => desk.open('explore')}>Explore</Button>}
                     <Button onClick={() => desk.open('cypher')}>Cypher</Button>
                   </div>
                 </div>

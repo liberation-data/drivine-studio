@@ -15,6 +15,18 @@ export interface Backend {
    * `url()`, so with no space, quote or parenthesis in it.
    */
   url(path: string): string
+  /** Given where there is no server, and the studio is what a page can be. */
+  readonly page?: Page
+}
+
+/** The studio in a page: what of it there is, and its graph, which goes back as it started. */
+export interface Page {
+  /** The windows there are. The rest need a server: its databases, files or Docker. */
+  readonly windows: readonly string[]
+  /** Puts the graph back as it started. */
+  reset(): Promise<void>
+  /** Hears of each time the graph went back by itself, as where a statement was stopped. Returns the way to stop listening. */
+  onRestart(listener: () => void): () => void
 }
 
 /** The studio's server, which served the page. */
@@ -32,3 +44,9 @@ export const ask = (path: string, init?: RequestInit): Promise<Response> => back
 
 /** Where the browser may load what is at one of the server's paths by itself. */
 export const urlOf = (path: string): string => backend.url(path)
+
+/** The studio in a page, where this is it. */
+export const page = (): Page | undefined => backend.page
+
+/** Whether there is a window, where the studio is. */
+export const offers = (window: string): boolean => !backend.page || backend.page.windows.includes(window)

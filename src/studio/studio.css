@@ -449,3 +449,11 @@ html, body, #root { height: 100%; margin: 0; }
 .studio-try-bar > span { display: block; height: 100%; background: var(--desk-muted); }
 .studio-try-bar > span[data-near] { background: var(--desk-accent); }
 .studio-try-score { text-align: end; font-variant-numeric: tabular-nums; }
+
+/* What the studio in a page says of its graph, over the desk until it is read. */
+.studio-notice {
+  position: fixed; inset-block-start: 2.75rem; inset-inline: 0; margin-inline: auto; width: fit-content; max-width: min(90vw, 40rem); z-index: 10000;
+  display: flex; align-items: center; gap: var(--desk-space-3); padding: var(--desk-space-2) var(--desk-space-3);
+  border: 1px solid var(--desk-rule); border-radius: var(--desk-control-radius); background: var(--desk-surface); color: var(--desk-ink);
+  font: var(--desk-text-body) var(--desk-font); box-shadow: var(--desk-shadow-floating);
+}
