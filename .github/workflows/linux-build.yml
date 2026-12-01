@@ -140,8 +140,9 @@ jobs:
             dist/*.deb
             dist/*.rpm
           if-no-files-found: error
-          # About a gigabyte a run; a release keeps its own copy as release assets.
-          retention-days: 7
+          # About a gigabyte a run. A release's are kept past the 30 days its attach
+          # job may wait for a reviewer; it then has a copy of its own, as assets.
+          retention-days: ${{ github.event_name == 'release' && 31 || 7 }}
 
   # Attach the packages to the release. A job of its own, so the token that may
   # write to the repo never shares a job with npm or the build. Runs on a
