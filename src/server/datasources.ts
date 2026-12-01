@@ -13,8 +13,9 @@ import { CHANGES, DATABASE_NAMES, DEFAULT_LIMIT, READS_ONLY, RUNS_CYPHER } from 
 import type { Change, CypherResult } from '../studio/database'
 import { ConnectionError, sqlitePath } from './connections'
 import type { Connection } from './connections'
-import { columnsOf, CypherRefused, layoutRefused, relationshipsIn, statementWrites, whole } from './sqlCypher'
-import type { Column } from './sqlCypher'
+import { layoutRefused } from './sqlCypher'
+import { mayBeCommitted, NoGraphError, runSqlCypher, StatementError } from './sqlRun'
+import type { Rows, SqlHost, SqlSession, SqlStore, Written } from './sqlRun'
 import { Cells } from './values'
 
 /**
@@ -66,14 +67,8 @@ export async function forget(id: string): Promise<void> {
   await known?.provider.end().catch(() => undefined)
 }
 
-/** A statement the studio will not run, or one the database turned down: the person can fix it, so it is a 400. */
-export class StatementError extends Error {}
-
-/**
- * The graph the statement is for is not there yet: no tables on Postgres, Oracle or SQLite, nothing written on
- * FalkorDB.
- */
-export class NoGraphError extends StatementError {}
+export { NoGraphError, StatementError }
+export type { Rows, SqlStore, Written }
 
 /** How a statement is run. */
 export interface RunOptions {
@@ -110,14 +105,8 @@ export async function run(
   return { ...read, graph: cells.graph(), limit, milliseconds: Math.round(performance.now() - started) }
 }
 
-/** What a statement run where it may write changed: see CypherResult. */
-export type Written = NonNullable<CypherResult['written']>
-
 /** The stores Drivine compiles Cypher to SQL on. */
 export const SQL_STORES: readonly string[] = ['POSTGRES', 'ORACLE', 'SQLITE']
-
-/** A store Drivine compiles Cypher to SQL on: see SQL_STORES. */
-export type SqlStore = 'POSTGRES' | 'ORACLE' | 'SQLITE'
 
 /** Refuses a connection the studio cannot run Cypher on, before anything is written for it. */
 export function runsCypher(connection: Connection): void {
@@ -126,16 +115,6 @@ export function runsCypher(connection: Connection): void {
   throw new StatementError(
     `The studio does not know the database type ${connection.type}.`,
   )
-}
-
-/** Rows as a statement gave them back, each value as `read` takes it. */
-export interface Rows<T> {
-  columns: string[]
-  rows: T[][]
-  /** More rows came back than the limit, and the rest were not read. */
-  truncated: boolean
-  /** Given only where the statement ran where it may write, and was committed: what it changed. */
-  written?: Written
 }
 
 /** Runs a statement as `run` does, and gives each value to `read` as the database's client gave it back. */
@@ -150,7 +129,7 @@ export async function readRows<T>(
   runsCypher(connection)
   if (statement.trim() === '') throw new StatementError('There is no statement to run.')
   if (connection.type === 'POSTGRES' || connection.type === 'ORACLE' || connection.type === 'SQLITE') {
-    return sqlCypher(connection, connection.type, statement, parameters, limit, read, writes)
+    return runSqlCypher(sqlHost(connection.type, await providerFor(connection)), statement, parameters, limit, read, writes)
   }
   const provider = await providerFor(connection)
   return connection.type === 'FALKORDB'
@@ -158,151 +137,25 @@ export async function readRows<T>(
     : bolt(connection.type, provider, statement, parameters, limit, read, writes)
 }
 
-/**
- * Postgres, Oracle and SQLite. Cypher Drivine doesn't compile, and a statement that writes where it may not, are
- * refused before anything is connected to. A statement that only reads is run whole and read-only, as ever.
- */
-async function sqlCypher<T>(
-  connection: Connection,
-  type: SqlStore,
-  statement: string,
-  parameters: Record<string, unknown>,
-  limit: number,
-  read: (value: unknown) => T,
-  writes: boolean,
-): Promise<Rows<T>> {
+/** A connection's store, for Cypher to be run on (see sqlRun.ts). */
+function sqlHost(type: SqlStore, provider: ConnectionProvider): SqlHost {
   // The graph Drivine's provider reads where the connection names none.
-  const provider = await providerFor(connection)
   const graph = provider.graphName ?? 'drivine'
-  let columns: Column[]
-  let wrapped: string | undefined
-  try {
-    columns = columnsOf(type, graph, statement, parameters)
-  } catch (e) {
-    if (e instanceof CypherRefused) throw new StatementError(e.message)
-    throw e
-  }
-  if (statementWrites(graph, statement, parameters)) {
-    if (writes) return sqlWrite(type, provider, columns, statement, parameters, limit, read)
-    throw new StatementError(
-      `${READS_ONLY} On ${DATABASE_NAMES[type]}, a statement that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH) is not sent.`,
-    )
-  }
-  if (columns.length > 0) {
-    wrapped = whole(statement, columns)
-    try {
-      columnsOf(type, graph, wrapped, parameters)
-    } catch (e) {
-      // A statement the compiler takes, but not in another: run as it is, a node in it its properties alone.
-      if (!(e instanceof CypherRefused)) throw e
-      wrapped = undefined
-    }
-  }
-  return sqlRead(type, provider, columns, wrapped ?? statement, parameters, limit, read, wrapped !== undefined)
-}
-
-/** A row's values, in the order of its columns: Drivine gives a row of one item as its value, and of more as a list. */
-const valuesOf = (columns: readonly Column[], row: unknown): unknown[] =>
-  columns.length > 1 && Array.isArray(row) ? row : columns.length === 0 ? [] : [row]
-
-/** Runs a statement on one of Drivine's connections made read-only (see readOnly), reading at most the rows wanted. */
-async function sqlRead<T>(
-  type: SqlStore,
-  provider: ConnectionProvider,
-  columns: readonly Column[],
-  statement: string,
-  parameters: Record<string, unknown>,
-  limit: number,
-  read: (value: unknown) => T,
-  isWhole: boolean,
-): Promise<Rows<T>> {
-  const graph = provider.graphName ?? 'drivine'
-  const session = await sqlSession(type, provider)
-  try {
-    await readOnly(type, session)
-    await checkLayout(type, provider, session)
-    const query = new QuerySpecification<unknown>().withStatement({ text: statement, language: 'CYPHER' }).bind(parameters)
-    // One more than the limit, to know whether there were more. Drivine adds it to the end of the SQL, where a statement
-    // that isn't run inside another may have a LIMIT of its own, and SQL takes no second: that one's rows are all read.
-    const got = await session.query<unknown>(isWhole ? query.limit(limit + 1) : query)
-    const rows = got.slice(0, limit).map(row => valuesOf(columns, row))
-    if (isWhole) await giveEnds(type, graph, session, rows.flatMap(row => relationshipsIn(columns, row)))
-    return { columns: columns.map(c => c.name), rows: rows.map(row => row.map(item => read(item))), truncated: got.length > limit }
-  } catch (e) {
-    throw sqlRefused(e, type, graph)
-  } finally {
-    await session.rollbackTransaction().catch(() => undefined)
-    await session.release().catch(() => undefined)
+  return {
+    type,
+    graph,
+    get edges() {
+      return graphOf(type, graph).edges
+    },
+    session: writes => sqlSession(type, provider, writes),
+    readOnly: session => readOnly(type, session),
+    check: session => checkLayout(type, provider, session),
+    refused: (e, writes) => sqlRefused(e, type, graph, writes),
   }
 }
 
-/** The relationships' ends, from the graph's own table, as Cypher compiled to SQL doesn't give them (see sqlCypher.ts). */
-async function giveEnds(
-  type: SqlStore, graph: string, session: DrivineConnection, relationships: { id: unknown; start?: unknown; end?: unknown }[],
-): Promise<void> {
-  const ids = [...new Set(relationships.map(r => String(r.id)))].filter(id => /^\d+$/.test(id))
-  const { edges } = type === 'POSTGRES' ? new PostgresGraph(graph) : type === 'SQLITE' ? new SqliteGraph(graph) : new OracleGraph(graph)
-  const ends = new Map<string, [unknown, unknown]>()
-  // Oracle takes at most a thousand in an IN list. Each id is digits, so it goes into the SQL as it is.
-  for (let i = 0; i < ids.length; i += 1000) {
-    const rows = await session.query<unknown>(
-      new QuerySpecification<unknown>().withStatement({
-        text: `SELECT eid, src, dst FROM ${edges} WHERE eid IN (${ids.slice(i, i + 1000).join(', ')})`, language: 'SQL',
-      }),
-    )
-    for (const row of rows) {
-      const named = Object.fromEntries(Object.entries(row as object).map(([k, v]) => [k.toLowerCase(), v]))
-      ends.set(String(named.eid), [named.src, named.dst])
-    }
-  }
-  for (const r of relationships) {
-    const found = ends.get(String(r.id))
-    if (!found) throw new StatementError('A relationship was removed while it was being read. Run the statement again.')
-    ;[r.start, r.end] = found
-  }
-}
-
-/**
- * Postgres, Oracle and SQLite, on a connection that allows writes: a statement that writes runs as Drivine compiles and
- * runs it, as a PersistenceManager does, in a transaction that is committed. What it returns is as Drivine gives it
- * back, a node as its properties alone, and each row's values are named by its `RETURN`'s items. Drivine gives back
- * every row, with no cursor, so all of them are held before the rows past `limit` are left out. Drivine says nothing
- * of what was changed, so `written` has no counts.
- */
-async function sqlWrite<T>(
-  type: SqlStore,
-  provider: ConnectionProvider,
-  columns: readonly Column[],
-  statement: string,
-  parameters: Record<string, unknown>,
-  limit: number,
-  read: (value: unknown) => T,
-): Promise<Rows<T>> {
-  const graph = provider.graphName ?? 'drivine'
-  const session = await sqlSession(type, provider, true)
-  let committed = false
-  try {
-    await session.startTransaction()
-    await checkLayout(type, provider, session)
-    const got = await session.query<unknown>(
-      new QuerySpecification<unknown>().withStatement({ text: statement, language: 'CYPHER' }).bind(parameters),
-    )
-    // Read before it is committed: a write said to have failed, which a person would run again, has done nothing.
-    const rows = got.slice(0, limit).map(row => valuesOf(columns, row).map(item => read(item)))
-    await session.commitTransaction().catch((e: unknown) => {
-      // Lost as it answered, Postgres or Oracle may have committed it: it is not said to have failed. SQLite is in the process.
-      if (type === 'SQLITE') throw e
-      throw mayBeCommitted(type, e)
-    })
-    committed = true
-    return { columns: columns.map(c => c.name), rows, truncated: got.length > limit, written: { counts: null } }
-  } catch (e) {
-    throw sqlRefused(e, type, graph, true)
-  } finally {
-    if (!committed) await session.rollbackTransaction().catch(() => undefined)
-    await session.release().catch(() => undefined)
-  }
-}
+const graphOf = (type: SqlStore, graph: string) =>
+  type === 'POSTGRES' ? new PostgresGraph(graph) : type === 'SQLITE' ? new SqliteGraph(graph) : new OracleGraph(graph)
 
 /**
  * Postgres, Oracle and SQLite: SQL of the studio's own, not Cypher, run as `sqlRead` runs a statement, read-only
@@ -352,11 +205,11 @@ const fileAsked = (provider: ConnectionProvider): string => {
   const { dev, ino, birthtimeMs } = statSync((provider as SqliteConnectionProvider).path)
   return `${dev}:${ino}:${birthtimeMs}`
 }
-async function checkLayout(type: SqlStore, provider: ConnectionProvider, session: DrivineConnection): Promise<void> {
+async function checkLayout(type: SqlStore, provider: ConnectionProvider, session: SqlSession): Promise<void> {
   const asked = type === 'SQLITE' ? fileAsked(provider) : ''
   if (current.get(provider) === asked) return
   const graph = provider.graphName ?? 'drivine'
-  const tables = type === 'POSTGRES' ? new PostgresGraph(graph) : type === 'SQLITE' ? new SqliteGraph(graph) : new OracleGraph(graph)
+  const tables = graphOf(type, graph)
   const ask = async (text: string) => (await session.query<unknown>(new QuerySpecification<unknown>().withStatement({ text, language: 'SQL' })))
   const made = (await ask(tables.tablesMade))[0]
   if (Number(typeof made === 'object' && made !== null ? Object.values(made)[0] : made) === 0) return
@@ -371,7 +224,7 @@ async function checkLayout(type: SqlStore, provider: ConnectionProvider, session
  * the statement does; a transaction there would take the file's write lock as it began (`BEGIN IMMEDIATE`), and so
  * hold up the application writing to it, for a read.
  */
-async function readOnly(type: SqlStore, session: DrivineConnection): Promise<void> {
+async function readOnly(type: SqlStore, session: SqlSession): Promise<void> {
   if (type === 'SQLITE') return
   await session.startTransaction()
   await session.query(new QuerySpecification().withStatement({ text: 'SET TRANSACTION READ ONLY', language: 'SQL' }))
@@ -439,15 +292,6 @@ export function sqliteFile(provider: ConnectionProvider): string {
   if (!file) throw new ConnectionError(`${path} is not a file. Give the path of the SQLite file the graph is kept in.`)
   return path
 }
-
-/**
- * A write whose database didn't say it was done, which a person told it failed would run again. An error of its own,
- * with no code of the database's: those are read as the statement being turned down.
- */
-const mayBeCommitted = (type: Connection['type'], e: unknown): Error => new Error(
-  `${DATABASE_NAMES[type]} didn't answer that the statement was ${type === 'FALKORDB' ? 'run, and what it writes may be written' : 'committed, and it may have been committed'}: look before running it again. (${e instanceof Error ? e.message : String(e)})`,
-  { cause: e },
-)
 
 /** Oracle's errors of a value the statement could not take: ORA-01476, ORA-01722, and the regular expression's. */
 const ORACLE_DATA_ERRORS = [1476, 1722, 12722, 12725, 12726, 12727, 12728, 12729, 12730, 12731, 12732, 12733]
