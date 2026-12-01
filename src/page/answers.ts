@@ -7,7 +7,7 @@ import { namesOf } from '../server/schemaSql'
 import { StatementError } from '../server/sqlRun'
 import type { Kept } from './kept'
 import { pageQueries } from './queries'
-import type { PageStore } from './store'
+import type { RemoteStore } from './remote'
 
 /*
  * The studio's requests, answered in the page as its server's routes answer them (src/app/api): the same checks, words
@@ -29,10 +29,8 @@ export interface Icons {
   load(url: string): Promise<Response>
 }
 
-/** Reads the page's graph; what it is made of is the store's to say. */
-export interface PageGraph extends Pick<PageStore, 'run' | 'sql'> {
-  schema: { labels: string; relationshipTypes: string; propertyKeys: string }
-}
+/** The page's graph. */
+export type PageGraph = Pick<RemoteStore, 'run' | 'sql' | 'schema'>
 
 const refuse = (status: number, error: string) => Response.json({ error }, { status })
 const failure = (e: unknown) => refuse(e instanceof StatementError || e instanceof QueryError ? 400 : 502, e instanceof Error ? e.message || e.name : String(e))
@@ -97,9 +95,9 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
     if (id !== PAGE_CONNECTION.id) throw new StatementError(`There is no connection ${String(id)}.`)
   }
 
-  type Answer = (asked: never, url: URL) => Response | Promise<Response>
+  type Answer = (asked: never, url: URL, signal?: AbortSignal | null) => Response | Promise<Response>
   const routes: Record<string, Answer> = {
-    'POST /api/cypher': async (asked: { connection?: unknown; statement?: unknown; parameters?: unknown; limit?: unknown } | undefined) => {
+    'POST /api/cypher': async (asked: { connection?: unknown; statement?: unknown; parameters?: unknown; limit?: unknown } | undefined, _url, signal) => {
       if (!asked || typeof asked.connection !== 'string' || typeof asked.statement !== 'string') return refuse(400, 'Name a connection and give a statement.')
       const parameters = asked.parameters ?? {}
       if (typeof parameters !== 'object' || parameters === null || Array.isArray(parameters)) {
@@ -110,9 +108,9 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
         return refuse(400, `The limit is a whole number from 1 to ${MAX_LIMIT}.`)
       }
       mine(asked.connection)
-      return Response.json(await graph.run(asked.statement, parameters as Record<string, unknown>, { limit, writes: true }))
+      return Response.json(await graph.run(asked.statement, parameters as Record<string, unknown>, { limit, writes: true, signal }))
     },
-    'POST /api/cypher/connect': async (asked: { connection?: unknown; ids?: unknown } | undefined) => {
+    'POST /api/cypher/connect': async (asked: { connection?: unknown; ids?: unknown } | undefined, _url, signal) => {
       const ids = asked?.ids
       if (typeof asked?.connection !== 'string' || !Array.isArray(ids) || !ids.every(id => typeof id === 'string')) {
         return refuse(400, 'Give a connection and the ids of the nodes to connect.')
@@ -121,7 +119,7 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
       mine(asked.connection)
       if (ids.length < 2) return Response.json({ relationships: [], truncated: false })
       const result = await graph.run(
-        'MATCH (a)-[r]->(b) WHERE id(a) IN $ids AND id(b) IN $ids RETURN r', { ids: ids.map(Number).filter(Number.isFinite) }, { limit: 1000 },
+        'MATCH (a)-[r]->(b) WHERE id(a) IN $ids AND id(b) IN $ids RETURN r', { ids: ids.map(Number).filter(Number.isFinite) }, { limit: 1000, signal },
       )
       return Response.json({ relationships: result.graph.relationships, truncated: result.truncated })
     },
@@ -131,7 +129,7 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
       mine(id)
       const started = performance.now()
       const names = async (sql: string) => namesOf(await graph.sql(sql))
-      const { labels, relationshipTypes, propertyKeys } = graph.schema
+      const { labels, relationshipTypes, propertyKeys } = await graph.schema()
       const schema = { labels: await names(labels), relationshipTypes: await names(relationshipTypes), propertyKeys: await names(propertyKeys) }
       return Response.json({ ...schema, milliseconds: Math.round(performance.now() - started) })
     },
@@ -220,7 +218,7 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
         // As the server reads a body that isn't JSON: there is none.
       }
       const route = Object.hasOwn(routes, `${method} ${url.pathname}`) ? routes[`${method} ${url.pathname}`] : undefined
-      if (route) return await route(asked as never, url)
+      if (route) return await route(asked as never, url, init?.signal)
       if (method === 'GET' && url.pathname.startsWith(SVG)) {
         return (await isIcon(decodeURIComponent(url.pathname.slice(SVG.length)))) ? await icons.load(icons.svg(url.pathname.slice(SVG.length))) : refuse(404, 'There is no such icon.')
       }

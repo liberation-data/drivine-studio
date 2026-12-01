@@ -19,7 +19,7 @@ import * as schemaRoute from '../app/api/schema/route'
 import * as svgRoute from '../app/api/icons/svg/[name]/route'
 import { catalog, svg } from '../server/icons/lucide'
 import { pageAnswers, PAGE_CONNECTION } from './answers'
-import type { Icons } from './answers'
+import type { Icons, PageGraph } from './answers'
 import { kept } from './kept'
 import type { Kept } from './kept'
 import { pageStore } from './store'
@@ -33,14 +33,15 @@ const icons: Icons = {
 }
 const home = mkdtempSync(join(tmpdir(), 'studio-answers-'))
 let page: Backend
-let graph: Awaited<ReturnType<typeof pageStore>>
+let graph: PageGraph
 beforeAll(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
   vi.spyOn(console, 'warn').mockImplementation(() => undefined)
   vi.stubEnv('DRIVINE_STUDIO_HOME', home)
   // The page has no model, so the server is asked without its own.
   ;(globalThis as { drivineStudioEmbed?: unknown }).drivineStudioEmbed = { model: Promise.resolve(null) }
-  graph = await pageStore(await sqlite3InitModule(), ["CREATE (:Person {name: 'Ann'})-[:KNOWS {since: 2001}]->(:Film {title: 'X'})"])
+  const store = await pageStore(await sqlite3InitModule(), ["CREATE (:Person {name: 'Ann'})-[:KNOWS {since: 2001}]->(:Film {title: 'X'})"])
+  graph = { run: store.run, sql: store.sql, schema: async () => store.schema }
   page = pageAnswers(graph, inMemory(), icons)
 })
 afterAll(() => {

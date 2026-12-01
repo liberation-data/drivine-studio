@@ -1,0 +1,194 @@
+import sqlite3InitModule from '@sqlite.org/sqlite-wasm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { StatementError } from '../server/sqlRun'
+import { perform, remoteStore } from './remote'
+import type { Answered, Asked, WorkerLike } from './remote'
+import { SAMPLE } from './sample'
+import { pageStore } from './store'
+
+/** A Worker that keeps what it is sent, and answers when told to. */
+class Fake implements WorkerLike {
+  onmessage: WorkerLike['onmessage'] = null
+  onerror: WorkerLike['onerror'] = null
+  readonly sent: Asked[] = []
+  ended = false
+  postMessage(message: unknown) {
+    this.sent.push(structuredClone(message) as Asked)
+  }
+  terminate() {
+    this.ended = true
+  }
+  answer(value: unknown, at = this.sent.length - 1) {
+    this.onmessage?.({ data: { id: this.sent[at]!.id, value } satisfies Answered })
+  }
+}
+let workers: Fake[]
+const spawn = () => {
+  const it = new Fake()
+  workers.push(it)
+  return it
+}
+const last = () => workers.at(-1)!
+const statements = (w: Fake) => w.sent.map(it => (it as { statement?: string }).statement)
+const settled = async (p: Promise<unknown>) => {
+  let it: string | undefined
+  void p.then(v => (it = `gave ${String(v)}`), e => (it = `refused ${(e as Error).message ?? String(e)}`))
+  await new Promise(resolve => setImmediate(resolve))
+  return it
+}
+beforeEach(() => {
+  workers = []
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+})
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('a graph in a Worker', () => {
+  it('is started when first asked, sent one thing at a time, in order, and each is given its own answer', async () => {
+    const store = remoteStore(spawn)
+    expect(workers).toHaveLength(0)
+    const asked = ['a', 'b', 'c'].map(it => store.run(it, { x: it }, { limit: 5, writes: it === 'b' }))
+    expect(last().sent).toEqual([{ id: 1, do: 'run', statement: 'a', parameters: { x: 'a' }, limit: 5, writes: false }])
+    last().answer('A')
+    last().answer('B')
+    last().answer('C')
+    expect(await Promise.all(asked)).toEqual(['A', 'B', 'C'])
+    expect(statements(last())).toEqual(['a', 'b', 'c'])
+    expect(workers).toHaveLength(1)
+  })
+
+  it('says whose a failure is, and goes on', async () => {
+    const store = remoteStore(spawn)
+    const [one, two, three] = [store.run('a'), store.run('b'), store.run('c')]
+    one.catch(() => undefined)
+    two.catch(() => undefined)
+    last().onmessage!({ data: { id: 1, error: 'no such label', persons: true } })
+    await expect(one).rejects.toEqual(new StatementError('no such label'))
+    await expect(one).rejects.toBeInstanceOf(StatementError)
+    last().onmessage!({ data: { id: 2, error: 'broken', persons: false } })
+    await expect(two).rejects.not.toBeInstanceOf(StatementError)
+    last().answer('C')
+    expect(await three).toBe('C')
+  })
+
+  it('never sends what nobody waits for any more', async () => {
+    const store = remoteStore(spawn)
+    const first = store.run('a')
+    const controller = new AbortController()
+    const write = store.run('CREATE (:X)', {}, { writes: true, signal: controller.signal })
+    write.catch(() => undefined)
+    const third = store.run('c')
+    controller.abort()
+    last().answer('A')
+    last().answer('C')
+    expect([await first, await third]).toEqual(['A', 'C'])
+    await expect(write).rejects.toMatchObject({ name: 'AbortError' })
+    expect(statements(last())).toEqual(['a', 'c'])
+    vi.advanceTimersByTime(60_000)
+    expect(last().ended).toBe(false)
+  })
+
+  it('lets what is running finish, where it soon does, though nobody waits for it', async () => {
+    const restarted = vi.fn()
+    const store = remoteStore(spawn, restarted, 100)
+    const controller = new AbortController()
+    const write = store.run('CREATE (:X)', {}, { writes: true, signal: controller.signal })
+    const after = store.run('b')
+    controller.abort()
+    vi.advanceTimersByTime(99)
+    last().answer('done')
+    vi.advanceTimersByTime(60_000)
+    expect(await write).toBe('done')
+    expect([last().ended, restarted.mock.calls.length]).toEqual([false, 0])
+    last().answer('B')
+    expect(await after).toBe('B')
+  })
+
+  it('ends one that goes on, starts again, says the graph went back, and runs what waited, once', async () => {
+    const restarted = vi.fn()
+    const store = remoteStore(spawn, restarted, 100)
+    const controller = new AbortController()
+    const endless = store.run('endless', {}, { signal: controller.signal })
+    endless.catch(() => undefined)
+    const after = store.run('CREATE (:X)', {}, { writes: true })
+    controller.abort()
+    vi.advanceTimersByTime(100)
+    await expect(endless).rejects.toThrow(/stopped, and the graph is back/)
+    expect([workers.length, workers[0]!.ended, restarted.mock.calls.length]).toEqual([2, true, 1])
+    expect([statements(workers[0]!), statements(workers[1]!)]).toEqual([['endless'], ['CREATE (:X)']])
+    // An answer from the one that was ended is no one's.
+    workers[0]!.onmessage?.({ data: { id: workers[1]!.sent[0]!.id, value: 'late' } })
+    expect(await settled(after)).toBeUndefined()
+    workers[1]!.answer('X')
+    expect(await after).toBe('X')
+  })
+
+  it('ends none for a signal aborted once it has answered', async () => {
+    const store = remoteStore(spawn, undefined, 100)
+    const controller = new AbortController()
+    const one = store.run('a', {}, { signal: controller.signal })
+    last().answer('A')
+    await one
+    const two = store.run('b')
+    controller.abort()
+    vi.advanceTimersByTime(60_000)
+    expect(last().ended).toBe(false)
+    last().answer('B')
+    expect(await two).toBe('B')
+  })
+
+  it('starts again where the Worker fails, and tells what was running, not what waited', async () => {
+    const restarted = vi.fn()
+    const store = remoteStore(spawn, restarted)
+    const [one, two] = [store.run('a'), store.run('b')]
+    one.catch(() => undefined)
+    last().onerror!({ message: 'out of memory' })
+    await expect(one).rejects.toThrow(/stopped working, and the graph is back/)
+    expect([workers.length, restarted.mock.calls.length]).toEqual([2, 1])
+    last().answer('B')
+    expect(await two).toBe('B')
+  })
+
+  it('says what no message can carry, and goes on', async () => {
+    const store = remoteStore(spawn)
+    await expect(store.run('a', { f: () => 1 })).rejects.toThrow()
+    const next = store.run('b')
+    last().answer('B')
+    expect(await next).toBe('B')
+  })
+})
+
+describe('what the Worker does', () => {
+  it('runs on its own graph, and answers with what a message can carry', async () => {
+    vi.useRealTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const graph = sqlite3InitModule().then(sqlite3 => pageStore(sqlite3, SAMPLE))
+    const asks: [Asked, unknown][] = [
+      [{ id: 1, do: 'run', statement: "MATCH (p:Person {name: 'Keanu Reeves'})-[r:ACTED_IN]->(m) RETURN count(m) AS n", parameters: {}, limit: undefined, writes: false }, { rows: [[{ kind: 'value', value: 3 }]] }],
+      [{ id: 2, do: 'sql', text: 'SELECT 1 AS one' }, [{ one: 1 }]],
+      [{ id: 3, do: 'schema' }, { labels: expect.any(String) as string }],
+      [{ id: 4, do: 'run', statement: 'CREATE (:X)', parameters: {}, limit: undefined, writes: true }, { written: { counts: null } }],
+      [{ id: 5, do: 'reset' }, undefined],
+      [{ id: 6, do: 'run', statement: 'MATCH (x:X) RETURN count(x) AS n', parameters: {}, limit: undefined, writes: false }, { rows: [[{ kind: 'value', value: 0 }]] }],
+    ]
+    for (const [asked, value] of asks) {
+      const answered = structuredClone(await perform(graph, asked))
+      if (value === undefined) expect(answered).toEqual({ id: asked.id, value: undefined })
+      else expect(answered).toMatchObject({ id: asked.id, value })
+    }
+    expect(await perform(graph, { id: 7, do: 'run', statement: 'MATCH (n RETURN n', parameters: {}, limit: undefined, writes: false })).toMatchObject({ id: 7, persons: true, error: expect.any(String) as string })
+    expect(await perform(Promise.reject(new TypeError('no wasm')), { id: 8, do: 'schema' })).toEqual({ id: 8, persons: false, error: 'no wasm' })
+  })
+
+  it('has a sample whose every relationship found its ends', async () => {
+    vi.useRealTimers()
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const store = await pageStore(await sqlite3InitModule(), SAMPLE)
+    const count = async (c: string) => (await store.run(`MATCH ${c} RETURN count(*) AS n`)).rows[0]![0]
+    expect(await Promise.all(['(:Person)', '(:Movie)', '(:Genre)', '()-[:ACTED_IN]->()', '()-[:DIRECTED]->()', '()-[:IN_GENRE]->()'].map(count)))
+      .toEqual([7, 4, 2, 11, 7, 5].map(value => ({ kind: 'value', value })))
+  })
+})
