@@ -75,6 +75,9 @@ function noteOf(id: string, connection: StudioConnection | null): ReactNode {
   return connection?.allowWrites ? <>{name} · <span className="studio-warn">writes allowed</span></> : name
 }
 
+/** Where the desktop app is, for who would use data of their own: the page has its sample alone. */
+const DOWNLOAD = 'https://drivine.org/#get-studio'
+
 /** What each window is, where the studio is a page. */
 function pageInfoOf(id: string): ReactNode {
   if (id === 'files') return 'Queries saved from Cypher, in folders of your own, kept in this browser alone. Double-click a query to open it in Cypher.'
@@ -319,7 +322,11 @@ export function App() {
           menuCommand('Connections…', StudioCommands.connections),
           menuAction('Reload Connections', reloadConnections),
         ] : []),
-        ...(page() ? [menuSeparator(), menuAction('Reset Sample Graph', resetGraph)] : []),
+        ...(page() ? [
+          menuSeparator(),
+          menuAction('Reset Sample Graph', resetGraph),
+          menuAction('Download Drivine Studio…', () => { window.open(DOWNLOAD, '_blank', 'noopener,noreferrer') }),
+        ] : []),
       ] },
     // The documents: queries to make, open and keep, and the model files the studio reads.
     {
@@ -464,7 +471,10 @@ export function App() {
                 <div className="studio-hint">
                   <h2>Drivine Studio</h2>
                   {page()
-                    ? <p>Write Cypher on a sample graph of films, held in this page. It may be changed, and is gone when the page is.</p>
+                    ? <>
+                        <p>A sample sandbox to try Cypher in, on a graph of films. Runs entirely in your browser: what you change in the graph is gone when the page is. Alpha.</p>
+                        <p>Want to use your own data? <a href={DOWNLOAD} target="_blank" rel="noopener noreferrer">Download Drivine Studio</a></p>
+                      </>
                     : <p>Explore the views and fragments your code declares, or write Cypher of your own.</p>}
                   <div className="studio-hint-actions">
                     {offers('explore') && <Button onClick={() => desk.open('explore')}>Explore</Button>}
