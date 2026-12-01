@@ -100,6 +100,57 @@ describe('a graph in the page', () => {
     await store.reset()
     expect([await count('Cat'), await count('Person')]).toEqual([value(0), value(2)])
   })
+
+  it('changes nothing, and goes on, where it can’t be put back', async () => {
+    await store.run('CREATE (:Cat)', {}, WRITES)
+    const original = SqliteConnection.prototype.query
+    let asked = 0
+    const query = vi.spyOn(SqliteConnection.prototype, 'query').mockImplementation(async function (this: SqliteConnection, spec) {
+      // The graph is emptied, and then filled.
+      if (++asked === 2) throw new Error('not filled')
+      return original.call(this, spec) as never
+    })
+    await expect(store.reset()).rejects.toThrow('not filled')
+    query.mockRestore()
+    expect([await count('Cat'), await count('Person')]).toEqual([value(1), value(2)])
+    await store.run('CREATE (:Cat)', {}, WRITES)
+    expect(await count('Cat')).toEqual(value(2))
+  })
+
+  it('leaves no transaction open where putting it back isn’t committed', async () => {
+    await store.run('CREATE (:Cat)', {}, WRITES)
+    vi.spyOn(SqliteConnection.prototype, 'commitTransaction').mockImplementationOnce(async function (this: SqliteConnection) {
+      // As it goes: the connection holds itself to be in no transaction, and SQLite has one open.
+      ;(this as unknown as { lockedAt?: number }).lockedAt = undefined
+      throw new Error('not committed')
+    })
+    await expect(store.reset()).rejects.toThrow('not committed')
+    expect([await count('Cat'), await count('Person')]).toEqual([value(1), value(2)])
+    await store.run('CREATE (:Cat)', {}, WRITES)
+    expect(await count('Cat')).toEqual(value(2))
+  })
+
+  it('is written to alone, where another is made beside it', async () => {
+    const sqlite3 = await sqlite3InitModule()
+    const [one, two] = await Promise.all([pageStore(sqlite3, ['CREATE (:One)']), pageStore(sqlite3, ['CREATE (:Two)'])])
+    const labels = async (it: PageStore) => (await it.run('MATCH (n) RETURN labels(n)[0] AS l ORDER BY l')).rows
+    expect([await labels(one), await labels(two)]).toEqual([[[value('One')]], [[value('Two')]]])
+    // A connection that can't be kept is not replaced by one to the other's.
+    const { SqliteConnectionProvider } = await import('@liberation-data/drivine/browser/index.mjs')
+    const connect = vi.spyOn(SqliteConnectionProvider.prototype, 'connect').mockImplementation(async function (this: InstanceType<typeof SqliteConnectionProvider>) {
+      await this.end()
+      return this.connectUnjudged()
+    })
+    await one.run('CREATE (:Cat)', {}, WRITES)
+    expect(connect).toHaveBeenCalled()
+    expect([await labels(one), await labels(two)]).toEqual([[[value('Cat')], [value('One')]], [[value('Two')]]])
+  })
+
+  it('isn’t held up by an error whose words are those of a lock', async () => {
+    const started = performance.now()
+    await expect(store.run("RETURN 'a' =~ '(SQLITE_BUSY' AS x")).rejects.toThrow(StatementError)
+    expect(performance.now() - started).toBeLessThan(3000)
+  })
 })
 
 describe('what is asked of it at once', () => {
@@ -134,7 +185,14 @@ describe('what is asked of it at once', () => {
       expect((said[7] as PromiseFulfilledResult<{ rows: unknown }>).value.rows).toEqual([[value(2)]])
     })
 
-  it('applies each of many writes once, beside reads, failures and resets', async () => {
+  it.each(['startTransaction', 'query', 'commitTransaction'] as const)('is not put back in the middle of a write: %s held open', async method => {
+    held(method)
+    await Promise.all([store.run('CREATE (:Cat {i: 1})', {}, WRITES), store.reset(), store.run('CREATE (:Cat {i: 2})', {}, WRITES)])
+    expect((await store.run('MATCH (c:Cat) RETURN c.i AS i')).rows).toEqual([[value(2)]])
+    expect(await count('Person')).toEqual(value(2))
+  })
+
+  it('applies each of many writes once, beside reads and failures', async () => {
     const writes = Array.from({ length: 60 }, (_, i) => store.run('CREATE (:Cat {i: $i}) RETURN $i AS i', { i }, WRITES).then(r => r.rows[0]![0]))
     const reads = Array.from({ length: 60 }, () => store.run('MATCH (n:Cat) RETURN count(n) AS n'))
     const failures = Array.from({ length: 20 }, () => store.run('UNWIND [1, 0] AS x CREATE (c:Cat {x: 1 / x})', {}, WRITES).catch(() => 'refused'))

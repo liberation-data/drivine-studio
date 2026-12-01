@@ -1,6 +1,6 @@
 import {
-  DatabaseType, DEFAULT_BUSY_TIMEOUT_MILLIS, NonTransactionalPersistenceManager, PostgresResultMapper, QuerySpecification,
-  SqliteConnection, SqliteConnectionProvider, SqliteFunctions, SqliteGraph, useCypherCompiler, useSqliteDriver, wasmSqliteDriver,
+  DatabaseType, PostgresResultMapper, QuerySpecification, SqliteConnection, SqliteConnectionProvider, SqliteFunctions, SqliteGraph,
+  useCypherCompiler, useSqliteDriver, wasmSqliteDriver,
 } from '@liberation-data/drivine/browser/index.mjs'
 import * as compiler from '@liberation-data/drivine-cypher-compiler'
 import { DEFAULT_LIMIT, READS_ONLY } from '../studio/database'
@@ -45,25 +45,28 @@ export function oneAtATime(): <T>(work: () => Promise<T>) => Promise<T> {
 /** Makes the graph, with `sample`'s Cypher run on it, on SQLite's wasm build as its module gives it. */
 export async function pageStore(sqlite3: unknown, sample: readonly string[] = []): Promise<PageStore> {
   const driver = wasmSqliteDriver(sqlite3)
-  useSqliteDriver(driver)
   useCypherCompiler(compiler)
   const provider = new SqliteConnectionProvider('page', DatabaseType.SQLITE, DATABASE, { graph: GRAPH })
-  const manager = new NonTransactionalPersistenceManager(provider, 'page', DatabaseType.SQLITE)
   const graph = new SqliteGraph(GRAPH)
   const queue = oneAtATime()
   const cypher = (text: string) => new QuerySpecification<unknown>().withStatement({ text, language: 'CYPHER' })
 
-  /** A session that reads a copy, which SQLite refuses each write: see wasmSqliteDriver. */
+  /** A session that writes, to this graph: the driver is the whole realm's, and another graph's may have been used since. */
+  const writing = async (): Promise<SqlSession> => {
+    useSqliteDriver(driver)
+    return provider.connect()
+  }
+  /** A session that reads a copy, which SQLite refuses each write: see wasmSqliteDriver. Nothing locks it, to be waited for. */
   const reading = (): SqlSession => {
     const db = new driver.DatabaseSync(DATABASE, { readOnly: true })
     SqliteFunctions.register(db)
-    return new SqliteConnection(db, new PostgresResultMapper(), DEFAULT_BUSY_TIMEOUT_MILLIS, it => it.close(), GRAPH)
+    return new SqliteConnection(db, new PostgresResultMapper(), 0, it => it.close(), GRAPH)
   }
   const host: SqlHost = {
     type: 'SQLITE',
     graph: GRAPH,
     edges: graph.edges,
-    session: async writes => (writes ? await provider.connect() : reading()),
+    session: async writes => (writes ? writing() : reading()),
     // The session's copy is one nothing can be written to.
     readOnly: async () => undefined,
     check: async session => {
@@ -78,9 +81,19 @@ export async function pageStore(sqlite3: unknown, sample: readonly string[] = []
     },
   }
 
+  /** All of it or none: what can't be put back is left as it was. */
   const fill = async () => {
-    await manager.execute(cypher('MATCH (n) DETACH DELETE n'))
-    for (const statement of sample) await manager.execute(cypher(statement))
+    const session = await writing()
+    try {
+      await session.startTransaction()
+      for (const statement of ['MATCH (n) DETACH DELETE n', ...sample]) await session.query(cypher(statement))
+      await session.commitTransaction()
+    } catch (e) {
+      await session.rollbackTransaction().catch(() => undefined)
+      throw e
+    } finally {
+      await session.release().catch(() => undefined)
+    }
   }
   await queue(fill)
 
