@@ -41,7 +41,7 @@ export const GRACE = 2_000
 
 /** What is said to what was asked of a Worker that was ended or failed. Nothing in it is kept. */
 const ENDED = 'The statement was stopped, and the graph is back as it started.'
-const FAILED = 'The studio’s database stopped working, and the graph is back as it started.'
+const FAILED = 'The studio’s database stopped working, and the graph is back as it started. If it goes on, reload the page.'
 
 /** What is said to what waited for the graph that went back: it was asked of a graph that is no more. */
 const UNSENT = {
@@ -165,7 +165,8 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
     new Promise((resolve, reject) => {
       const asked: Waiting = { ask: it, signal, ends, resolve, reject }
       waiting.push(asked)
-      if (replacing) {
+      // A read of the studio's own, or a reset, takes no statement's place, whoever asks it in that turn.
+      if (replacing && it.do === 'run' && !ends) {
         replacing = false
         instead = asked
         // Abandoned in turn, as by running another again, its own place is taken.

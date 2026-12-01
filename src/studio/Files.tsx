@@ -7,6 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { addModelPath, listModelFiles, listModelPaths, readModelFile, removeModelPath } from './api'
 import type { ModelFileEntry, ModelPath } from './api'
+import { offers, page } from './backend'
 import { folderPicker } from './nativeMenu'
 import { useStudio } from './App'
 import { addFolder, dragOf, firstLine, listQueries, QUERY_DRAG, removeFolder, removeQuery } from './savedQueries'
@@ -189,7 +190,7 @@ export function Files() {
       }}
       sections={[{ id: 'places', label: 'Places', items: [
         { id: 'queries', label: 'Queries', icon: <QueryIcon small />, badge: shelf.queries.length || undefined },
-        { id: 'models', label: 'Model Files', icon: <ModelIcon small /> },
+        ...(offers('explore') ? [{ id: 'models', label: 'Model Files', icon: <ModelIcon small /> }] : []),
       ] }]}
     />
   )
@@ -284,7 +285,7 @@ export function Files() {
       <Alert
         open={removing !== null}
         title={`Delete ${removing?.label ?? ''}?`}
-        message={removing?.kind === 'folder' ? 'The empty folder is deleted.' : 'Its file is deleted from the studio’s home. A statement already open in Cypher stays there.'}
+        message={removing?.kind === 'folder' ? 'The empty folder is deleted.' : page() ? 'It is deleted from this browser. A statement already open in Cypher stays there.' : 'Its file is deleted from the studio’s home. A statement already open in Cypher stays there.'}
         confirmLabel="Delete"
         destructive
         onConfirm={() => removing && remove(removing)}

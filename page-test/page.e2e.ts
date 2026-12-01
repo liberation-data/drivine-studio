@@ -38,6 +38,12 @@ async function cypher(page: Page, statement: string) {
 }
 const ran = (page: Page) => expect(page.getByText(/^\d+ rows? in \d+ ms( · ran, and committed)?$/)).toBeVisible({ timeout: 20_000 })
 
+/** A page one of whose files is gone, as after a deploy, or that is refused what it needs: nothing of it is the page's error to make. */
+const opened = async (page: Page, gone: string) => {
+  await page.route(gone, route => route.fulfill({ status: 404, body: '' }))
+  await page.goto('./')
+}
+
 /** How much of it is drawn: its distinct colours, and the share of it that isn't the commonest, as pixels of a picture. */
 async function drawn(page: Page, it: Locator | Page) {
   const png = (await it.screenshot()).toString('base64')
@@ -81,7 +87,25 @@ test('offers what a page can be, and nothing that needs a server', async ({ stud
   for (const name of ['Explore', 'Bench', 'Connections']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   await page.getByText('Window', { exact: true }).first().click()
   const items = await page.getByRole('menuitem').allInnerTexts()
+  expect(items.length).toBeGreaterThan(3)
   expect(items.filter(it => /Explore|Bench|Connections/.test(it))).toEqual([])
+  await page.keyboard.press('Escape')
+  await open(page, 'Files')
+  await expect(page.getByRole('button', { name: 'New Folder' })).toBeVisible()
+  expect(await page.locator('body').innerText()).not.toMatch(/Model Files|Link Folder/)
+  await open(page, 'Cypher')
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+s')
+  await expect(page.getByRole('dialog')).toContainText('in this browser')
+  await expect(page.getByRole('dialog')).not.toContainText('home')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await open(page, 'Settings')
+  await page.getByText('Icons', { exact: true }).last().click()
+  await page.getByRole('tab', { name: 'Try a Label' }).click()
+  await page.getByLabel('Label', { exact: true }).fill('Zzyzx')
+  await expect(page.getByText('None: no common word in the label')).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Only by Name' })).toHaveCount(0)
+  expect(await page.locator('body').innerText()).not.toMatch(/\bmodel\b/)
 })
 
 test('draws a graph, with its icons', async ({ studio: page }) => {
@@ -92,7 +116,10 @@ test('draws a graph, with its icons', async ({ studio: page }) => {
   const canvas = page.locator('canvas').last()
   await placed(page, canvas, 600, 250)
   // Nodes, their names and the lines between them: a blank canvas has one colour.
+  // What lies over the canvas is hidden, as the legend and the controls have colours of their own.
+  const alone = await page.addStyleTag({ content: '* { visibility: hidden !important } canvas { visibility: visible !important }' })
   await expect.poll(async () => (await drawn(page, canvas)).colours, { timeout: 15_000 }).toBeGreaterThan(25)
+  await alone.evaluate(e => (e as HTMLElement).remove())
   await placed(page, editor(page), 600, 20)
   const icon = page.locator('.studio-swatch-icon').first()
   await expect(icon).toBeVisible()
@@ -145,6 +172,38 @@ test('a statement that never ends is stopped, and the graph goes back, said', as
   await expect(page.locator('td .studio-cell')).toHaveText('0', { timeout: 20_000 })
 })
 
+test('Enter in the rows to read stops nothing, and the notice is in a region that was there before it', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'RETURN 1 AS one')
+  await ran(page)
+  expect(await page.locator('[role="status"]:empty').count()).toBe(1)
+  await cypher(page, ENDLESS)
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  await page.getByLabel('Rows to read, at most').press('Enter')
+  // Longer than one nobody waits for is let run.
+  await page.waitForTimeout(3_000)
+  await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
+  await expect(stopped(page)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Stop', exact: true }).focus()
+  await page.keyboard.press('Enter')
+  await expect(stopped(page)).toBeVisible({ timeout: 20_000 })
+})
+
+for (const gone of ['**/studio-*.js', '**/chunks/App-*.js']) {
+  base(`says so where the page can't be loaded: ${gone}`, async ({ page }) => {
+    await opened(page, gone)
+    await expect(page.getByText(/reload the page/)).toBeVisible()
+  })
+}
+for (const gone of ['**/worker.js', '**/sqlite3.wasm', '**/drivine-cypher-compiler.wasm']) {
+  base(`says to reload where the engine can't be loaded: ${gone}`, async ({ page }) => {
+    await opened(page, gone)
+    await open(page, 'Cypher')
+    await cypher(page, 'RETURN 1 AS one')
+    await expect(page.locator('.studio-failure')).toContainText('reload the page', { timeout: 20_000 })
+  })
+}
+
 test('running another in place of one that never ends stops it, and runs the other', async ({ studio: page }) => {
   await cat(page)
   await cypher(page, ENDLESS)
@@ -162,7 +221,19 @@ test('keeps a chosen icon, and what was typed, for the next visit, and the graph
   await open(page, 'Cypher')
   await cypher(page, "CREATE (c:Cat {name: 'Tom'}) RETURN c.name AS name")
   await ran(page)
+  const face = page.locator('.studio-icon-settings').getByRole('row').filter({ hasText: 'Person' })
+  const icons = async () => {
+    await open(page, 'Settings')
+    await page.getByText('Icons', { exact: true }).last().click()
+  }
+  await icons()
+  await face.getByRole('button', { name: 'Choose…' }).click()
+  await page.getByPlaceholder(/^Search icons/).fill('zap')
+  await page.getByRole('button', { name: 'zap', exact: true }).click()
+  await expect(face).toContainText('zap')
   await page.reload()
+  await icons()
+  await expect(face).toContainText('zap')
   await open(page, 'Cypher')
   await expect(editor(page)).toHaveText("CREATE (c:Cat {name: 'Tom'}) RETURN c.name AS name")
   await cypher(page, 'MATCH (c:Cat) RETURN count(c) AS cats')
@@ -172,7 +243,7 @@ test('keeps a chosen icon, and what was typed, for the next visit, and the graph
 test('opens its other windows, each drawn', async ({ studio: page }) => {
   for (const name of ['Settings', 'Files']) {
     await open(page, name)
-    await expect(page.getByText(name, { exact: true }).last()).toBeVisible()
+    await expect(page.locator('.studio-screen').getByText(name === 'Files' ? 'New Folder' : 'Light', { exact: true }).first()).toBeVisible()
   }
   await menu(page, 'Drivine Studio', 'About Drivine Studio')
   await expect(page.getByText(/^Version \d+\.\d+\.\d+$/)).toBeVisible()

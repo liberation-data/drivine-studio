@@ -283,10 +283,9 @@ export function Cypher() {
           <TextField label="Rows to read, at most" labelHidden type="number" min={1} max={MAX_LIMIT} value={limit} onChange={e => setLimit(e.target.value)} />
         </span>
         <span className="desk-text-small desk-text-muted">rows</span>
-        {page() && run.state === 'running'
-          // Keyed apart: one element for both would be a submit button by the time the click that stops is done, and run it again.
-          ? <Button key="stop" type="button" onClick={stop}>Stop</Button>
-          : <Button key="run" type="submit" intent="default" disabled={!connection || run.state === 'running'} title="⌘↵">Run</Button>}
+        {/* Beside Run, not in its place: with no Run, disabled, to refuse it, Enter in a field of the form would run it again. */}
+        {page() && run.state === 'running' && <Button type="button" onClick={stop}>Stop</Button>}
+        <Button type="submit" intent="default" disabled={!connection || run.state === 'running'} title="⌘↵">Run</Button>
       </div>
       {size === 'line' ? (
         // Folded to a line: the statement's start, which opens the editor again.
@@ -490,7 +489,7 @@ function SaveQuery({ statement, parameters, savedAs, onDone }: {
       open
       onDismiss={() => onDone(null)}
       title={savedAs ? `Save ${savedAs.name}` : 'Save Query'}
-      description="Kept as a .cypher file in the studio's home, with its parameters, to open again from Files."
+      description={page() ? 'Kept in this browser, with its parameters, to open again from Files.' : "Kept as a .cypher file in the studio's home, with its parameters, to open again from Files."}
       actions={
         <>
           <Button onClick={() => onDone(null)}>Cancel</Button>

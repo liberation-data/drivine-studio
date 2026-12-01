@@ -3,12 +3,12 @@
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const out = process.argv[2] ?? join(root, 'dist-page')
+const out = process.argv[2] ? resolve(process.argv[2]) : join(root, 'dist-page')
 const here = createRequire(join(root, 'package.json'))
 const packageDir = name => {
   let dir = dirname(here.resolve(name))
@@ -65,6 +65,17 @@ cpSync(join(lucide, 'icons'), join(out, 'icons'), { recursive: true })
 cpSync(join(lucide, 'tags.json'), join(out, 'icons', 'tags.json'))
 cpSync(join(lucide, 'LICENSE'), join(out, 'icons', 'LICENSE'))
 cpSync(join(root, 'LICENSE'), join(out, 'LICENSE'))
+// The licence and notice of each package the bundles hold, which each asks to have with a copy of it.
+const packages = new Set([window, worker].flatMap(({ metafile }) => Object.keys(metafile.inputs)).flatMap(it => it.match(/^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/)?.[0] ?? []))
+const licences = [...packages].sort().map(it => {
+  const { name, version, license } = JSON.parse(readFileSync(join(root, it, 'package.json'), 'utf8'))
+  const texts = readdirSync(join(root, it)).filter(file => /^(licen[cs]e|notice|copying)(\.(md|txt))?$/i.test(file)).sort()
+    .map(file => readFileSync(join(root, it, file), 'utf8').trim())
+  // SQLite's Wasm build comes with none: it is under this studio's own, which is here as LICENSE.
+  if (!texts.length && license !== 'Apache-2.0') throw new Error(`${name} has no licence to give with the page.`)
+  return [`${name} ${version} (${license})`, ...texts].join('\n\n')
+})
+writeFileSync(join(out, 'THIRD-PARTY-LICENSES.txt'), `${licences.join(`\n\n${'-'.repeat(80)}\n\n`)}\n`)
 
 const built = Object.keys(window.metafile.outputs).map(it => it.split('/').pop())
 const [script] = built.filter(it => /^studio-.*\.js$/.test(it))
@@ -92,7 +103,7 @@ writeFileSync(join(out, 'index.html'), `<!doctype html>
 <script>${appearance}</script>
 </head>
 <body>
-<div id="root"></div>
+<div id="root">Drivine Studio is loading. If it stays so, reload the page, or try a newer browser.</div>
 <noscript>Drivine Studio needs JavaScript.</noscript>
 <script type="module" src="./${script}"></script>
 </body>

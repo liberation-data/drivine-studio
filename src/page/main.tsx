@@ -39,4 +39,8 @@ setBackend({
     },
   },
 })
-void import('../studio/App').then(({ App }) => createRoot(document.getElementById('root')!).render(<App />))
+const root = document.getElementById('root')!
+import('../studio/App').then(({ App }) => createRoot(root).render(<App />), (e: unknown) => {
+  root.textContent = 'Drivine Studio can’t be loaded: reload the page, or try a newer browser.'
+  throw e
+})

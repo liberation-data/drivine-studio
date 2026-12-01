@@ -223,7 +223,7 @@ const rememberedKept = (): QueryDrag[] => {
 
 const DOCK = [
   // First, as the Finder is in a Mac's dock: what has been kept, to open again.
-  dockItem({ id: 'files', label: 'Files', description: 'Saved queries, in folders, and the model files the studio reads', icon: icon('M4 5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 11l-2 2 2 2M16 11l2 2-2 2M13 10l-2 6') }),
+  dockItem({ id: 'files', label: 'Files', description: page() ? 'Saved queries, in folders' : 'Saved queries, in folders, and the model files the studio reads', icon: icon('M4 5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 11l-2 2 2 2M16 11l2 2-2 2M13 10l-2 6') }),
   dockItem({ id: 'explore', label: 'Explore', description: 'Views and fragments, loaded and seen as a graph', icon: icon('M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7.7 7l8.5 2.4M16.6 11.5l-7.2 5.3M6.4 8l1.2 8') }),
   dockItem({ id: 'cypher', label: 'Cypher', description: 'Run Cypher, see a graph or rows', icon: icon('M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16') }),
   dockItem({ id: 'bench', label: 'Bench', description: 'Graph Bench results, read and compared', icon: icon('M4 20V10M10 20V4M16 20v-7M22 20H2') }),
@@ -445,9 +445,10 @@ export function App() {
           {!native && <MenuBar menus={menus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
           {native && <div className="studio-window-bar" aria-hidden="true" />}
-          {notice && (
-            <div className="studio-notice" role="status">
-              {notice} <Button onClick={() => setNotice(null)}>OK</Button>
+          {/* There before what it says, as a screen reader reads out only what changes in one it knows. */}
+          {page() && (
+            <div className={notice ? 'studio-notice' : undefined} role="status">
+              {notice && <>{notice} <Button onClick={() => setNotice(null)}>OK</Button></>}
             </div>
           )}
           <main className="studio-screen">
