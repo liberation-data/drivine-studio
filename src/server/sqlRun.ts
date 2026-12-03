@@ -4,6 +4,7 @@ import { DATABASE_NAMES, READS_ONLY } from '../studio/database'
 import type { CypherResult, DatabaseType } from '../studio/database'
 import { columnsOf, CypherRefused, relationshipsIn, statementWrites, whole } from './sqlCypher'
 import type { Column } from './sqlCypher'
+import { StatementError } from './statementError'
 
 /*
  * How the studio runs Cypher on a store Drivine compiles it to SQL on, whatever opens the store: the server's
@@ -11,8 +12,8 @@ import type { Column } from './sqlCypher'
  * made once, is decided here for both, so nothing here is of Node's or of one store's client.
  */
 
-/** A statement the studio will not run, or one the database turned down: the person can fix it, so it is a 400. */
-export class StatementError extends Error {}
+// Of its own file, so that a page's window has it without Drivine.
+export { StatementError }
 
 /**
  * The graph the statement is for is not there yet: no tables on Postgres, Oracle or SQLite, nothing written on
