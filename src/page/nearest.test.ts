@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { embedIn, mayLoad, vectorsOf } from './nearest'
 import type { EmbedAnswered, EmbedAsked, ModelWorker } from './nearest'
 
@@ -59,6 +59,30 @@ describe('the model in its Worker', () => {
     const next = embed('dog')
     worker.answer({ id: 1, vector: [1] })
     expect(await next).toEqual([1])
+  })
+  it('gives up a text it has no answer for in time, once the model has answered, and every one after', async () => {
+    vi.useFakeTimers()
+    try {
+      const worker = new Fake()
+      const embed = embedIn(worker, 1000)
+      // The first waits as long as the model takes to download.
+      const answered = embed('a')
+      await vi.advanceTimersByTimeAsync(10_000)
+      worker.answer({ id: 0, vector: [1] })
+      expect(await answered).toEqual([1])
+      const silent = embed('b')
+      const failed = expect(silent).rejects.toThrow(/no answer in 1 s/)
+      await vi.advanceTimersByTimeAsync(999)
+      worker.answer({ id: 7, vector: [9] })
+      await vi.advanceTimersByTimeAsync(1)
+      await failed
+      await expect(embed('c')).rejects.toThrow(/no answer/)
+      // An answer that comes too late is passed over.
+      worker.answer({ id: 1, vector: [2] })
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
   it('rejects all it waits for, and all it is asked after, where the Worker fails', async () => {
     const worker = new Fake()

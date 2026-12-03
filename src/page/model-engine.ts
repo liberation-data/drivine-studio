@@ -10,6 +10,9 @@ export async function load(): Promise<(text: string) => Promise<number[]>> {
   env.allowLocalModels = true
   // A path, not a URL: transformers.js looks for a local file, as the tokenizer's, only where its path isn't a URL.
   env.localModelPath = here.pathname
+  // Not in the origin's Cache Storage, which the site's other pages share and which keeps each deploy's model for good:
+  // the files are the browser's to cache, at a path each build names anew.
+  env.useBrowserCache = false
   const wasm = env.backends.onnx.wasm!
   wasm.wasmPaths = here.href
   // One thread: more need the page isolated across origins, which a site of static files can't ask for.

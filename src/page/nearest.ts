@@ -56,17 +56,26 @@ export interface ModelWorker {
   onerror: ((event: { message?: string }) => void) | null
 }
 
+/**
+ * How long a text waits for its vector, once the model has answered one, before it is given up: a Worker gone without a
+ * word would otherwise leave every icon asked with it unanswered, common words' too. Before that, the model may still be
+ * downloading on a slow connection, which a Worker that fails says.
+ */
+export const EMBED_WAIT = 60_000
+
 /** Embed by the model in its Worker: each text asked once, its answer by its id; a Worker that fails fails them all. */
-export function embedIn(worker: ModelWorker): Embed {
+export function embedIn(worker: ModelWorker, wait: number = EMBED_WAIT): Embed {
   const waiting = new Map<number, { resolve: (vector: number[]) => void; reject: (e: Error) => void }>()
   let next = 0
   let failed: Error | undefined
+  let loaded = false
   worker.onmessage = ({ data }) => {
     const it = waiting.get(data.id)
     if (!it) return
     waiting.delete(data.id)
-    if ('error' in data) it.reject(new Error(data.error))
-    else it.resolve(data.vector)
+    if ('error' in data) return it.reject(new Error(data.error))
+    loaded = true
+    it.resolve(data.vector)
   }
   worker.onerror = event => {
     failed = new Error(`The icon model stopped: ${event.message ?? 'its Worker failed'}`)
@@ -76,7 +85,13 @@ export function embedIn(worker: ModelWorker): Embed {
   return text => new Promise((resolve, reject) => {
     if (failed) return reject(failed)
     const id = next++
-    waiting.set(id, { resolve, reject })
+    const timer = loaded ? setTimeout(() => {
+      if (!waiting.delete(id)) return
+      failed = new Error(`The icon model gave no answer in ${wait / 1000} s.`)
+      reject(failed)
+    }, wait) : undefined
+    const done = () => clearTimeout(timer)
+    waiting.set(id, { resolve: vector => (done(), resolve(vector)), reject: e => (done(), reject(e)) })
     worker.postMessage({ id, text })
   })
 }

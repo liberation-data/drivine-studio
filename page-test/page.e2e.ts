@@ -9,7 +9,7 @@ const test = base.extend<{ studio: Page }>({
     page.on('console', m => {
       // SQLite says each statement it refuses on the console, the tests' own among them.
       // Firefox's automation agent, not the page, says a download it cut short when a test leaves the page.
-      if (m.type() === 'error' && !/sqlite3_step/.test(m.text()) && !/chrome:\/\/juggler\//.test(m.text())) wrong.push(`console: ${m.text()}`)
+      if (m.type() === 'error' && !/sqlite3_step/.test(m.text()) && !/^\[JavaScript Error: "NS_BINDING_ABORTED: " \{file: "chrome:\/\/juggler\//.test(m.text())) wrong.push(`console: ${m.text()}`)
     })
     page.on('request', r => {
       if (!/^(data|blob):/.test(r.url()) && !r.url().startsWith(baseURL!)) wrong.push(`asked elsewhere: ${r.url()}`)
@@ -341,6 +341,9 @@ test.describe('the icon model', () => {
     await expect(page.getByText(/^None: nearest 0\.3\d, under 0\.45$/)).toBeVisible()
     expect(asked).toEqual(expect.arrayContaining(['icon-vectors.json', 'icon-vectors.bin', 'worker.js', 'ort-wasm-simd-threaded.wasm', 'Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx', 'Xenova/all-MiniLM-L6-v2/tokenizer.json']))
     await expect(page.getByRole('tab', { name: 'Only by Name' })).toBeVisible()
+    // Kept by the browser's HTTP cache alone: nothing in the Cache Storage that the site's other pages share and that no
+    // deploy clears.
+    expect(await page.evaluate(() => caches.keys())).toEqual([])
   })
 
   for (const [connection, why] of [[{ saveData: true }, 'the person saves data'], [{ type: 'cellular', effectiveType: '4g' }, 'the connection is a phone’s'], [{ effectiveType: '2g' }, 'the connection is slow']] as const) {
