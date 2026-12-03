@@ -50,6 +50,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
     "@types/cytoscape": "^3.21.0",
     "@types/node": "^24.1.0",
     "@types/react": "^19.0.0",
