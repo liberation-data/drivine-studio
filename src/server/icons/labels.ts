@@ -3,9 +3,13 @@ import { join } from 'node:path'
 import { readHomeFile, serially, studioHome, writeHomeFile } from '../home'
 import { NEAREST, COMMON, ONLY_BY_NAME, allows, words, common, commonWord, wordOf } from './words'
 import type { LabelIcon, IconsFile } from './words'
+import { nearestTo, rankTo } from './rank'
+import type { Pick, Vectors } from './rank'
 
 export { NEAREST, COMMON, ONLY_BY_NAME, allows, words, common, commonWord, wordOf }
 export type { LabelIcon, IconsFile }
+export { nearestTo, rankTo }
+export type { Pick, Vectors }
 
 // The studio's icons file
 
@@ -69,13 +73,6 @@ export function takeOnlyByName(icon: string, listed: boolean): Promise<void> {
 
 // The nearest icon
 
-interface Vectors {
-  model: string
-  dimensions: number
-  names: string[]
-  values: Int8Array
-}
-
 let vectors: Vectors | undefined
 function iconVectors(): Vectors {
   if (!vectors) {
@@ -124,12 +121,6 @@ async function loadModel(): Promise<Embed> {
   }
 }
 
-/** An icon the model found for a label, and how near, from -1 to 1. */
-export interface Pick {
-  icon: string
-  score: number
-}
-
 /** How many of the model's nearest icons are shown for a label: enough to choose from with a click. */
 export const PICKS = 5
 
@@ -149,30 +140,6 @@ export async function nearestFew(label: string, count: number, embed: Embed | nu
 /** The icon whose words are nearest the label's, and how near, or undefined when there is no model or no word. */
 export async function nearest(label: string, embed: Embed | null = null, own: readonly string[] = []): Promise<Pick | undefined> {
   return (await nearestFew(label, 1, embed, own))[0]
-}
-
-/**
- * The icon nearest a unit vector, of those `allowed` takes: the stored vectors are unit vectors in bytes, at 127 to 1.
- */
-export function nearestTo(query: number[], icons: Vectors, allowed: (icon: string) => boolean = () => true): Pick {
-  return rankTo(query, icons, allowed, 1)[0] ?? { icon: icons.names[0]!, score: -Infinity }
-}
-
-/** The `count` icons nearest a unit vector, nearest first, of those `allowed` takes. */
-export function rankTo(query: number[], icons: Vectors, allowed: (icon: string) => boolean, count: number): Pick[] {
-  // The nearest so far, nearest first: few enough that keeping them in order as each icon is scored is cheap.
-  const best: { at: number; dot: number }[] = []
-  if (count < 1) return []
-  for (let i = 0; i < icons.names.length; i++) {
-    if (!allowed(icons.names[i]!)) continue
-    let dot = 0
-    for (let j = 0; j < icons.dimensions; j++) dot += query[j]! * icons.values[i * icons.dimensions + j]!
-    if (best.length === count && dot <= best[count - 1]!.dot) continue
-    const at = best.findIndex(it => dot > it.dot)
-    best.splice(at < 0 ? best.length : at, 0, { at: i, dot })
-    if (best.length > count) best.pop()
-  }
-  return best.map(it => ({ icon: icons.names[it.at]!, score: it.dot / 127 }))
 }
 
 const rounded = (score: number) => Math.round(score * 1000) / 1000

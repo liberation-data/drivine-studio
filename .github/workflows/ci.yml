@@ -46,6 +46,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox webkit
+      # The page's icon model, which build:page downloads at the revision it names.
+      - uses: actions/cache@v4
+        with:
+          path: .cache/page-model
+          key: page-model-${{ hashFiles('scripts/build-page.mjs') }}
       - run: npm run build:page
       - run: npm run test:page
       - if: failure()

@@ -8,7 +8,8 @@ const test = base.extend<{ studio: Page }>({
     page.on('pageerror', e => wrong.push(`error: ${e.message}`))
     page.on('console', m => {
       // SQLite says each statement it refuses on the console, the tests' own among them.
-      if (m.type() === 'error' && !/sqlite3_step/.test(m.text())) wrong.push(`console: ${m.text()}`)
+      // Firefox's automation agent, not the page, says a download it cut short when a test leaves the page.
+      if (m.type() === 'error' && !/sqlite3_step/.test(m.text()) && !/chrome:\/\/juggler\//.test(m.text())) wrong.push(`console: ${m.text()}`)
     })
     page.on('request', r => {
       if (!/^(data|blob):/.test(r.url()) && !r.url().startsWith(baseURL!)) wrong.push(`asked elsewhere: ${r.url()}`)
@@ -142,13 +143,6 @@ test('offers what a page can be, and nothing that needs a server', async ({ stud
   await expect(page.getByRole('dialog')).toContainText('in this browser')
   await expect(page.getByRole('dialog')).not.toContainText('home')
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-  await open(page, 'Settings')
-  await page.getByText('Icons', { exact: true }).last().click()
-  await page.getByRole('tab', { name: 'Try a Label' }).click()
-  await page.getByLabel('Label', { exact: true }).fill('Zzyzx')
-  await expect(page.getByText('None: no common word in the label')).toBeVisible()
-  await expect(page.getByRole('tab', { name: 'Only by Name' })).toHaveCount(0)
-  expect(await page.locator('body').innerText()).not.toMatch(/\bmodel\b/)
 })
 
 test('draws a graph, with its icons', async ({ studio: page }) => {
@@ -302,6 +296,77 @@ test.describe('at a phone’s width', () => {
     await page.mouse.wheel(200, 200)
     await page.waitForTimeout(200)
     expect(await page.evaluate(() => [window.scrollX, window.scrollY])).toEqual([0, 0])
+    await open(page, 'Cypher')
+    await cypher(page, 'RETURN 1 AS one')
+    await expect(page.locator('td .studio-cell')).toHaveText('1')
+  })
+})
+
+/** Settings ▸ Icons ▸ Try a Label, with a label typed. */
+async function tryLabel(page: Page, label: string) {
+  await open(page, 'Settings')
+  await page.getByText('Icons', { exact: true }).last().click()
+  await page.getByRole('tab', { name: 'Try a Label' }).click()
+  await page.getByLabel('Label', { exact: true }).fill(label)
+}
+/**
+ * What is asked of the model's own folder, from a page opened afresh: the one opened before it may have started the model,
+ * and is left for a blank one first, which ends whatever it asked.
+ */
+async function modelAsked(page: Page): Promise<string[]> {
+  await page.goto('about:blank')
+  const asked: string[] = []
+  page.on('request', r => { if (/\/studio\/model-[0-9a-f]{12}\//.test(r.url())) asked.push(r.url().replace(/^.*\/model-[0-9a-f]{12}\//, '')) })
+  await page.goto('./')
+  return asked
+}
+
+test.describe('the icon model', () => {
+  test('is loaded once the studio is drawn, from the page’s own files alone, and finds an icon no common word gives', async ({ studio: page }) => {
+    // Every request is held to the page's own files by the fixture: the model is asked of no other site.
+    test.setTimeout(120_000)
+    // Held back, so a label is answered before the model is there, and again, unasked, once it is.
+    let release = () => {}
+    const held = new Promise<void>(resolve => { release = resolve })
+    await page.route(/\/onnx\/model_quantized\.onnx$/, async route => {
+      await held
+      await route.continue()
+    })
+    const asked = await modelAsked(page)
+    await tryLabel(page, 'Guitar')
+    await expect(page.getByText('None: no model yet, or no word in the label')).toBeVisible()
+    release()
+    await expect(page.getByText(/^Model, 0\.5\d$/)).toBeVisible({ timeout: 60_000 })
+    await tryLabel(page, 'Wombat')
+    await expect(page.getByText(/^None: nearest 0\.3\d, under 0\.45$/)).toBeVisible()
+    expect(asked).toEqual(expect.arrayContaining(['icon-vectors.json', 'icon-vectors.bin', 'worker.js', 'ort-wasm-simd-threaded.wasm', 'Xenova/all-MiniLM-L6-v2/onnx/model_quantized.onnx', 'Xenova/all-MiniLM-L6-v2/tokenizer.json']))
+    await expect(page.getByRole('tab', { name: 'Only by Name' })).toBeVisible()
+  })
+
+  for (const [connection, why] of [[{ saveData: true }, 'the person saves data'], [{ type: 'cellular', effectiveType: '4g' }, 'the connection is a phone’s'], [{ effectiveType: '2g' }, 'the connection is slow']] as const) {
+    test(`is not downloaded where ${why}, and the common words' icons are`, async ({ studio: page }) => {
+      await page.addInitScript(given => Object.defineProperty(navigator, 'connection', { value: given, configurable: true }), connection)
+      const asked = await modelAsked(page)
+      await tryLabel(page, 'Person')
+      await expect(page.getByText('Common word “person”')).toBeVisible()
+      await page.waitForTimeout(3000)
+      await tryLabel(page, 'Guitar')
+      await expect(page.getByText('None: no model yet, or no word in the label')).toBeVisible()
+      expect(asked).toEqual([])
+    })
+  }
+
+  test('where it can’t be had, leaves the common words’ icons, and nothing goes wrong', async ({ studio: page }) => {
+    await page.route(/\/studio\/model-[0-9a-f]{12}\/Xenova\//, route => route.abort('failed'))
+    test.setTimeout(120_000)
+    const warned: string[] = []
+    page.on('console', m => { if (m.type() === 'warning' && /icon/.test(m.text())) warned.push(m.text()) })
+    await modelAsked(page)
+    await expect.poll(() => warned.length, { timeout: 60_000 }).toBeGreaterThan(0)
+    await tryLabel(page, 'Person')
+    await expect(page.getByText('Common word “person”')).toBeVisible()
+    await tryLabel(page, 'Guitar')
+    await expect(page.getByText('None: no model yet, or no word in the label')).toBeVisible()
     await open(page, 'Cypher')
     await cypher(page, 'RETURN 1 AS one')
     await expect(page.locator('td .studio-cell')).toHaveText('1')
