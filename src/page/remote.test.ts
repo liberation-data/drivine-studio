@@ -213,6 +213,21 @@ describe('a graph in a Worker', () => {
       expect(await caused).toBe('R')
     })
 
+    it('is not a read of the studio’s own, or a reset, asked in that turn first', async () => {
+      const store = remoteStore(spawn, undefined, 100)
+      const own: Promise<unknown>[] = []
+      const caused = rerun(store, () => {
+        own.push(store.run('connect', {}, { ends: true }), store.sql('SELECT 1'), store.schema(), store.reset())
+        return store.run('rerun', {}, { writes: true })
+      })!
+      const said = Promise.allSettled([...own])
+      vi.advanceTimersByTime(100)
+      expect((await said).map(it => it.status)).toEqual(['rejected', 'rejected', 'rejected', 'rejected'])
+      expect(statements(workers[1]!)).toEqual(['rerun'])
+      last().answer('R')
+      expect(await caused).toBe('R')
+    })
+
     it('is refused where the Worker fails before it is ended, what would have taken its place too', async () => {
       const store = remoteStore(spawn, undefined, 100)
       const caused = rerun(store, () => store.run('rerun', {}, { writes: true }))!

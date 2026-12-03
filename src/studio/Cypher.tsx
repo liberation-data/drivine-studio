@@ -14,6 +14,7 @@ import { GraphView3D } from './GraphView3D'
 import { MAX_3D_NODES, fits3D, shownDepth } from './graph3d'
 import type { Depth } from './graph3d'
 import { Inspector } from './Inspector'
+import { page } from './backend'
 import { cellText, graphOf, parametersOf, withConnections, writtenText } from './results'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
 import type { Connected } from './connect'
@@ -127,6 +128,11 @@ export function Cypher() {
     )
   }, [connection, statement, parameters, limit])
 
+  // Only in a page, where what runs is the page's to end: a server's database runs on, whoever waits for it.
+  const stop = () => {
+    inFlight.current?.abort()
+    setRun({ state: 'failed', message: 'Stopped. If it had finished, what it wrote is written; if it goes on, the graph goes back as it started.' })
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault()
     execute()
@@ -277,6 +283,8 @@ export function Cypher() {
           <TextField label="Rows to read, at most" labelHidden type="number" min={1} max={MAX_LIMIT} value={limit} onChange={e => setLimit(e.target.value)} />
         </span>
         <span className="desk-text-small desk-text-muted">rows</span>
+        {/* Beside Run, not in its place: with no Run, disabled, to refuse it, Enter in a field of the form would run it again. */}
+        {page() && run.state === 'running' && <Button type="button" onClick={stop}>Stop</Button>}
         <Button type="submit" intent="default" disabled={!connection || run.state === 'running'} title="⌘↵">Run</Button>
       </div>
       {size === 'line' ? (
@@ -481,7 +489,7 @@ function SaveQuery({ statement, parameters, savedAs, onDone }: {
       open
       onDismiss={() => onDone(null)}
       title={savedAs ? `Save ${savedAs.name}` : 'Save Query'}
-      description="Kept as a .cypher file in the studio's home, with its parameters, to open again from Files."
+      description={page() ? 'Kept in this browser, with its parameters, to open again from Files.' : "Kept as a .cypher file in the studio's home, with its parameters, to open again from Files."}
       actions={
         <>
           <Button onClick={() => onDone(null)}>Cancel</Button>

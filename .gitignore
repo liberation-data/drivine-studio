@@ -8,3 +8,6 @@ next-env.d.ts
 dist/
 # Written by next dev
 AGENTS.md
+dist-page
+test-results
+playwright-report

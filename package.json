@@ -11,6 +11,8 @@
     "dev": "next dev --port 5187",
     "build": "next build && mkdir -p .next/standalone/.next/static && cp -R .next/static/. .next/standalone/.next/static/ && (test ! -d public || cp -R public/. .next/standalone/public/)",
     "start": "PORT=${PORT:-5187} node .next/standalone/server.js",
+    "build:page": "node scripts/build-page.mjs",
+    "test:page": "playwright test",
     "typecheck": "tsc --noEmit",
     "electron": "npm run build && electron .",
     "electron:dev": "ELECTRON_DEV=1 electron .",
@@ -50,6 +52,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
     "@types/cytoscape": "^3.21.0",
     "@types/node": "^24.1.0",
@@ -59,6 +62,7 @@
     "concurrently": "^10.0.6",
     "electron": "^45.0.0",
     "electron-builder": "^26.15.3",
+    "esbuild": "^0.28.2",
     "testcontainers": "^11.14.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.7"
