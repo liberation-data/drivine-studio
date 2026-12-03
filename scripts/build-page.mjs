@@ -126,6 +126,9 @@ const licences = [...packages].sort().map(it => {
     .map(file => readFileSync(join(root, it, file), 'utf8').trim())
   // onnxruntime's packages come with none, and say in each file they are Microsoft's under the MIT License: kept here.
   if (!texts.length && /^onnxruntime-/.test(name)) texts.push(readFileSync(join(root, 'scripts', 'licences', 'onnxruntime-LICENSE.txt'), 'utf8').trim())
+  // Its Wasm holds others' code too (protobuf, abseil, Eigen and more), whose notices onnxruntime gives apart from its
+  // licence, and its package not at all: kept here, as at the commit the package names (dist's __commit.txt).
+  if (name === 'onnxruntime-web') texts.push(readFileSync(join(root, 'scripts', 'licences', 'onnxruntime-ThirdPartyNotices.txt'), 'utf8').trim())
   // SQLite's Wasm build comes with none: it is under this studio's own, which is here as LICENSE.
   if (!texts.length && license !== 'Apache-2.0') throw new Error(`${name} has no licence to give with the page.`)
   return [`${name} ${version} (${license})`, ...texts].join('\n\n')

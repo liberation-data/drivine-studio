@@ -39,6 +39,7 @@ on:
       - scripts/check-native-modules.test.mjs
       # The studio in the browser.
       - scripts/build-page.mjs
+      - scripts/licences/**
       - playwright.config.ts
       - page-test/**
       - src/page/**
