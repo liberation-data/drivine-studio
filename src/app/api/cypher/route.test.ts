@@ -74,6 +74,20 @@ describe('POST /api/cypher', () => {
     ])
   })
 
+  it('says a write that committed is written, where what it returned can’t be made into JSON, so it isn’t run again', async () => {
+    const neo4j = await addConnection(validate({ name: 'Writes', type: 'NEO4J', host: 'localhost', user: 'neo4j', password: 'secret', allowWrites: true }))
+    // A value JSON has no form for, as text past the longest string V8 makes would be.
+    const unreadable = { columns: ['n'], rows: [{ n: 1n }], graph: { nodes: [], relationships: [] }, truncated: false, limit: 1000, milliseconds: 0 }
+    vi.mocked(run).mockResolvedValueOnce({ ...unreadable, written: { counts: { nodesCreated: 1 } } } as never)
+    const written = await answer(await post({ connection: neo4j.id, statement: 'CREATE (n) RETURN 1 AS n' }))
+    expect(written.error).toMatch(/^The statement was run, and what it writes is written, but what it returned can't be read: don't run it again\. \(.*BigInt/)
+    // One that wrote nothing failed as it did: nothing is said to be written.
+    vi.mocked(run).mockResolvedValueOnce(unreadable as never)
+    const read = await answer(await post({ connection: neo4j.id, statement: 'RETURN 1 AS n' }))
+    expect(read.error).toMatch(/BigInt/)
+    expect(read.error).not.toMatch(/written/)
+  })
+
   it('says there is no such connection', async () => {
     expect(await answer(await post({ connection: 'missing', statement: 'RETURN 1' }))).toEqual({ status: 400, error: 'There is no connection missing.' })
   })

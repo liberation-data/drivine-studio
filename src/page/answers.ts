@@ -6,10 +6,9 @@ import type { Pick as IconPick } from '../server/icons/rank'
 import type { Nearest } from './nearest'
 import { QueryError, validateQuery } from '../server/queryRules'
 import { namesOf } from '../server/schemaSql'
-import { StatementError } from '../server/statementError'
+import { madeUnread, StatementError } from '../server/statementError'
 import type { Kept } from './kept'
 import { pageQueries } from './queries'
-import { madeUnread } from './remote'
 import type { RemoteStore } from './remote'
 
 /*
