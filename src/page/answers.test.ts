@@ -324,7 +324,12 @@ describe('the examples', () => {
     expect(first.queries.every(q => q.id.startsWith('Examples/') && q.id.endsWith('.cypher'))).toBe(true)
     // Nothing is kept until something is changed.
     expect(there.size).toBe(0)
-    for (const { id } of first.queries) await ask('DELETE', `/api/queries/${id.split('/').map(encodeURIComponent).join('/')}`)
+    const remove = (id: string) => ask('DELETE', `/api/queries/${id.split('/').map(encodeURIComponent).join('/')}`)
+    // The first change keeps the rest of the examples with it.
+    const [one, ...rest] = first.queries
+    await remove(one!.id)
+    expect(await ask('GET', '/api/queries')).toMatchObject({ folders: [{ path: 'Examples', queries: 6 }], queries: rest.map(({ id }) => ({ id })) })
+    for (const { id } of rest) await remove(id)
     await ask('DELETE', '/api/queries/folders', { path: 'Examples' })
     expect(await ask('GET', '/api/queries')).toEqual({ folders: [], queries: [] })
   })
