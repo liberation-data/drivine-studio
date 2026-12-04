@@ -1,5 +1,5 @@
 import type { SavedQuery } from '../server/queryRules'
-import { EXTENSION } from '../server/queryRules'
+import { fileOf, within } from '../server/queryRules'
 
 /*
  * What the page's saved queries start with, the first time it is opened: statements to run on its sample graph (see
@@ -42,6 +42,6 @@ const EXAMPLES: readonly { name: string; statement: string }[] = [
 export const examples = (at: Date): { folders: string[]; queries: SavedQuery[] } => ({
   folders: [EXAMPLES_FOLDER],
   queries: EXAMPLES.map(({ name, statement }) => ({
-    id: `${EXAMPLES_FOLDER}/${name}${EXTENSION}`, name, folder: EXAMPLES_FOLDER, statement, parameters: '', saved: at.toISOString(),
+    id: within(EXAMPLES_FOLDER, fileOf(name)), name, folder: EXAMPLES_FOLDER, statement, parameters: '', saved: at.toISOString(),
   })),
 })
