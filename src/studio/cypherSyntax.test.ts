@@ -4,6 +4,25 @@ import { completionsFor, expecting, quoted } from './cypherSyntax'
 // The cursor is where the caret mark is.
 const at = (text: string) => expecting(text.replace('‸', ''), text.indexOf('‸'))
 
+/**
+ * How many times longer `long` takes than `short`, each at its best: run in turns, after one of each to warm up, so a
+ * slow spell of a busy machine falls on both and decides nothing. Growth is measured, not a time, which a machine moves.
+ */
+function growth(short: () => unknown, long: () => unknown, turns = 7): number {
+  short()
+  long()
+  let [bestShort, bestLong] = [Infinity, Infinity]
+  for (let i = 0; i < turns; i++) {
+    let started = performance.now()
+    short()
+    bestShort = Math.min(bestShort, performance.now() - started)
+    started = performance.now()
+    long()
+    bestLong = Math.min(bestLong, performance.now() - started)
+  }
+  return bestLong / Math.max(bestShort, 0.05)
+}
+
 describe('expecting', () => {
   it('expects a label after a colon in a node pattern, and a type in a relationship', () => {
     expect(at('MATCH (p:Per‸')).toEqual({ kind: 'label', from: 9, typed: 'Per' })
@@ -71,20 +90,20 @@ describe('expecting', () => {
       const rows = Array.from({ length: count }, (_, i) => `{id: ${i}, name: 'Person ${i}', tags: ['a', 'b']}`).join(',\n')
       return `UNWIND [\n${rows}\n] AS row\nMERGE (p:Person {id: row.id}) SET p.`
     }
-    // The best of a few, so a busy machine doesn't decide it: growth is measured, not a time, which a busy machine moves.
-    const timed = (text: string) => {
-      let best = Infinity
-      for (let i = 0; i < 3; i++) {
-        const started = performance.now()
-        expect(expecting(text, text.length)).toMatchObject({ kind: 'property' })
-        best = Math.min(best, performance.now() - started)
-      }
-      return best
-    }
-    const short = timed(statement(1000))
+    const [short, long] = [statement(1000), statement(8000)]
     // Eight times the rows, about 400 KB: about 8 times as long read once, about 64 times read again at each bracket.
-    const long = timed(statement(8000))
-    expect(long / Math.max(short, 0.05)).toBeLessThan(24)
+    expect(growth(() => expecting(short, short.length), () => expecting(long, long.length))).toBeLessThan(24)
+    expect(expecting(long, long.length)).toMatchObject({ kind: 'property' })
+  })
+
+  it('measures growth steadily enough to tell a square from a line', () => {
+    // As the test above measures, of work known to grow with the length, and with its square.
+    let sink = 0
+    const line = (n: number) => () => { for (let i = 0; i < n * 2000; i++) sink += i & 1 }
+    const square = (n: number) => () => { for (let i = 0; i < n * n * 2; i++) sink += i & 1 }
+    expect(growth(line(1000), line(8000))).toBeLessThan(24)
+    expect(growth(square(1000), square(8000))).toBeGreaterThan(24)
+    expect(sink).toBeGreaterThan(0)
   })
 
   it('expects a word of the language otherwise', () => {
