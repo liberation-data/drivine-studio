@@ -1,4 +1,4 @@
-import { StatementError } from '../server/statementError'
+import { madeUnread, StatementError } from '../server/statementError'
 import type { CypherResult } from '../studio/database'
 import type { PageStore } from './store'
 
@@ -185,10 +185,6 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
 }
 
 const said = (e: unknown) => (e instanceof Error ? e.message || e.name : String(e))
-
-/** A write that was made, whose answer can't be given: a person told it failed would run it again. */
-export const madeUnread = (e: unknown): Error =>
-  new Error(`The statement was run, and what it writes is written, but what it returned can't be read: don't run it again. (${said(e)})`, { cause: e })
 
 /** Sends the answer, or, where no message can carry it, what is wrong with it: what is asked is always answered. */
 export function give(answered: Answered, post: (message: Answered) => void): void {
