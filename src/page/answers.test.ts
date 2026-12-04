@@ -346,7 +346,8 @@ describe('what is kept between visits', () => {
     await ask(pageAnswers(graph, kept(() => there), icons), 'POST', '/api/queries', { name: 'A', statement: 'RETURN 1', parameters: '', folder: '' })
     await ask(pageAnswers(graph, kept(() => there), icons), 'PUT', '/api/icons', { label: 'Zed', icon: 'cat' })
     const next = pageAnswers(graph, kept(() => there), icons)
-    expect(await ask(next, 'GET', '/api/queries')).toMatchObject({ queries: expect.arrayContaining([expect.objectContaining({ id: 'A.cypher' })]) as unknown })
+    // A query added on the first visit is kept beside the examples it started with.
+    expect(await ask(next, 'GET', '/api/queries')).toMatchObject({ folders: [{ path: 'Examples', queries: 7 }], queries: expect.arrayContaining([expect.objectContaining({ id: 'A.cypher' })]) as unknown })
     expect(await ask(next, 'POST', '/api/icons', { labels: ['Zed'] })).toEqual({ Zed: { icon: 'cat', source: 'chosen' } })
     expect([...there.held.keys()].every(k => k.startsWith('drivine-studio.page.'))).toBe(true)
   })
