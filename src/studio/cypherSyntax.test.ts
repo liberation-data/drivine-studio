@@ -97,10 +97,11 @@ describe('expecting', () => {
   })
 
   it('measures growth steadily enough to tell a square from a line', () => {
-    // As the test above measures, of work known to grow with the length, and with its square.
+    // As the test above measures, of work known to grow with the length, and with its square, sized as it is: under a
+    // millisecond at the short length. Larger, the square's best of 7 alone nears the 5 s a test may take on a runner.
     let sink = 0
-    const line = (n: number) => () => { for (let i = 0; i < n * 2000; i++) sink += i & 1 }
-    const square = (n: number) => () => { for (let i = 0; i < n * n * 2; i++) sink += i & 1 }
+    const line = (n: number) => () => { for (let i = 0; i < n * 200; i++) sink += i & 1 }
+    const square = (n: number) => () => { for (let i = 0; i < n * n / 5; i++) sink += i & 1 }
     expect(growth(line(1000), line(8000))).toBeLessThan(24)
     expect(growth(square(1000), square(8000))).toBeGreaterThan(24)
     expect(sink).toBeGreaterThan(0)
