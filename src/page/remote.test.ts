@@ -60,6 +60,16 @@ describe('a graph in a Worker', () => {
     expect(workers).toHaveLength(1)
   })
 
+  it('is asked what a statement compiles to with its parameters, none where none are given', async () => {
+    const store = remoteStore(spawn)
+    const [one, two] = [store.compile('a', { x: 1 }), store.compile('b')]
+    expect(last().sent).toEqual([{ id: 1, do: 'compile', statement: 'a', parameters: { x: 1 } }])
+    last().answer('A')
+    expect(last().sent.at(-1)).toEqual({ id: 2, do: 'compile', statement: 'b', parameters: {} })
+    last().answer('B')
+    expect(await Promise.all([one, two])).toEqual(['A', 'B'])
+  })
+
   it('says whose a failure is, and goes on', async () => {
     const store = remoteStore(spawn)
     const [one, two, three] = [store.run('a'), store.run('b'), store.run('c')]
@@ -436,6 +446,11 @@ describe('what the Worker does', () => {
     }
     expect(await perform(graph, { id: 7, do: 'run', statement: 'MATCH (n RETURN n', parameters: {}, limit: undefined, writes: false })).toMatchObject({ id: 7, persons: true, error: expect.any(String) as string })
     expect(await perform(Promise.reject(new TypeError('no wasm')), { id: 8, do: 'schema' })).toEqual({ id: 8, persons: false, error: 'no wasm' })
+    // What a statement compiles to, which is not run, and the compiler's refusal, are answers, not failures.
+    expect(structuredClone(await perform(graph, { id: 9, do: 'compile', statement: 'MATCH (p:Person) RETURN p.name AS n', parameters: {} })))
+      .toMatchObject({ id: 9, value: { store: 'SQLITE', sql: expect.stringContaining('_node') as string } })
+    expect(await perform(graph, { id: 10, do: 'compile', statement: 'MATCH p = ()-->() RETURN p', parameters: {} }))
+      .toEqual({ id: 10, value: { store: 'SQLITE', refusal: expect.stringMatching(/^A path is not a value/) as string } })
   })
 
   it('answers always: where an answer can’t be sent it says so, and that a write was made', () => {
