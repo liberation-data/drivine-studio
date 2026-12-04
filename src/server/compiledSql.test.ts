@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { compileSql } from './compiledSql'
+import { SharedCypherCompiler } from '@liberation-data/drivine/cypher/SharedCypherCompiler'
 
 describe('the SQL a statement compiles to', () => {
   it('is the statement as written, on each store, its parameters bound by name rather than filled in', () => {
@@ -13,6 +14,16 @@ describe('the SQL a statement compiles to', () => {
       expect(compiled.parameters).toContainEqual({ name: '_cy_age', value: '40' })
       // Not the statement the studio wraps it in, to read each node whole.
       expect(compiled.sql).not.toContain('studio_c0')
+    }
+  })
+
+  it('is the SQL Drivine runs, on Oracle as on the others: compiled with the graph Drivine gives the compiler', () => {
+    const cypher = 'MATCH (p:Person {name: $name}) WHERE p.age > $age RETURN p.name AS name, p AS p'
+    const parameters = { name: 'Ada', age: 40.5 }
+    for (const [store, drivine] of [['POSTGRES', 'postgres'], ['ORACLE', 'oracle'], ['SQLITE', 'sqlite']] as const) {
+      const compiled = compileSql(cypher, store, 'g', parameters)
+      if (!('sql' in compiled)) throw new Error(compiled.refusal)
+      expect(compiled.sql).toBe(new SharedCypherCompiler(drivine, { name: 'g' }).compile(cypher, parameters).sql)
     }
   })
 

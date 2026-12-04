@@ -34,6 +34,15 @@ function written(value: unknown): unknown {
   return entries.some(([key]) => key.startsWith('$')) ? { $map: map } : map
 }
 
+/**
+ * The graph as Drivine's Oracle connection gives it the compiler (SharedCypherCompiler's graphJson), so a statement
+ * compiles to the SQL Drivine runs: rows read as text, and the graph's stored functions taken to be there. Drivine
+ * also names the properties the database has indexed, which only a connection can read; none are named here.
+ */
+const oracleGraph = (name: string) => ({
+  name, oracleRowsAsText: true, oracleReencodeJson: true, oracleReadsAsText: true, nullsEqualStored: true, eraStored: true, indexedProperties: [],
+})
+
 interface Compiled {
   columns: Column[]
   /** What is run first: on Postgres, the function a statement that writes is. */
@@ -48,7 +57,8 @@ export function compiledAnswer<T>(
   type: SqlStore, graph: string, cypher: string, parameters: Record<string, unknown>, typed: boolean,
 ): Partial<T> & { refusal?: string } {
   return asked({
-    store: STORES[type], graph: { name: graph }, cypher, ...(typed ? { typed: true } : {}),
+    // Asked typed, for the run's columns, whose kinds don't depend on how Oracle's rows are read: as before.
+    store: STORES[type], graph: type === 'ORACLE' && !typed ? oracleGraph(graph) : { name: graph }, cypher, ...(typed ? { typed: true } : {}),
     parameters: Object.fromEntries(Object.entries(parameters).map(([key, v]) => [key, written(v)])),
   })
 }
