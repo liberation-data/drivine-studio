@@ -116,6 +116,18 @@ export interface CypherResult {
   written?: { counts: Partial<Record<Change, number>> | null }
 }
 
+/**
+ * What a statement is run as: on Postgres, Oracle and SQLite, the SQL Drivine compiles it to, its parameters bound by
+ * name and given as bound, with what runs first, or why the compiler refuses it, in its words; on a graph engine, the
+ * Cypher as written, which the engine runs itself.
+ */
+export type CompiledSql = SqlCompiled | { native: DatabaseType }
+
+/** What a statement compiles to on Postgres, Oracle or SQLite, or why it doesn't. */
+export type SqlCompiled =
+  | { store: 'POSTGRES' | 'ORACLE' | 'SQLITE'; sql: string; setup: string[]; parameters: { name: string; value: string }[]; warnings: string[] }
+  | { store: 'POSTGRES' | 'ORACLE' | 'SQLITE'; refusal: string }
+
 export interface CypherRequest {
   connection: string
   statement: string
@@ -157,6 +169,10 @@ export const dockerAction = (action: 'start' | 'stop' | 'remove', draft: DockerD
 /** The relationships among a result's nodes, to draw beside it as Neo4j Browser does. A read. */
 export const connectResults = (connection: string, ids: string[], signal?: AbortSignal): Promise<{ relationships: CypherRelationship[]; truncated: boolean }> =>
   ask(`${API}/cypher/connect`, json('POST', { connection, ids }, signal)).then(r => read<{ relationships: CypherRelationship[]; truncated: boolean }>(r))
+
+/** What a statement compiles to on the connection's store, without running it. */
+export const compileCypher = (request: Omit<CypherRequest, 'limit'>, signal?: AbortSignal): Promise<CompiledSql> =>
+  ask(`${API}/cypher/sql`, json('POST', request, signal)).then(r => read<CompiledSql>(r))
 
 export const runCypher = (request: CypherRequest, signal?: AbortSignal): Promise<CypherResult> =>
   ask(`${API}/cypher`, json('POST', request, signal)).then(r => read<CypherResult>(r))

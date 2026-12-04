@@ -196,6 +196,14 @@ html, body, #root { height: 100%; margin: 0; }
 /* What came back and how long it took, at the end of the strip, clear of the window's edge as the tabs are of its start. */
 .studio-tabs .desk-tabs-actions { padding-inline-end: var(--desk-space-4); }
 .studio-rows { flex: 1; min-height: 0; overflow: auto; }
+/* What the statement compiles to: its SQL to copy, and its parameters as they are bound. */
+.studio-sql { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--desk-space-3); padding: var(--desk-space-3); }
+.studio-sql p { margin: 0; }
+.studio-sql h3 { margin: 0 0 var(--desk-space-1); font-weight: 600; }
+.studio-sql-parameters { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 2px var(--desk-space-3); font-family: var(--desk-font-mono); font-size: var(--desk-text-small); }
+.studio-sql-parameters > div { display: contents; }
+.studio-sql-parameters dt { color: var(--desk-muted); }
+.studio-sql-parameters dd { margin: 0; overflow-wrap: anywhere; }
 .studio-cell { display: block; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--desk-font-mono); font-size: var(--desk-text-small); }
 
 @media (max-width: 640px) {

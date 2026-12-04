@@ -23,10 +23,10 @@ export interface Column {
   kind: string
 }
 
-const STORES = { POSTGRES: 'postgres', ORACLE: 'oracle', SQLITE: 'sqlite' } as const
+export const STORES = { POSTGRES: 'postgres', ORACLE: 'oracle', SQLITE: 'sqlite' } as const
 
 /** A parameter as the compiler's request writes it: JSON, but for a map whose keys could be taken for its tags. */
-function written(value: unknown): unknown {
+export function written(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(written)
   if (typeof value !== 'object' || value === null) return value
   const entries = Object.entries(value).map(([key, v]) => [key, written(v)] as const)

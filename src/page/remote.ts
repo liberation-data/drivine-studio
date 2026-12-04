@@ -12,6 +12,7 @@ export type Asked =
   | { id: number; do: 'run'; statement: string; parameters: Record<string, unknown>; limit: number | undefined; writes: boolean }
   | { id: number; do: 'sql'; text: string }
   | { id: number; do: 'reset' }
+  | { id: number; do: 'compile'; statement: string; parameters: Record<string, unknown> }
   | { id: number; do: 'schema' }
 export type Answered = { id: number; value: unknown } | { id: number; error: string; persons: boolean }
 
@@ -33,6 +34,7 @@ export interface RemoteStore {
   run(statement: string, parameters?: Record<string, unknown>, options?: { limit?: number; writes?: boolean; signal?: AbortSignal | null; ends?: boolean }): ReturnType<PageStore['run']>
   sql: PageStore['sql']
   reset: PageStore['reset']
+  compile(statement: string, parameters?: Record<string, unknown>): Promise<ReturnType<PageStore['compile']>>
   schema(): Promise<PageStore['schema']>
 }
 
@@ -180,6 +182,7 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
       ask({ do: 'run', statement, parameters, limit, writes }, signal, ends) as ReturnType<PageStore['run']>,
     sql: text => ask({ do: 'sql', text }) as Promise<unknown[]>,
     reset: () => ask({ do: 'reset' }) as Promise<void>,
+    compile: (statement, parameters = {}) => ask({ do: 'compile', statement, parameters }) as Promise<ReturnType<PageStore['compile']>>,
     schema: () => ask({ do: 'schema' }) as Promise<PageStore['schema']>,
   }
 }
@@ -207,6 +210,8 @@ export async function perform(graph: Promise<PageStore>, asked: Asked): Promise<
         return { id: asked.id, value: await store.sql(asked.text) }
       case 'reset':
         return { id: asked.id, value: await store.reset() }
+      case 'compile':
+        return { id: asked.id, value: store.compile(asked.statement, asked.parameters) }
       case 'schema':
         return { id: asked.id, value: store.schema }
     }

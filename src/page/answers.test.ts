@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import * as catalogRoute from '../app/api/catalog/route'
 import * as connectRoute from '../app/api/cypher/connect/route'
 import * as cypherRoute from '../app/api/cypher/route'
+import * as sqlRoute from '../app/api/cypher/sql/route'
 import * as iconsRoute from '../app/api/icons/route'
 import * as listsRoute from '../app/api/icons/lists/route'
 import * as explainRoute from '../app/api/icons/explain/route'
@@ -44,7 +45,7 @@ beforeAll(async () => {
   // The page has no model, so the server is asked without its own.
   ;(globalThis as { drivineStudioEmbed?: unknown }).drivineStudioEmbed = { model: Promise.resolve(null) }
   const store = await pageStore(await sqlite3InitModule(), ["CREATE (:Person {name: 'Ann'})-[:KNOWS {since: 2001}]->(:Film {title: 'X'})"])
-  graph = { run: store.run, sql: store.sql, schema: async () => store.schema }
+  graph = { run: store.run, sql: store.sql, schema: async () => store.schema, compile: async (statement, parameters) => store.compile(statement, parameters) }
   pageKept = inMemory()
   page = pageAnswers(graph, pageKept, icons)
 })
@@ -58,7 +59,7 @@ type Handler = (request: Request, context: never) => Promise<Response>
 async function server(method: string, path: string, body?: string): Promise<Response> {
   const url = new URL(path, 'http://localhost')
   const of: [RegExp, Record<string, unknown>, (m: RegExpExecArray) => unknown][] = [
-    [/^\/api\/cypher$/, cypherRoute, () => ({})], [/^\/api\/cypher\/connect$/, connectRoute, () => ({})], [/^\/api\/schema$/, schemaRoute, () => ({})],
+    [/^\/api\/cypher$/, cypherRoute, () => ({})], [/^\/api\/cypher\/connect$/, connectRoute, () => ({})], [/^\/api\/cypher\/sql$/, sqlRoute, () => ({})], [/^\/api\/schema$/, schemaRoute, () => ({})],
     [/^\/api\/catalog$/, catalogRoute, () => ({})], [/^\/api\/models$/, modelsRoute, () => ({})], [/^\/api\/models\/files$/, modelFilesRoute, () => ({})],
     [/^\/api\/icons$/, iconsRoute, () => ({})], [/^\/api\/icons\/lists$/, listsRoute, () => ({})], [/^\/api\/icons\/explain$/, explainRoute, () => ({})],
     [/^\/api\/icons\/catalog$/, iconCatalogRoute, () => ({})], [/^\/api\/icons\/svg\/([^/]+)$/, svgRoute, m => ({ name: decodeURIComponent(m[1]!) })],
@@ -213,6 +214,9 @@ describe('answered in the page as the server answers', () => {
     for (const body of [undefined, 'null', '[]', {}, { connection: 'elsewhere', ids: ['1'] }, { connection: 'page', ids: 'x' }, { connection: 'page', ids: [1] }, { connection: 'page', ids: Array(5001).fill('1') }, { connection: 'elsewhere', ids: ['1', '2'] }]) {
       await both('POST', '/api/cypher/connect', body)
     }
+    for (const body of [undefined, 'null', '[]', {}, { connection: 'page' }, { connection: 'page', statement: 1 }, { connection: 'page', statement: 'x', parameters: [] }, { connection: 'elsewhere', statement: 'RETURN 1' }]) {
+      await both('POST', '/api/cypher/sql', body)
+    }
     for (const path of ['/api/schema', '/api/schema?connection=', '/api/schema?connection=elsewhere']) await both('GET', path)
   })
 })
@@ -223,6 +227,16 @@ describe('the page’s graph', () => {
     return { status: r.status, body: (await r.json()) as Record<string, unknown> }
   }
   const cypher = (statement: string, extra = {}) => json('/api/cypher', 'POST', { connection: 'page', statement, ...extra })
+
+  it('gives the SQL a statement compiles to on its graph, without running it, or the compiler’s refusal', async () => {
+    const sql = (statement: string, extra = {}) => json('/api/cypher/sql', 'POST', { connection: 'page', statement, ...extra })
+    const compiled = (await sql('CREATE (p:Person {name: $name}) RETURN p.name AS name', { parameters: { name: 'Bo' } })).body
+    // A write on SQLite is bound its parameters as one.
+    expect(compiled).toMatchObject({ store: 'SQLITE', parameters: [{ name: '_cy_params', value: '{"name":"Bo"}' }] })
+    expect(compiled.sql).toContain('studio_node')
+    expect((await cypher('MATCH (p:Person {name: \'Bo\'}) RETURN count(p) AS c')).body).toMatchObject({ rows: [[{ kind: 'value', value: 0 }]] })
+    expect((await sql('MATCH p = ()-->() RETURN p')).body).toEqual({ store: 'SQLITE', refusal: expect.stringMatching(/^A path is not a value/) as string })
+  })
 
   it('is its one connection, which is up, and may be written to', async () => {
     expect((await json('/api/connections')).body).toEqual([PAGE_CONNECTION])
