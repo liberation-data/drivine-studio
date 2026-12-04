@@ -32,7 +32,7 @@ export interface Icons {
 }
 
 /** The page's graph. */
-export type PageGraph = Pick<RemoteStore, 'run' | 'sql' | 'schema'>
+export type PageGraph = Pick<RemoteStore, 'run' | 'sql' | 'schema' | 'compile'>
 
 const refuse = (status: number, error: string) => Response.json({ error }, { status })
 const failure = (e: unknown) => refuse(e instanceof StatementError || e instanceof QueryError ? 400 : 502, e instanceof Error ? e.message || e.name : String(e))
@@ -128,6 +128,15 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons, model: (
       } catch (e) {
         throw result.written ? madeUnread(e) : e
       }
+    },
+    'POST /api/cypher/sql': async (asked: { connection?: unknown; statement?: unknown; parameters?: unknown } | undefined) => {
+      if (!asked || typeof asked.connection !== 'string' || typeof asked.statement !== 'string') return refuse(400, 'Name a connection and give a statement.')
+      const parameters = asked.parameters ?? {}
+      if (typeof parameters !== 'object' || parameters === null || Array.isArray(parameters)) {
+        return refuse(400, 'The parameters are a JSON object, of each name and its value.')
+      }
+      mine(asked.connection)
+      return Response.json(await graph.compile(asked.statement, parameters as Record<string, unknown>))
     },
     'POST /api/cypher/connect': async (asked: { connection?: unknown; ids?: unknown } | undefined, _url, signal) => {
       const ids = asked?.ids

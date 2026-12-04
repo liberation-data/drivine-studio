@@ -34,20 +34,38 @@ function written(value: unknown): unknown {
   return entries.some(([key]) => key.startsWith('$')) ? { $map: map } : map
 }
 
+/**
+ * The graph as Drivine's Oracle connection gives it the compiler (SharedCypherCompiler's graphJson), so a statement
+ * compiles to the SQL Drivine runs: rows read as text, and the graph's stored functions taken to be there. Drivine
+ * also names the properties the database has indexed, which only a connection can read; none are named here.
+ */
+const oracleGraph = (name: string) => ({
+  name, oracleRowsAsText: true, oracleReencodeJson: true, oracleReadsAsText: true, nullsEqualStored: true, eraStored: true, indexedProperties: [],
+})
+
 interface Compiled {
   columns: Column[]
   /** What is run first: on Postgres, the function a statement that writes is. */
   setup: string[]
 }
 
-function compiled(type: SqlStore, graph: string, cypher: string, parameters: Record<string, unknown>): Compiled {
-  const request = {
-    store: STORES[type], graph: { name: graph }, cypher, typed: true,
+/**
+ * What the compiler answers for `cypher` on the store, its refusal included: with `typed`, each column's kind as well.
+ * The studio's run asks it typed; the SQL a statement compiles to (compiledSql.ts) as Drivine asks it.
+ */
+export function compiledAnswer<T>(
+  type: SqlStore, graph: string, cypher: string, parameters: Record<string, unknown>, typed: boolean,
+): Partial<T> & { refusal?: string } {
+  return asked({
+    // Asked typed, for the run's columns, whose kinds don't depend on how Oracle's rows are read: as before.
+    store: STORES[type], graph: type === 'ORACLE' && !typed ? oracleGraph(graph) : { name: graph }, cypher, ...(typed ? { typed: true } : {}),
     parameters: Object.fromEntries(Object.entries(parameters).map(([key, v]) => [key, written(v)])),
-  }
-  const answer = JSON.parse(compile(JSON.stringify(request))) as Partial<Compiled> & { refusal?: string; error?: string }
+  })
+}
+
+function compiled(type: SqlStore, graph: string, cypher: string, parameters: Record<string, unknown>): Compiled {
+  const answer = compiledAnswer<Compiled>(type, graph, cypher, parameters, true)
   if (answer.refusal !== undefined) throw new CypherRefused(answer.refusal)
-  if (answer.error !== undefined) throw new Error(`The Cypher compiler can't read the request: ${answer.error}`)
   return { columns: answer.columns ?? [], setup: answer.setup ?? [] }
 }
 
@@ -123,7 +141,7 @@ type Verdict =
   | { verdict: 'stamp'; drops: string[]; assign: boolean }
   | { verdict: 'refuse'; message: string }
 
-/** What the compiler answers a request of its other kinds, none of which refuses a statement. */
+/** What the compiler answers a request, or that it can't read it. */
 function asked<T>(request: object): T {
   const answer = JSON.parse(compile(JSON.stringify(request))) as T & { error?: string }
   if (answer.error !== undefined) throw new Error(`The Cypher compiler can't read the request: ${answer.error}`)

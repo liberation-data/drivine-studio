@@ -198,6 +198,25 @@ const cat = async (page: Page) => {
   await ran(page)
 }
 
+test('shows the SQL a statement ran as, to copy, and keeps it in sight for the next', async ({ studio: page }) => {
+  await cat(page)
+  await page.getByRole('tab', { name: 'SQL' }).click()
+  const sql = page.getByRole('region', { name: 'SQL on SQLite' })
+  await expect(sql).toContainText('studio_node')
+  await expect(page.locator('.studio-sql').getByRole('button', { name: 'Copy' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Parameters bound by name' })).toContainText('$_cy_params')
+  // What is in the editor and not yet run is not what the tab shows.
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('MATCH (c:Cat) RETURN c.name AS name')
+  await expect(sql).toContainText('INSERT')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await expect(page.getByRole('tab', { name: 'SQL' })).toHaveAttribute('aria-selected', 'true')
+  await expect(sql).not.toContainText('INSERT', { timeout: 20_000 })
+  await expect(sql).toContainText('studio_node')
+})
+
 test('a statement that never ends is stopped, and the graph goes back, said', async ({ studio: page }) => {
   await cat(page)
   await cypher(page, ENDLESS)

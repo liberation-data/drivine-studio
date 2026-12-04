@@ -14,6 +14,7 @@ import { GraphView3D } from './GraphView3D'
 import { MAX_3D_NODES, fits3D, shownDepth } from './graph3d'
 import type { Depth } from './graph3d'
 import { Inspector } from './Inspector'
+import { CompiledSqlView } from './CompiledSql'
 import { page } from './backend'
 import { cellText, graphOf, parametersOf, withConnections, writtenText } from './results'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
@@ -24,7 +25,7 @@ import { useSchema } from './schema'
 const CypherEditor = lazy(() => import('./CypherEditor'))
 
 type Run = { state: 'idle' } | { state: 'running' } | { state: 'failed'; message: string }
-type View = 'graph' | 'rows'
+type View = 'graph' | 'rows' | 'sql'
 const DEPTH_KEY = 'drivine-studio.graph-depth'
 /** What the editor shows: the statement, or the parameters it is run with. */
 type Pane = 'statement' | 'parameters'
@@ -66,6 +67,8 @@ export function Cypher() {
   const [pane, setPane] = useState<Pane>('statement')
   const [limit, setLimit] = useState(String(DEFAULT_LIMIT))
   const [result, setResult] = useState<CypherResult | null>(null)
+  // What the result is of, for its SQL: what the editor holds may have changed since.
+  const [ran, setRan] = useState<{ connection: string; statement: string; parameters: Record<string, unknown> } | null>(null)
   const [run, setRun] = useState<Run>({ state: 'idle' })
   const [view, setView] = useState<View>('graph')
   const [selection, setSelection] = useState<Selection>(null)
@@ -114,11 +117,12 @@ export function Cypher() {
     ).then(
       answered => {
         setResult(answered)
+        setRan({ connection: connection.id, statement: text, parameters: parsed.parameters })
         setHolding(connectNow.current ? answered : null)
         if (answered.written) setWrote(n => n + 1)
         setSelection(null)
-        // A result with nodes in it is drawn; one of values alone is a table.
-        setView(answered.graph.nodes.length > 0 ? 'graph' : 'rows')
+        // A result with nodes in it is drawn; one of values alone is a table. Its SQL stays in sight once chosen.
+        setView(current => (current === 'sql' ? 'sql' : answered.graph.nodes.length > 0 ? 'graph' : 'rows'))
         setRun({ state: 'idle' })
       },
       (e: unknown) => {
@@ -361,6 +365,7 @@ export function Cypher() {
           tabs={[
             { value: 'graph', label: 'Graph', badge: drawn.graph.nodes.length || undefined, disabled: drawn.graph.nodes.length === 0 },
             { value: 'rows', label: 'Rows', badge: result.rows.length },
+            { value: 'sql', label: 'SQL' },
           ]}
         >
           {view === 'graph' ? (
@@ -372,6 +377,8 @@ export function Cypher() {
               )}
               {selection && <Inspector selection={selection} nodes={drawn.graph.nodes} fragments={drawn.labels} />}
             </div>
+          ) : view === 'sql' && ran ? (
+            <CompiledSqlView connection={ran.connection} statement={ran.statement} parameters={ran.parameters} />
           ) : (
             <Rows result={result} />
           )}
