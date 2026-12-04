@@ -54,7 +54,7 @@ export function CompiledSqlView({ connection, statement, parameters }: {
   return (
     <div className="studio-sql">
       {compiled.warnings.map(warning => <p key={warning} className="desk-text-small desk-text-muted">{warning}</p>)}
-      {compiled.setup.length > 0 && <CodeBlock label={`Run first on ${store}`} code={compiled.setup.join(';\n\n')} />}
+      {compiled.setup.length > 0 && <CodeBlock label={`Run first on ${store}`} code={compiled.setup.map(it => (it.trimEnd().endsWith(';') ? it : `${it};`)).join('\n\n')} />}
       <CodeBlock label={`SQL on ${store}`} code={compiled.sql} />
       {compiled.parameters.length > 0 && (
         <section aria-label="Parameters bound by name">

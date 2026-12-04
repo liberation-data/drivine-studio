@@ -106,7 +106,11 @@ connection, which the studio cannot change: so a container needs no file. `DRIVI
 
 The Cypher window runs a statement on the connection in use, with parameters as a JSON object, and shows what came
 back as a graph, when there are nodes in it, and as rows. It reads 1000 rows unless told otherwise, and at most
-10,000. ⌘↵ runs it.
+10,000. ⌘↵ runs it. The **SQL** tab beside them shows what the statement last run is run as: on Postgres, Oracle and
+SQLite, the SQL Drivine compiles it to, to copy, with what runs first and its parameters bound by name rather than
+written into it, or why the compiler refuses it, in its words; on a graph engine, that the engine runs the Cypher
+itself. It is the statement as Drivine compiles it, not the one the studio wraps it in to read each node whole (see
+below).
 
 The editor draws Cypher in colour, and completes labels and relationship types after a colon, property keys after a
 dot or in a map, and Cypher's own words. The names are the connection's graph's, read only: on Neo4j and FalkorDB

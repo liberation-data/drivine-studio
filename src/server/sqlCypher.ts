@@ -23,10 +23,10 @@ export interface Column {
   kind: string
 }
 
-export const STORES = { POSTGRES: 'postgres', ORACLE: 'oracle', SQLITE: 'sqlite' } as const
+const STORES = { POSTGRES: 'postgres', ORACLE: 'oracle', SQLITE: 'sqlite' } as const
 
 /** A parameter as the compiler's request writes it: JSON, but for a map whose keys could be taken for its tags. */
-export function written(value: unknown): unknown {
+function written(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(written)
   if (typeof value !== 'object' || value === null) return value
   const entries = Object.entries(value).map(([key, v]) => [key, written(v)] as const)
@@ -40,14 +40,22 @@ interface Compiled {
   setup: string[]
 }
 
-function compiled(type: SqlStore, graph: string, cypher: string, parameters: Record<string, unknown>): Compiled {
-  const request = {
-    store: STORES[type], graph: { name: graph }, cypher, typed: true,
+/**
+ * What the compiler answers for `cypher` on the store, its refusal included: with `typed`, each column's kind as well.
+ * The studio's run asks it typed; the SQL a statement compiles to (compiledSql.ts) as Drivine asks it.
+ */
+export function compiledAnswer<T>(
+  type: SqlStore, graph: string, cypher: string, parameters: Record<string, unknown>, typed: boolean,
+): Partial<T> & { refusal?: string } {
+  return asked({
+    store: STORES[type], graph: { name: graph }, cypher, ...(typed ? { typed: true } : {}),
     parameters: Object.fromEntries(Object.entries(parameters).map(([key, v]) => [key, written(v)])),
-  }
-  const answer = JSON.parse(compile(JSON.stringify(request))) as Partial<Compiled> & { refusal?: string; error?: string }
+  })
+}
+
+function compiled(type: SqlStore, graph: string, cypher: string, parameters: Record<string, unknown>): Compiled {
+  const answer = compiledAnswer<Compiled>(type, graph, cypher, parameters, true)
   if (answer.refusal !== undefined) throw new CypherRefused(answer.refusal)
-  if (answer.error !== undefined) throw new Error(`The Cypher compiler can't read the request: ${answer.error}`)
   return { columns: answer.columns ?? [], setup: answer.setup ?? [] }
 }
 
@@ -123,7 +131,7 @@ type Verdict =
   | { verdict: 'stamp'; drops: string[]; assign: boolean }
   | { verdict: 'refuse'; message: string }
 
-/** What the compiler answers a request of its other kinds, none of which refuses a statement. */
+/** What the compiler answers a request, or that it can't read it. */
 function asked<T>(request: object): T {
   const answer = JSON.parse(compile(JSON.stringify(request))) as T & { error?: string }
   if (answer.error !== undefined) throw new Error(`The Cypher compiler can't read the request: ${answer.error}`)

@@ -1,5 +1,4 @@
-import { compile } from '@liberation-data/drivine-cypher-compiler'
-import { STORES, written } from './sqlCypher'
+import { compiledAnswer } from './sqlCypher'
 import type { SqlStore } from './sqlRun'
 import type { SqlCompiled } from '../studio/database'
 
@@ -15,15 +14,10 @@ import type { SqlCompiled } from '../studio/database'
  * compiler needs each parameter's value to compile, and refuses a statement one of whose parameters has none.
  */
 export function compileSql(cypher: string, store: SqlStore, graph: string, parameters: Record<string, unknown> = {}): SqlCompiled {
-  const request = {
-    store: STORES[store], graph: { name: graph }, cypher,
-    parameters: Object.fromEntries(Object.entries(parameters).map(([key, v]) => [key, written(v)])),
-  }
-  const answer = JSON.parse(compile(JSON.stringify(request))) as {
-    sql?: string; setup?: string[]; parameters?: Record<string, unknown>; warnings?: string[]; refusal?: string; error?: string
-  }
+  const answer = compiledAnswer<{ sql: string; setup: string[]; parameters: Record<string, unknown>; warnings: string[] }>(
+    store, graph, cypher, parameters, false,
+  )
   if (answer.refusal !== undefined) return { store, refusal: answer.refusal }
-  if (answer.error !== undefined) throw new Error(`The Cypher compiler can't read the request: ${answer.error}`)
   return {
     store,
     sql: answer.sql ?? '',
