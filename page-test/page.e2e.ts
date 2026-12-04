@@ -277,6 +277,19 @@ test('keeps a chosen icon, and what was typed, for the next visit, and the graph
   await expect(page.locator('td .studio-cell')).toHaveText('0')
 })
 
+test('starts with examples, which open in the editor and run on the sample', async ({ studio: page }) => {
+  await open(page, 'Files')
+  const files = page.locator('.studio-screen')
+  await files.getByText('Examples', { exact: true }).first().dblclick()
+  await files.getByText('Who acted in The Matrix', { exact: true }).first().click()
+  await files.getByRole('button', { name: 'Open in Cypher' }).click()
+  await expect(editor(page)).toContainText("Movie {title: 'The Matrix'}")
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+Enter')
+  await ran(page)
+  await expect(page.locator('td .studio-cell', { hasText: 'Morpheus' })).toBeVisible()
+})
+
 test('opens its other windows, each drawn', async ({ studio: page }) => {
   for (const name of ['Settings', 'Files']) {
     await open(page, name)

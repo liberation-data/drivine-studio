@@ -109,6 +109,8 @@ const iconSteps = (): [string, string, unknown?][] => {
 
 describe('answered in the page as the server answers', () => {
   it('saved queries, through their life', async () => {
+    // The server's start with none; the page's with its examples, unless something was kept (tested below).
+    pageKept.set('queries', { folders: [], queries: [] })
     const query = (name: string, folder = '', extra = {}) => ({ name, statement: 'RETURN 1\n', parameters: '', folder, ...extra })
     const steps: [string, string, unknown?][] = [
       ['GET', '/api/queries'],
@@ -311,6 +313,23 @@ describe('what its callers rely on', () => {
   })
 })
 
+describe('the examples', () => {
+  it('are what saved queries start with, in a folder of their own, and once changed stay as they were left', async () => {
+    const there = new Map<string, string>()
+    const store = () => ({ getItem: (k: string) => there.get(k) ?? null, setItem: (k: string, v: string) => void there.set(k, v) })
+    const ask = (method: string, path: string, body?: unknown) =>
+      pageAnswers(graph, kept(store), icons).ask(path, { method, ...(body ? { body: JSON.stringify(body) } : {}) }).then(r => r.json() as Promise<{ folders: { path: string; queries: number }[]; queries: { id: string }[] }>)
+    const first = await ask('GET', '/api/queries')
+    expect(first.folders).toEqual([{ path: 'Examples', name: 'Examples', folders: 0, queries: 7 }])
+    expect(first.queries.every(q => q.id.startsWith('Examples/') && q.id.endsWith('.cypher'))).toBe(true)
+    // Nothing is kept until something is changed.
+    expect(there.size).toBe(0)
+    for (const { id } of first.queries) await ask('DELETE', `/api/queries/${id.split('/').map(encodeURIComponent).join('/')}`)
+    await ask('DELETE', '/api/queries/folders', { path: 'Examples' })
+    expect(await ask('GET', '/api/queries')).toEqual({ folders: [], queries: [] })
+  })
+})
+
 describe('what is kept between visits', () => {
   const storage = () => {
     const held = new Map<string, string>()
@@ -322,17 +341,20 @@ describe('what is kept between visits', () => {
     await ask(pageAnswers(graph, kept(() => there), icons), 'POST', '/api/queries', { name: 'A', statement: 'RETURN 1', parameters: '', folder: '' })
     await ask(pageAnswers(graph, kept(() => there), icons), 'PUT', '/api/icons', { label: 'Zed', icon: 'cat' })
     const next = pageAnswers(graph, kept(() => there), icons)
-    expect(await ask(next, 'GET', '/api/queries')).toMatchObject({ queries: [{ id: 'A.cypher' }] })
+    expect(await ask(next, 'GET', '/api/queries')).toMatchObject({ queries: expect.arrayContaining([expect.objectContaining({ id: 'A.cypher' })]) as unknown })
     expect(await ask(next, 'POST', '/api/icons', { labels: ['Zed'] })).toEqual({ Zed: { icon: 'cat', source: 'chosen' } })
     expect([...there.held.keys()].every(k => k.startsWith('drivine-studio.page.'))).toBe(true)
   })
   it('is read as none where it is not what it was, or can’t be read, and kept for the visit where it can’t be written', async () => {
     const there = storage()
-    for (const bad of ['{', '"text"', '[]', '{"queries":[1,null,{}],"folders":3}', '{"queries":[{"id":"A.cypher","statement":"x"},{"id":"B.cypher","statement":"x","name":1}]}']) {
+    for (const bad of ['"text"', '[]', '{"queries":[1,null,{}],"folders":3}', '{"queries":[{"id":"A.cypher","statement":"x"},{"id":"B.cypher","statement":"x","name":1}]}']) {
       there.held.set('drivine-studio.page.queries', bad)
       const r = await pageAnswers(graph, kept(() => there), icons).ask('/api/queries')
       expect([r.status, await r.json()]).toEqual([200, { folders: [], queries: [] }])
     }
+    // What can't be read as JSON at all is read as nothing kept: the first visit's examples.
+    there.held.set('drivine-studio.page.queries', '{')
+    expect(await (await pageAnswers(graph, kept(() => there), icons).ask('/api/queries')).json()).toMatchObject({ folders: [{ path: 'Examples' }] })
     for (const denied of [() => { throw new Error('denied') }, () => undefined, () => ({ getItem: () => { throw new Error('x') }, setItem: () => { throw new Error('full') } })]) {
       const it = kept(denied as never)
       expect(it.get('a')).toBeNull()
