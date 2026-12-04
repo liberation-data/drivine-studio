@@ -3,7 +3,7 @@ import type { QueryFolder, QueryInput, QueryShelf, SavedQuery } from '../server/
 import type { Kept } from './kept'
 import { examples } from './examples'
 
-/** Saved queries as the server keeps them (server/queries.ts), in the browser's storage in place of files. */
+/** Saved queries as the server keeps them (server/queries.ts), in the browser's storage in place of files; a first visit starts with the examples (examples.ts). */
 export interface PageQueries {
   list(): QueryShelf
   add(input: QueryInput): SavedQuery
