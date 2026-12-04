@@ -186,7 +186,6 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
 
 const said = (e: unknown) => (e instanceof Error ? e.message || e.name : String(e))
 
-
 /** Sends the answer, or, where no message can carry it, what is wrong with it: what is asked is always answered. */
 export function give(answered: Answered, post: (message: Answered) => void): void {
   try {
