@@ -2,6 +2,8 @@ import { DEFAULT_LIMIT, MAX_LIMIT } from '../studio/database'
 import type { Backend } from '../studio/backend'
 import { COMMON, common, commonWord, NEAREST, ONLY_BY_NAME, wordOf } from '../server/icons/words'
 import type { IconsFile, LabelIcon } from '../server/icons/words'
+import type { Pick as IconPick } from '../server/icons/rank'
+import type { Nearest } from './nearest'
 import { QueryError, validateQuery } from '../server/queryRules'
 import { namesOf } from '../server/schemaSql'
 import { StatementError } from '../server/statementError'
@@ -12,8 +14,8 @@ import type { RemoteStore } from './remote'
 
 /*
  * The studio's requests, answered in the page as its server's routes answer them (src/app/api): the same checks, words
- * and statuses. A page has one connection, its own graph; icons by common words alone; and no model files, Docker or
- * Graph Bench.
+ * and statuses. A page has one connection, its own graph; icons by common words, and by the icon model once it has
+ * loaded (nearest.ts); and no model files, Docker or Graph Bench.
  */
 
 /** The page's one connection, which is its graph. */
@@ -53,8 +55,10 @@ const labelsOf = (asked: unknown): string[] | undefined => {
   return Array.isArray(labels) && labels.length <= 500 && labels.every(it => typeof it === 'string') ? labels : undefined
 }
 
+const rounded = (score: number) => Math.round(score * 1000) / 1000
+
 /** Answers for the studio's server, from the graph and what the page keeps. */
-export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend {
+export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons, model: () => Nearest | null = () => null): Backend {
   const queries = pageQueries(kept)
   const file = (): IconsFile => {
     const it = kept.get('icons') as Partial<IconsFile> | null
@@ -75,14 +79,24 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
   }
   const isIcon = async (name: unknown): Promise<boolean> =>
     typeof name === 'string' && /^[a-z0-9-]+$/.test(name) && Object.hasOwn(await icons.catalog(), name)
-  const iconOf = (label: string, from: IconsFile): LabelIcon => {
+  // The model's nearest icons, as the server's: none until it is loaded, and none from a model that fails.
+  const nearFew = async (label: string, count: number, from: IconsFile): Promise<IconPick[]> => {
+    const near = model()
+    return near ? near(label, count, from.onlyByName).catch(() => []) : []
+  }
+  // As the server's: chosen, else a common word's, else the nearest when near enough. The model is asked only then.
+  const iconOf = async (label: string, from: IconsFile, nearest: () => Promise<IconPick | undefined> = async () => (await nearFew(label, 1, from))[0]): Promise<LabelIcon> => {
     if (Object.hasOwn(from.labels, label)) return { icon: from.labels[label] ?? null, source: 'chosen' }
     const word = common(label, from.words)
-    return word ? { icon: word, source: 'common' } : { icon: null, source: 'none' }
+    if (word) return { icon: word, source: 'common' }
+    const found = await nearest()
+    return found && found.score >= NEAREST
+      ? { icon: found.icon, source: 'nearest', score: rounded(found.score) }
+      : { icon: null, source: 'none', ...(found ? { score: rounded(found.score) } : {}) }
   }
-  const byLabel = <T>(labels: string[], of: (label: string) => T): Record<string, T> => {
+  const byLabel = async <T>(labels: string[], of: (label: string) => Promise<T>): Promise<Record<string, T>> => {
     const all = Object.create(null) as Record<string, T>
-    for (const label of new Set(labels)) all[label] = of(label)
+    for (const label of new Set(labels)) all[label] = await of(label)
     return all
   }
   const lists = () => {
@@ -147,11 +161,11 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
     'GET /api/catalog': () => Response.json({ models: [], fragments: [], relationshipFragments: [], views: [], problems: [] }),
     'GET /api/models': () => Response.json([]),
     'GET /api/models/files': (_, url) => (url.searchParams.has('path') ? refuse(400, 'That is not a model file the studio reads.') : Response.json([])),
-    'POST /api/icons': (asked: unknown) => {
+    'POST /api/icons': async (asked: unknown) => {
       const labels = labelsOf(asked)
       if (!labels) return refuse(400, 'Give the labels, a list of at most 500.')
       const from = file()
-      return Response.json(byLabel(labels, label => iconOf(label, from)))
+      return Response.json(await byLabel(labels, label => iconOf(label, from)))
     },
     'PUT /api/icons': async (asked: { label?: unknown; icon?: unknown; forget?: unknown } | undefined) => {
       if (!asked || typeof asked.label !== 'string' || asked.label === '') return refuse(400, 'Name the label.')
@@ -162,19 +176,21 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons): Backend
         if (forget) delete it.labels[label]
         else it.labels[label] = icon as string | null
       })
-      return Response.json(iconOf(label, file()))
+      return Response.json(await iconOf(label, file()))
     },
     'GET /api/icons/catalog': async () => Response.json(await icons.catalog()),
-    'POST /api/icons/explain': (asked: unknown) => {
+    'POST /api/icons/explain': async (asked: unknown) => {
       const labels = labelsOf(asked)
       if (!labels) return refuse(400, 'Give the labels, a list of at most 500.')
       const picks = (asked as { picks?: unknown }).picks ?? 5
       if (typeof picks !== 'number' || !Number.isInteger(picks) || picks < 1 || picks > 20) return refuse(400, 'Ask for 1 to 20 picks.')
       const from = file()
-      return Response.json(byLabel(labels, label => {
-        const icon = iconOf(label, from)
+      return Response.json(await byLabel(labels, async label => {
+        // Asked once, for the picks and the icon alike, as the server does.
+        const near = await nearFew(label, picks, from)
+        const icon = await iconOf(label, from, async () => near[0])
         const word = icon.source === 'common' ? commonWord(label, from.words) : undefined
-        return { ...icon, ...(word ? { word: word.word, own: word.own } : {}), picks: [] }
+        return { ...icon, ...(word ? { word: word.word, own: word.own } : {}), picks: near.map(it => ({ icon: it.icon, score: rounded(it.score) })) }
       }))
     },
     'GET /api/icons/lists': lists,

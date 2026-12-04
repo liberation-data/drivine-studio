@@ -23,6 +23,8 @@ import type { Icons, PageGraph } from './answers'
 import { kept } from './kept'
 import type { Kept } from './kept'
 import { pageStore } from './store'
+import { nearestBy, vectorsOf } from './nearest'
+import type { Embed, Nearest } from './nearest'
 import type { Backend } from '../studio/backend'
 
 const inMemory = (): Kept => kept(() => undefined)
@@ -33,6 +35,7 @@ const icons: Icons = {
 }
 const home = mkdtempSync(join(tmpdir(), 'studio-answers-'))
 let page: Backend
+let pageKept: Kept
 let graph: PageGraph
 beforeAll(async () => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
@@ -42,7 +45,8 @@ beforeAll(async () => {
   ;(globalThis as { drivineStudioEmbed?: unknown }).drivineStudioEmbed = { model: Promise.resolve(null) }
   const store = await pageStore(await sqlite3InitModule(), ["CREATE (:Person {name: 'Ann'})-[:KNOWS {since: 2001}]->(:Film {title: 'X'})"])
   graph = { run: store.run, sql: store.sql, schema: async () => store.schema }
-  page = pageAnswers(graph, inMemory(), icons)
+  pageKept = inMemory()
+  page = pageAnswers(graph, pageKept, icons)
 })
 afterAll(() => {
   vi.unstubAllEnvs()
@@ -83,6 +87,26 @@ const both = async (method: string, path: string, body?: unknown) => {
   return mine
 }
 
+/** What is asked of icons, through each list's life: the same of the page and the server, with and without a model. */
+const iconSteps = (): [string, string, unknown?][] => {
+  const labels = ['Person', 'ChunkNode', 'Order2', 'Zzyzx', '__proto__', 'constructor', 'Work History', '', 'Person']
+  return [
+    ['POST', '/api/icons', { labels }], ['POST', '/api/icons/explain', { labels }], ['POST', '/api/icons/explain', { labels: ['Person'], picks: 0 }],
+    ['POST', '/api/icons', {}], ['POST', '/api/icons', { labels: [1] }], ['POST', '/api/icons', { labels: Array(501).fill('a') }], ['POST', '/api/icons/explain', { labels: 'x' }],
+    ['PUT', '/api/icons', { label: 'Zzyzx', icon: 'cat' }], ['PUT', '/api/icons', { label: 'Person', icon: null }], ['PUT', '/api/icons', { label: '__proto__', icon: 'dog' }],
+    ['PUT', '/api/icons', { label: 'X', icon: 'no-such-icon' }], ['PUT', '/api/icons', { label: 'X', icon: 'constructor' }], ['PUT', '/api/icons', { label: 'X' }], ['PUT', '/api/icons', { label: '' }], ['PUT', '/api/icons'],
+    ['POST', '/api/icons', { labels }], ['PUT', '/api/icons', { label: 'Person', forget: true }], ['POST', '/api/icons', { labels }],
+    ['PUT', '/api/icons/lists', { word: 'Work History', icon: 'briefcase' }], ['PUT', '/api/icons/lists', { word: 'person', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: '!!', icon: 'cat' }],
+    ['PUT', '/api/icons/lists', { word: 'x', icon: 'nope' }], ['POST', '/api/icons', { labels }], ['POST', '/api/icons/explain', { labels }], ['PUT', '/api/icons/lists', { word: 'person', forget: true }],
+    ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: true }], ['PUT', '/api/icons/lists', { onlyByName: 'cat', listed: true }], ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: true }],
+    ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: false }], ['PUT', '/api/icons/lists', { onlyByName: 'dog' }], ['PUT', '/api/icons/lists', { onlyByName: 'nope', listed: true }],
+    ['PUT', '/api/icons/lists', {}], ['PUT', '/api/icons/lists', '"probe"'], ['PUT', '/api/icons/lists', 'null'], ['PUT', '/api/icons/lists', '[]'], ['PUT', '/api/icons/lists', { word: 1 }],
+    ['PUT', '/api/icons/lists', { word: '__proto__', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', forget: true }], ['PUT', '/api/icons/lists', { word: 'proto', forget: true }],
+    ['POST', '/api/icons', 'null'], ['POST', '/api/icons', '[]'], ['POST', '/api/icons/explain', 'null'], ['POST', '/api/icons/explain', { labels, picks: 'x' }], ['POST', '/api/icons/explain', { labels, picks: null }], ['POST', '/api/icons/explain', { labels: ['x'.repeat(10_000)] }],
+    ['PUT', '/api/icons', 'null'], ['PUT', '/api/icons', 'true'], ['PUT', '/api/icons', { label: 'X', icon: 1 }], ['PUT', '/api/icons', { label: 'X', icon: 'cat', forget: 'yes' }], ['PUT', '/api/icons', { label: 'X', icon: 'nope', forget: true }], ['PUT', '/api/icons', { label: '__proto__', forget: true }], ['GET', '/api/icons/lists'], ['GET', '/api/icons/catalog'],
+  ]
+}
+
 describe('answered in the page as the server answers', () => {
   it('saved queries, through their life', async () => {
     const query = (name: string, folder = '', extra = {}) => ({ name, statement: 'RETURN 1\n', parameters: '', folder, ...extra })
@@ -114,27 +138,67 @@ describe('answered in the page as the server answers', () => {
   })
 
   it('icons: found by words, chosen, and the lists they are found by', async () => {
-    const labels = ['Person', 'ChunkNode', 'Order2', 'Zzyzx', '__proto__', 'constructor', 'Work History', '', 'Person']
-    const steps: [string, string, unknown?][] = [
-      ['POST', '/api/icons', { labels }], ['POST', '/api/icons/explain', { labels }], ['POST', '/api/icons/explain', { labels: ['Person'], picks: 0 }],
-      ['POST', '/api/icons', {}], ['POST', '/api/icons', { labels: [1] }], ['POST', '/api/icons', { labels: Array(501).fill('a') }], ['POST', '/api/icons/explain', { labels: 'x' }],
-      ['PUT', '/api/icons', { label: 'Zzyzx', icon: 'cat' }], ['PUT', '/api/icons', { label: 'Person', icon: null }], ['PUT', '/api/icons', { label: '__proto__', icon: 'dog' }],
-      ['PUT', '/api/icons', { label: 'X', icon: 'no-such-icon' }], ['PUT', '/api/icons', { label: 'X', icon: 'constructor' }], ['PUT', '/api/icons', { label: 'X' }], ['PUT', '/api/icons', { label: '' }], ['PUT', '/api/icons'],
-      ['POST', '/api/icons', { labels }], ['PUT', '/api/icons', { label: 'Person', forget: true }], ['POST', '/api/icons', { labels }],
-      ['PUT', '/api/icons/lists', { word: 'Work History', icon: 'briefcase' }], ['PUT', '/api/icons/lists', { word: 'person', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: '!!', icon: 'cat' }],
-      ['PUT', '/api/icons/lists', { word: 'x', icon: 'nope' }], ['POST', '/api/icons', { labels }], ['POST', '/api/icons/explain', { labels }], ['PUT', '/api/icons/lists', { word: 'person', forget: true }],
-      ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: true }], ['PUT', '/api/icons/lists', { onlyByName: 'cat', listed: true }], ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: true }],
-      ['PUT', '/api/icons/lists', { onlyByName: 'dog', listed: false }], ['PUT', '/api/icons/lists', { onlyByName: 'dog' }], ['PUT', '/api/icons/lists', { onlyByName: 'nope', listed: true }],
-      ['PUT', '/api/icons/lists', {}], ['PUT', '/api/icons/lists', '"probe"'], ['PUT', '/api/icons/lists', 'null'], ['PUT', '/api/icons/lists', '[]'], ['PUT', '/api/icons/lists', { word: 1 }],
-      ['PUT', '/api/icons/lists', { word: '__proto__', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', forget: true }], ['PUT', '/api/icons/lists', { word: 'proto', forget: true }],
-      ['POST', '/api/icons', 'null'], ['POST', '/api/icons', '[]'], ['POST', '/api/icons/explain', 'null'], ['POST', '/api/icons/explain', { labels, picks: 'x' }], ['POST', '/api/icons/explain', { labels, picks: null }], ['POST', '/api/icons/explain', { labels: ['x'.repeat(10_000)] }],
-      ['PUT', '/api/icons', 'null'], ['PUT', '/api/icons', 'true'], ['PUT', '/api/icons', { label: 'X', icon: 1 }], ['PUT', '/api/icons', { label: 'X', icon: 'cat', forget: 'yes' }], ['PUT', '/api/icons', { label: 'X', icon: 'nope', forget: true }], ['PUT', '/api/icons', { label: '__proto__', forget: true }], ['GET', '/api/icons/lists'], ['GET', '/api/icons/catalog'],
-    ]
-    for (const [method, path, body] of steps) await both(method, path, body)
+    for (const [method, path, body] of iconSteps()) await both(method, path, body)
     for (const name of ['cat', 'a-arrow-down']) {
       expect(await (await page.ask(`/api/icons/svg/${name}`)).text()).toBe(await (await server('GET', `/api/icons/svg/${name}`)).text())
     }
     for (const name of ['nope', '..%2F..%2Fpackage', 'constructor', 'Cat']) await both('GET', `/api/icons/svg/${name}`)
+  })
+
+  it('icons by a model, as the server finds them by the same one, and none where it fails', async () => {
+    const dir = join(process.cwd(), 'src', 'server', 'icons')
+    const bytes = readFileSync(join(dir, 'icon-vectors.bin'))
+    const vectors = vectorsOf(JSON.parse(readFileSync(join(dir, 'icon-vectors.json'), 'utf8')), bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer)
+    // A model of its own, the same for both: each text as an icon's vector, so some labels are near one, and those an
+    // icon only by name takes are near none.
+    const of = (...names: string[]) => {
+      const sum = new Array<number>(vectors.dimensions).fill(0)
+      for (const name of names) {
+        const at = vectors.names.indexOf(name)
+        for (let j = 0; j < vectors.dimensions; j++) sum[j]! += vectors.values[at * vectors.dimensions + j]!
+      }
+      const length = Math.hypot(...sum)
+      return sum.map(v => v / length)
+    }
+    // Near one icon; away from all, so near none enough; and near one an icon only by name, or the person's list, takes.
+    const known: Record<string, number[]> = {
+      spaceship: of('rocket'), wombat: of('rocket').map(v => -v),
+      zzyzx: of('cat'), galaxy: of('orbit'),
+    }
+    const embed: Embed = async text => {
+      if (known[text]) return known[text]
+      let hash = 0
+      for (const c of text) hash = (hash * 31 + c.codePointAt(0)!) >>> 0
+      const at = hash % vectors.names.length
+      return Array.from(vectors.values.subarray(at * vectors.dimensions, (at + 1) * vectors.dimensions), v => v / 127)
+    }
+    const shared = globalThis as { drivineStudioEmbed?: unknown }
+    const before = shared.drivineStudioEmbed
+    let near: Nearest | null = null
+    page = pageAnswers(graph, pageKept, icons, () => near)
+    try {
+      for (const [model, ours] of [[embed, nearestBy(embed, vectors)], [async () => { throw new Error('no model') }, nearestBy(async () => { throw new Error('no model') }, vectors)]] as const) {
+        shared.drivineStudioEmbed = { model: Promise.resolve(model) }
+        near = ours
+        for (const [method, path, body] of iconSteps()) await both(method, path, body)
+        const labels = ['Spaceship', 'Wombat', 'Zzyzx', 'Galaxy', 'GalaxyNode']
+        for (const [method, path, body] of [
+          ['POST', '/api/icons', { labels }], ['POST', '/api/icons/explain', { labels, picks: 3 }], ['POST', '/api/icons/explain', { labels, picks: 20 }],
+          ['PUT', '/api/icons/lists', { onlyByName: 'orbit', listed: true }], ['POST', '/api/icons', { labels }], ['POST', '/api/icons/explain', { labels }],
+          ['PUT', '/api/icons/lists', { onlyByName: 'orbit', listed: false }],
+        ] as [string, string, unknown?][]) await both(method, path, body)
+      }
+      const found = (await (await page.ask('/api/icons/explain', { method: 'POST', body: JSON.stringify({ labels: ['Zzyzx', 'Spaceship'] }) })).json()) as Record<string, { source: string; picks: unknown[] }>
+      near = nearestBy(embed, vectors)
+      const found2 = (await (await page.ask('/api/icons/explain', { method: 'POST', body: JSON.stringify({ labels: ['Zzyzx', 'Spaceship', 'Galaxy', 'Wombat'] }) })).json()) as Record<string, { source: string; picks: unknown[] }>
+      // The fake model put some label above the line, so the page's own answer is one the model gave.
+      expect(Object.values(found2).some(it => it.source === 'nearest')).toBe(true)
+      expect(Object.values(found2).every(it => it.picks.length === 5)).toBe(true)
+      expect(Object.values(found).every(it => it.picks.length === 0)).toBe(true)
+    } finally {
+      shared.drivineStudioEmbed = before
+      page = pageAnswers(graph, pageKept, icons)
+    }
   })
 
   it('no model files, as where there are none', async () => {

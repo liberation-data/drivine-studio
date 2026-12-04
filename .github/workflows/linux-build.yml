@@ -39,6 +39,7 @@ on:
       - scripts/check-native-modules.test.mjs
       # The studio in the browser.
       - scripts/build-page.mjs
+      - scripts/licences/**
       - playwright.config.ts
       - page-test/**
       - src/page/**
@@ -141,6 +142,13 @@ jobs:
             echo
             ls -l dist/*.deb dist/*.rpm | awk '{print "- " $NF ": " $5 " bytes"}'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # The page's icon model, which build:page downloads at the revision it names.
+      - name: Keep the page's icon model
+        uses: actions/cache@v4
+        with:
+          path: .cache/page-model
+          key: page-model-${{ hashFiles('scripts/build-page.mjs') }}
 
       - name: Build the studio in the browser
         run: npm run build:page

@@ -3,7 +3,6 @@ import type { Column } from '@liberation-data/desk/react'
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useStudio } from './App'
-import { page } from './backend'
 import { RUNS_CYPHER } from './database'
 import type { StudioConnection } from './database'
 import { byLabel, changeOnlyByName, changeWord, chooseIcon, explainIcons, iconLists, onIconsChanged, refound, refoundAll } from './icons'
@@ -25,7 +24,7 @@ const VIEWS: readonly View[] = ['labels', 'words', 'onlyByName', 'try']
 const rememberedView = (): View => {
   try {
     const kept = window.localStorage.getItem(VIEW) as View | null
-    return kept && VIEWS.includes(kept) && !(kept === 'onlyByName' && page()) ? kept : 'labels'
+    return kept && VIEWS.includes(kept) ? kept : 'labels'
   } catch {
     return 'labels'
   }
@@ -63,7 +62,7 @@ export function reason(found: Explained, nearest: number): string {
   if (found.source === 'common') return found.own ? `Your word “${found.word}”` : `Common word “${found.word}”`
   if (found.source === 'nearest') return `Model, ${score(found.score)}`
   if (found.score !== undefined) return `None: nearest ${score(found.score)}, under ${score(nearest)}`
-  return found.picks.length ? 'None' : page() ? 'None: no common word in the label' : 'None: no model yet, or no word in the label'
+  return found.picks.length ? 'None' : 'None: no model yet, or no word in the label'
 }
 
 const score = (n: number | undefined) => (n === undefined ? '' : n.toFixed(2))
@@ -116,8 +115,7 @@ export function IconSettings() {
         tabs={[
           { value: 'labels', label: 'Labels' },
           { value: 'words', label: 'Common Words', badge: Object.keys(lists.words).length || undefined },
-          // It is of the model's choices, and a page has no model.
-          ...(page() ? [] : [{ value: 'onlyByName' as const, label: 'Only by Name', badge: lists.onlyByName.length || undefined }]),
+          { value: 'onlyByName', label: 'Only by Name', badge: lists.onlyByName.length || undefined },
           { value: 'try', label: 'Try a Label' },
         ]}
       >
@@ -471,10 +469,9 @@ function TryLabel({ lists, changes, onChanged, onWords }: { lists: IconLists; ch
   return (
     <div className="studio-settings-page">
       <p className="desk-text-small desk-text-muted studio-settings-lead">
-        Type a label to see the icon it would get, and why: the one you chose,{page() && ' or'}{' '}
-        <button type="button" className="studio-inline-link" onClick={onWords}>a common word</button>
-        {page() ? '.' : <>, or the model&apos;s
-        nearest match, if it scores {score(lists.nearest)} or more.</>}
+        Type a label to see the icon it would get, and why: the one you chose,{' '}
+        <button type="button" className="studio-inline-link" onClick={onWords}>a common word</button>, or the model&apos;s
+        nearest match, if it scores {score(lists.nearest)} or more.
       </p>
       <div className="studio-try-field">
         <TextField label="Label" placeholder="A label, such as SpaceProbe" value={label} autoFocus onChange={e => setLabel(e.target.value)} />
