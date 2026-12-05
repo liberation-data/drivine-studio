@@ -1,6 +1,6 @@
 import {
   DatabaseRegistry, DatabaseType, DEFAULT_BUSY_TIMEOUT_MILLIS, FalkorDbParameterCoercer,
-  OracleGraph, PostgresGraph, SqliteGraph, PostgresResultMapper, QuerySpecification, SqliteConnection, SqliteFunctions,
+  OracleConnection, OracleGraph, PostgresConnection, PostgresGraph, SqliteGraph, PostgresResultMapper, QuerySpecification, SqliteConnection, SqliteFunctions,
 } from '@liberation-data/drivine'
 import type { Connection as DrivineConnection, ConnectionProvider, SqliteConnectionProvider } from '@liberation-data/drivine'
 import neo4j from 'neo4j-driver'
@@ -67,6 +67,142 @@ export async function forget(id: string): Promise<void> {
   await known?.provider.end().catch(() => undefined)
 }
 
+/**
+ * A statement, or a write of the studio's own, under way on a connection: what suspend() needs to know of it. Its
+ * cancels cancel what each session it opened of Drivine's SQL stores is running, for a read to be cancelled by.
+ */
+interface Flight {
+  readonly connection: string
+  readonly writes: boolean
+  readonly cancels: Set<() => Promise<void>>
+  /** Set as suspend() cancels a read: nothing more of it is sent, whether or not its statement had been yet. */
+  cancelled: boolean
+  /** Settles as it ends, however it does. */
+  readonly ended: Promise<void>
+}
+
+/** Why a read ends as the studio is suspended. */
+export const SUSPENDED = 'The studio was suspended while the statement ran, so it was cancelled. Run it again.'
+
+/**
+ * A session of the flight's, which sends nothing once the flight is cancelled: a read cancelled before its statement
+ * was sent, as while its connection was still being opened, would otherwise run on after suspend() has answered.
+ */
+function guarded(session: DrivineConnection, flight: Flight): DrivineConnection {
+  return new Proxy(session, {
+    get(target, name) {
+      const value = Reflect.get(target, name, target) as unknown
+      if (typeof value !== 'function') return value
+      if (name !== 'query') return value.bind(target)
+      return (...args: unknown[]) => {
+        if (flight.cancelled) return Promise.reject(new StatementError(SUSPENDED))
+        return value.apply(target, args)
+      }
+    },
+  })
+}
+
+// On globalThis, as the providers are: the route that suspends must see what every other route has under way.
+const flying = globalThis as typeof globalThis & { drivineStudioFlights?: { flights: Set<Flight>; landed: Set<() => void> } }
+const inFlight = (flying.drivineStudioFlights ??= { flights: new Set(), landed: new Set() })
+
+/** Runs `work` as a flight on the connection, so that suspend() knows of it until it ends. */
+async function aloft<T>(connection: string, writes: boolean, work: (flight: Flight) => Promise<T>): Promise<T> {
+  let end!: () => void
+  const flight: Flight = { connection, writes, cancels: new Set(), cancelled: false, ended: new Promise(resolve => (end = resolve)) }
+  inFlight.flights.add(flight)
+  try {
+    return await work(flight)
+  } catch (e) {
+    // However it ended, a read suspend() cancelled was cancelled: its connection closed, or the database stopped it.
+    throw flight.cancelled ? new StatementError(SUSPENDED, { cause: e }) : e
+  } finally {
+    inFlight.flights.delete(flight)
+    end()
+    for (const landed of inFlight.landed) landed()
+  }
+}
+
+/**
+ * Runs work of the studio's own that writes, not through `run`, as loading Graph Bench's data does: suspend() leaves
+ * its connection alone, and says the studio can't be stopped, until it ends.
+ */
+export const writing = <T>(connection: string, work: () => Promise<T>): Promise<T> => aloft(connection, true, () => work())
+
+/** How long suspend() waits for the providers to close before it answers. */
+export const SUSPEND_GRACE_MS = 1000
+
+/** What suspend() says: whether the host may stop the studio's server now. */
+export interface Suspended {
+  /** False while a write is under way, which only its end can tell the outcome of. */
+  readonly stoppable: boolean
+}
+
+/**
+ * Lets go of the databases as the host suspends the studio, so that it holds no connection while out of sight, and the
+ * host may stop it. Each read under way is cancelled: through Oracle's `break()`, since closing its pool waits for a
+ * statement under way, for minutes where it is a long query; on Postgres by asking the server to cancel it. A read
+ * on Bolt or FalkorDB ends as its provider is closed. A write is never cancelled: one cancelled as it commits leaves
+ * no way to say whether it did, so its connection is left open and `stoppable` is false until it ends, when suspend()
+ * is to be asked again (`untilWritten`). Every other provider is closed, without waiting more than the grace for it:
+ * an Oracle sleep, say, takes no cancel and closes in the background. A connection used again is opened again, as
+ * at first.
+ */
+export async function suspend({ untilWritten = false, grace = SUSPEND_GRACE_MS } = {}): Promise<Suspended> {
+  if (untilWritten) await written()
+  const flights = [...inFlight.flights]
+  const writes = new Set(flights.filter(f => f.writes).map(f => f.connection))
+  const reads = flights.filter(f => !f.writes)
+  for (const read of reads) read.cancelled = true
+  const deadline = Date.now() + grace
+  const until = (work: Promise<unknown>) =>
+    Promise.race([work, new Promise(resolve => setTimeout(resolve, Math.max(0, deadline - Date.now())).unref())])
+  // The cancels first, and the reads let end, before the closes: Oracle's pool, closed before the database has
+  // answered a cancel, waits for the statement all the same.
+  await until(Promise.all(reads.flatMap(f => [...f.cancels].map(it => it()))))
+  await until(Promise.all(reads.map(f => f.ended)))
+  const ends = [...providers.entries()].filter(([id]) => !writes.has(id)).map(([id, known]) => {
+    providers.delete(id)
+    return known.provider.end().catch(() => undefined)
+  })
+  await until(Promise.all(ends))
+  return { stoppable: writes.size === 0 }
+}
+
+/** Resolves once no write is under way. */
+function written(): Promise<void> {
+  return new Promise(resolve => {
+    const check = () => {
+      if ([...inFlight.flights].some(f => f.writes)) return
+      inFlight.landed.delete(check)
+      resolve()
+    }
+    inFlight.landed.add(check)
+    check()
+  })
+}
+
+/** Cancels what a read's session is running, where its store can be asked to; never throws. */
+async function cancel(session: DrivineConnection, provider: ConnectionProvider): Promise<void> {
+  try {
+    if (session instanceof OracleConnection) {
+      await session.connection.break()
+    } else if (session instanceof PostgresConnection) {
+      // Postgres cancels a statement only when asked over another connection: one of the pool's, for the moment it takes.
+      const asking = await sqlSession('POSTGRES', provider)
+      try {
+        await asking.query(new QuerySpecification().withStatement({
+          text: 'SELECT pg_cancel_backend($1)', language: 'SQL',
+        }).bind([(session.client as unknown as { processID: number }).processID]))
+      } finally {
+        await asking.release().catch(() => undefined)
+      }
+    }
+  } catch {
+    // What can't be cancelled ends as its provider closes, or as the host stops the server.
+  }
+}
+
 export { NoGraphError, StatementError }
 export type { Rows, SqlStore, Written }
 
@@ -128,17 +264,19 @@ export async function readRows<T>(
 ): Promise<Rows<T>> {
   runsCypher(connection)
   if (statement.trim() === '') throw new StatementError('There is no statement to run.')
-  if (connection.type === 'POSTGRES' || connection.type === 'ORACLE' || connection.type === 'SQLITE') {
-    return runSqlCypher(sqlHost(connection.type, await providerFor(connection)), statement, parameters, limit, read, writes)
-  }
-  const provider = await providerFor(connection)
-  return connection.type === 'FALKORDB'
-    ? falkor(provider, statement, parameters, limit, read, writes)
-    : bolt(connection.type, provider, statement, parameters, limit, read, writes)
+  return aloft(connection.id, writes, async flight => {
+    if (connection.type === 'POSTGRES' || connection.type === 'ORACLE' || connection.type === 'SQLITE') {
+      return runSqlCypher(sqlHost(connection.type, await providerFor(connection), flight), statement, parameters, limit, read, writes)
+    }
+    const provider = await providerFor(connection)
+    return connection.type === 'FALKORDB'
+      ? falkor(provider, statement, parameters, limit, read, writes)
+      : bolt(connection.type, provider, statement, parameters, limit, read, writes)
+  })
 }
 
 /** A connection's store, for Cypher to be run on (see sqlRun.ts). */
-function sqlHost(type: SqlStore, provider: ConnectionProvider): SqlHost {
+function sqlHost(type: SqlStore, provider: ConnectionProvider, flight: Flight): SqlHost {
   // The graph Drivine's provider reads where the connection names none.
   const graph = provider.graphName ?? 'drivine'
   return {
@@ -147,7 +285,11 @@ function sqlHost(type: SqlStore, provider: ConnectionProvider): SqlHost {
     get edges() {
       return graphOf(type, graph).edges
     },
-    session: writes => sqlSession(type, provider, writes),
+    session: async writes => {
+      const session = await sqlSession(type, provider, writes)
+      flight.cancels.add(() => cancel(session, provider))
+      return guarded(session, flight)
+    },
     readOnly: session => readOnly(type, session),
     check: session => checkLayout(type, provider, session),
     refused: (e, writes) => sqlRefused(e, type, graph, writes),
@@ -165,18 +307,22 @@ const graphOf = (type: SqlStore, graph: string) =>
 export async function readSql(connection: Connection, text: string): Promise<unknown[]> {
   const type = connection.type
   if (type !== 'POSTGRES' && type !== 'ORACLE' && type !== 'SQLITE') throw new StatementError(`${DATABASE_NAMES[type] ?? type} doesn't take SQL.`)
-  const provider = await providerFor(connection)
-  const session = await sqlSession(type, provider)
-  try {
-    await readOnly(type, session)
-    await checkLayout(type, provider, session)
-    return await session.query<unknown>(new QuerySpecification<unknown>().withStatement({ text, language: 'SQL' }))
-  } catch (e) {
-    throw sqlRefused(e, type, provider.graphName ?? 'drivine')
-  } finally {
-    await session.rollbackTransaction().catch(() => undefined)
-    await session.release().catch(() => undefined)
-  }
+  return aloft(connection.id, false, async flight => {
+    const provider = await providerFor(connection)
+    const opened = await sqlSession(type, provider)
+    flight.cancels.add(() => cancel(opened, provider))
+    const session = guarded(opened, flight)
+    try {
+      await readOnly(type, session)
+      await checkLayout(type, provider, session)
+      return await session.query<unknown>(new QuerySpecification<unknown>().withStatement({ text, language: 'SQL' }))
+    } catch (e) {
+      throw sqlRefused(e, type, provider.graphName ?? 'drivine')
+    } finally {
+      await session.rollbackTransaction().catch(() => undefined)
+      await session.release().catch(() => undefined)
+    }
+  })
 }
 
 /** Drivine's SQL stores' providers: a connection that makes nothing in the graph, which `connect()` would. */

@@ -219,6 +219,27 @@ npm ci
 The app serves the studio on port 5187, as `npm run dev` does, so stop a dev server before opening it, or open it from
 a terminal with `PORT` set to another port. To update, `git pull`, `npm ci` and package again.
 
+## Hosted in a Desk app
+
+A Desk host, such as Worlds, can run the studio as one of its workspaces. It starts the standalone server with:
+
+- `DESK_SESSION_SECRET`: at least 32 random bytes, base64url, new each time it starts the server.
+- `DESK_WORKSPACE_ID`: the workspace's id.
+- `DESK_ORIGIN`: the origin it registered, `http://127.0.0.1:<port>`.
+- `HOSTNAME=127.0.0.1` and `PORT=<that port>`.
+
+The server refuses to start where only some of these are set, or where it would listen anywhere else. Hosted:
+
+- **Sign-in:** the host's preload gives the page a one-time token (`window.deskHost.token()`), which the page posts
+  to `/desk/session` for a cookie of the studio's own, `drivine-studio-session`. The server checks the token itself,
+  against the secret.
+- **Every `/api` route needs that cookie.** Every request's Host must be the registered origin's, port included,
+  and an Origin, where one is sent, must be that origin.
+- **Suspended,** the studio cancels the reads under way, closes its connections, and answers within a second whether
+  the host may stop it (`/api/desk/lifecycle`). A write under way is never cancelled: until it ends, the host may not.
+
+With none of these set, the studio is as it always was.
+
 ## Where it is going
 
 - Model files read straight from GitHub, with nothing built.

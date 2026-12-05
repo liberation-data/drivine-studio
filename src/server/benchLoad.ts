@@ -9,7 +9,7 @@ import { Dataset, LABELS, Scale, SCALES } from './benchData'
 import type { EdgeSet, Label } from './benchData'
 import { findConnection } from './connections'
 import type { Connection } from './connections'
-import { NoGraphError, providerFor, readRows, run, SQL_STORES } from './datasources'
+import { NoGraphError, providerFor, readRows, run, SQL_STORES, writing } from './datasources'
 import { readHomeFile, serially, writeHomeFile } from './home'
 
 /*
@@ -146,7 +146,8 @@ export async function beginLoad(
         if (connection.type === 'SQLITE') throw refuseSqlite(connection)
         if (!connection.allowWrites) throw refuseWrites(connection)
         job.now = 'Making the indexes'
-        await loadIn(job, connection, data)
+        // A write throughout, so that suspending the studio neither closes its connection nor lets it be stopped.
+        await writing(connection.id, () => loadIn(job, connection, data))
       })().catch((e: unknown) => {
         job.state = 'failed'
         job.error = e instanceof Error ? e.message : String(e)

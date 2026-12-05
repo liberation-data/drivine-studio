@@ -1,0 +1,204 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+
+/*
+ * Hosted mode: the studio as one workspace of a Desk host (Worlds, say), which starts it and signs the person in.
+ * Off unless the host starts the studio with all three of DESK_SESSION_SECRET, DESK_WORKSPACE_ID and DESK_ORIGIN; the
+ * studio run on its own never sets them, and is then exactly as it was.
+ *
+ * Once hosted, every /api route needs the session cookie, and every request's Host must be the registered origin's,
+ * port included (see proxy.ts). The cookie is had for a one-time token the host gives the page (see the /desk/session
+ * route), checked here against the secret the host started the studio with: nothing is asked of the host.
+ */
+
+type Env = Record<string, string | undefined>
+
+/** The host's settings, as it started the studio. */
+export interface Hosted {
+  /** The key both the host's tokens and the studio's cookies are signed with. Never logged, nor in an answer. */
+  readonly secret: Buffer
+  /** The workspace's id, which each token names. */
+  readonly workspace: string
+  /** The registered origin, as `http://127.0.0.1:54210`: each token names it, and so must each request. */
+  readonly origin: string
+  /** Its `host:port`, which each request's Host header must be. */
+  readonly host: string
+  /** Its port, which the studio must listen on. */
+  readonly port: string
+}
+
+/** Why the host's settings can't be served on: hosted mode half set up is refused, never run as standalone. */
+export class HostedMisconfigured extends Error {}
+
+export const SECRET = 'DESK_SESSION_SECRET'
+export const WORKSPACE = 'DESK_WORKSPACE_ID'
+export const ORIGIN = 'DESK_ORIGIN'
+
+/**
+ * The host's settings, or undefined where the studio runs on its own. Throws HostedMisconfigured where only some are
+ * set, or one is malformed, without saying what the secret is.
+ */
+export function hostedMode(env: Env = process.env): Hosted | undefined {
+  const set = [SECRET, WORKSPACE, ORIGIN].filter(name => (env[name] ?? '') !== '')
+  if (set.length === 0) return undefined
+  if (set.length < 3) {
+    throw new HostedMisconfigured(`Hosted mode needs ${SECRET}, ${WORKSPACE} and ${ORIGIN}; only ${set.join(', ')} ${set.length === 1 ? 'is' : 'are'} set.`)
+  }
+  const encoded = env[SECRET] as string
+  const secret = BASE64URL.test(encoded) ? Buffer.from(encoded, 'base64url') : Buffer.alloc(0)
+  if (secret.length < 32) throw new HostedMisconfigured(`${SECRET} must be at least 32 bytes, base64url without padding.`)
+  let url: URL
+  try {
+    url = new URL(env[ORIGIN] as string)
+  } catch {
+    throw new HostedMisconfigured(`${ORIGIN} is not an origin.`)
+  }
+  // Loopback only, over http, and an origin alone: the host registers nothing else (Desk refuses any other).
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.port === '' || url.origin !== env[ORIGIN]) {
+    throw new HostedMisconfigured(`${ORIGIN} must be http://127.0.0.1:<port>, not ${env[ORIGIN]}.`)
+  }
+  return { secret, workspace: env[WORKSPACE] as string, origin: url.origin, host: url.host, port: url.port }
+}
+
+/** base64url without padding, as every part of a token and the secret are. */
+const BASE64URL = /^[A-Za-z0-9_-]+$/
+
+/** The longest token taken: anything longer is refused before any of it is read. */
+export const TOKEN_MAX = 1024
+
+/** How far ahead a token's expiry may be: the host makes each valid for 60 seconds. */
+export const TOKEN_LIFE_MS = 60_000
+
+const mac = (secret: Buffer, text: string): Buffer => createHmac('sha256', secret).update(text).digest()
+
+/** Whether a base64url MAC is the one expected, compared in constant time. */
+const macMatches = (expected: Buffer, given: string): boolean => {
+  if (!BASE64URL.test(given)) return false
+  const bytes = Buffer.from(given, 'base64url')
+  return bytes.length === expected.length && timingSafeEqual(bytes, expected)
+}
+
+/** What a request that brings a token says of itself: its Origin and Host headers. */
+export interface Presented {
+  readonly origin: string | null
+  readonly host: string | null
+}
+
+/**
+ * The nonces of tokens taken, each kept until its token expires, so that none is taken twice. In memory: that is
+ * enough only because the host starts the studio with a new secret each time, so a token from before a restart can't
+ * be taken after it either.
+ */
+export class Nonces {
+  private readonly seen = new Map<string, number>()
+
+  /** Whether the nonce was taken before; records it until `expires` where it was not. */
+  taken(nonce: string, expires: number, now: number): boolean {
+    for (const [n, e] of this.seen) if (e <= now) this.seen.delete(n)
+    if (this.seen.has(nonce)) return true
+    this.seen.set(nonce, expires)
+    return false
+  }
+
+  get size(): number {
+    return this.seen.size
+  }
+}
+
+/**
+ * Checks a one-time token from the host (`v1.<payload>.<mac>`): undefined where it is good, or why not. The MAC is
+ * checked over the payload exactly as given, before the payload is parsed; the nonce is recorded only once everything
+ * else holds. Why not never repeats the token, nor the secret.
+ */
+export function tokenRefused(token: unknown, hosted: Hosted, presented: Presented, nonces: Nonces, now: number = Date.now()): string | undefined {
+  if (typeof token !== 'string' || token.length > TOKEN_MAX) return 'The token is not one the host gives.'
+  const parts = token.split('.')
+  const [version, payload, given] = parts
+  if (parts.length !== 3 || version !== 'v1' || payload === undefined || given === undefined || !BASE64URL.test(payload)) {
+    return 'The token is not one the host gives.'
+  }
+  if (!macMatches(mac(hosted.secret, `v1.${payload}`), given)) return 'The token is not signed by the host.'
+  let claims: unknown
+  try {
+    claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'))
+  } catch {
+    return 'The token is not one the host gives.'
+  }
+  const { w, o, e, n } = (typeof claims === 'object' && claims !== null ? claims : {}) as Record<string, unknown>
+  if (typeof w !== 'string' || typeof o !== 'string' || typeof e !== 'number' || typeof n !== 'string' || !BASE64URL.test(n)) {
+    return 'The token is not one the host gives.'
+  }
+  if (w !== hosted.workspace) return 'The token is for another workspace.'
+  if (o !== hosted.origin || presented.origin !== hosted.origin) return 'The token is for another origin.'
+  if (presented.host !== hosted.host) return 'The request came to another host.'
+  if (e <= now || e - now > TOKEN_LIFE_MS) return 'The token has expired.'
+  if (nonces.taken(n, e, now)) return 'The token was used already.'
+  return undefined
+}
+
+/** The studio's session cookie: its own name, as cookies on 127.0.0.1 reach every port's backend. */
+export const SESSION_COOKIE = 'drivine-studio-session'
+
+/**
+ * A new session's cookie value: a random id and its MAC, so any route can check it without a store. A new secret,
+ * at each start, ends every session from before.
+ */
+export function newSession(hosted: Hosted): string {
+  const id = randomBytes(16).toString('base64url')
+  return `${id}.${mac(hosted.secret, `session.${id}`).toString('base64url')}`
+}
+
+/** Whether a cookie value is a session of this studio's, as started. */
+export function isSession(value: string | undefined, hosted: Hosted): boolean {
+  if (value === undefined || value.length > 128) return false
+  const [id, given, ...rest] = value.split('.')
+  if (id === undefined || given === undefined || rest.length > 0 || !BASE64URL.test(id)) return false
+  return macMatches(mac(hosted.secret, `session.${id}`), given)
+}
+
+/** The Set-Cookie header for a session: HttpOnly, SameSite=Strict, the whole origin's. Gone when the browser closes. */
+export const sessionCookie = (value: string): string => `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict`
+
+/**
+ * Why the server can't be started hosted, or undefined where it can: the host must have it listen on 127.0.0.1 and
+ * the registered origin's port. Next's standalone server binds $HOSTNAME (all interfaces where unset) and $PORT.
+ */
+export function listeningRefused(hosted: Hosted, env: Env = process.env): string | undefined {
+  if (env.HOSTNAME !== '127.0.0.1') return `Hosted, the studio listens on 127.0.0.1 only: HOSTNAME is ${env.HOSTNAME ?? 'not set'}.`
+  if (env.PORT !== hosted.port) return `Hosted, the studio listens on ${ORIGIN}'s port ${hosted.port}: PORT is ${env.PORT ?? 'not set'}.`
+  return undefined
+}
+
+/** What the gate needs of a request. */
+export interface Arriving {
+  readonly path: string
+  readonly host: string | null
+  readonly origin: string | null
+  readonly cookie: string | undefined
+}
+
+/** A request the gate refuses: its status and why. */
+export interface Refusal {
+  readonly status: number
+  readonly error: string
+}
+
+/**
+ * What the studio does with each request before any route sees it (proxy.ts): nothing, run on its own. Hosted, the
+ * Host must be the registered origin's `host:port`, against DNS rebinding and other ports; an Origin, where one is
+ * sent, must be the registered origin; and every /api route needs the session cookie. The page, and /desk/session,
+ * which gives the cookie, need none. Hosted mode half set up refuses everything.
+ */
+export function gate(request: Arriving, env: Env = process.env): Refusal | undefined {
+  let hosted: Hosted | undefined
+  try {
+    hosted = hostedMode(env)
+  } catch (e) {
+    return { status: 500, error: e instanceof Error ? e.message : String(e) }
+  }
+  if (hosted === undefined) return undefined
+  if (request.host !== hosted.host) return { status: 403, error: `The studio answers to ${hosted.host} only.` }
+  if (request.origin !== null && request.origin !== hosted.origin) return { status: 403, error: 'The studio answers only its own pages.' }
+  const api = request.path === '/api' || request.path.startsWith('/api/')
+  if (api && !isSession(request.cookie, hosted)) return { status: 401, error: 'Sign in through the host: this session is not one the studio gave.' }
+  return undefined
+}

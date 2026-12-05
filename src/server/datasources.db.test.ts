@@ -6,7 +6,7 @@ import { GenericContainer, Wait } from 'testcontainers'
 import type { StartedTestContainer } from 'testcontainers'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Connection } from './connections'
-import { check, forget, NoGraphError, readRows, readSql, run, StatementError } from './datasources'
+import { check, forget, NoGraphError, readRows, readSql, run, StatementError, suspend, SUSPEND_GRACE_MS } from './datasources'
 import * as sqlCypherModule from './sqlCypher'
 
 // Its functions, so that one can be replaced: an ES module's own can't be.
@@ -219,6 +219,31 @@ function onSqlStore(
     it('answers a test', async () => {
       expect((await check(connection)).milliseconds).toBeGreaterThanOrEqual(0)
     })
+
+    // Minutes of work: Oracle's pool would wait for it to end before closing, were it not cancelled.
+    const long = type === 'POSTGRES'
+      ? 'SELECT count(*) AS c FROM generate_series(1, 100000000) a, generate_series(1, 100000000) b'
+      : 'SELECT count(*) AS c FROM all_objects a, all_objects b, (SELECT LEVEL FROM dual CONNECT BY LEVEL <= 50)'
+    const outcome = (reading: Promise<unknown>) =>
+      reading.then(() => 'finished', (e: unknown) => `failed: ${e instanceof Error ? e.message : String(e)}`)
+    /** How the read ended within 5 s of now: minutes sooner than it would have, uncancelled. */
+    const within = (ended: Promise<string>) => Promise.race([ended, new Promise(resolve => setTimeout(() => resolve('still running'), 5_000))])
+
+    it.each([
+      // Its connection opened, and its statement long under way: the database is asked to cancel it.
+      ['under way', 4_000, /^failed: The studio was suspended/],
+      // Its connection still being opened: nothing of it is sent after.
+      ['not yet sent', 0, /^failed: The studio was suspended/],
+    ] as const)('cancels a long read %s as the studio is suspended, answers within the grace, and opens the connection again after', async (_, after, failure) => {
+      await forget(connection.id)
+      const reading = outcome(readSql(connection, long))
+      await new Promise(resolve => setTimeout(resolve, after))
+      const started = performance.now()
+      expect(await suspend()).toEqual({ stoppable: true })
+      expect(performance.now() - started).toBeLessThan(SUSPEND_GRACE_MS + 500)
+      expect(await within(reading)).toMatch(failure)
+      expect(await counts()).toHaveLength(1)
+    }, 60_000)
 
     it('gives the nodes and relationships a statement returns, with their ids, labels and ends, as a graph', async () => {
       const result = await run(connection, 'MATCH (p:Person)-[r:ACTED_IN]->(m:Movie) RETURN p, r, m ORDER BY p.name')

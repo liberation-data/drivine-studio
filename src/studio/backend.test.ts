@@ -48,7 +48,8 @@ describe('the page’s requests', () => {
     const pages = (dir: string) => readdirSync(dir, { recursive: true, encoding: 'utf8' }).map(it => join(dir, it))
     const app = join(__dirname, '../app')
     const files = [...pages(__dirname), ...pages(app).filter(it => !it.startsWith(join(app, 'api')))]
-      .filter(it => /\.(tsx?|css)$/.test(it) && !/\.test\./.test(it) && it !== join(__dirname, 'backend.ts'))
+      // hosted.ts is the server's way in where a host signs the page in: backend.ts asks through it.
+      .filter(it => /\.(tsx?|css)$/.test(it) && !/\.test\./.test(it) && it !== join(__dirname, 'backend.ts') && it !== join(__dirname, 'hosted.ts'))
     expect(files.length).toBeGreaterThan(30)
     expect(files).toEqual(expect.arrayContaining([join(app, 'layout.tsx'), join(__dirname, 'studio.css')]))
     expect(files.filter(it => around(readFileSync(it, 'utf8')))).toEqual([])
