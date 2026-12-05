@@ -68,3 +68,15 @@ describe('proxy', () => {
     expect(await answer.text()).not.toContain(HOSTED.DESK_SESSION_SECRET)
   })
 })
+
+describe('the proxy, hosted, on each spelling of an /api path', () => {
+  it.each([
+    '/%61pi/connections', '/api%2Fconnections', '/api/../api/connections', '/%2561pi/connections', '/x/../api/connections',
+    '/x/%2e%2e/api/connections', '/./api/connections', '/API/connections', '/api%5Cconnections', '/%2Fapi/connections', '/x/..%2Fapi/connections',
+  ])('refuses %s without the cookie', path => {
+    Object.assign(process.env, HOSTED)
+    const answer = proxy(request(`${ORIGIN}${path}`))
+    expect(passed(answer)).toBe(false)
+    expect(answer.status).toBe(401)
+  })
+})

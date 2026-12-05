@@ -2,6 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
   gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
+  underApi,
 } from './hosted'
 import type { Hosted } from './hosted'
 
@@ -115,7 +116,7 @@ describe('tokenRefused', () => {
   })
 
   it.each([
-    ['another workspace', { w: 'worlds' }, FROM, 'The token is for another workspace.'],
+    ['another workspace', { w: 'another-workspace' }, FROM, 'The token is for another workspace.'],
     ['another origin', { o: 'http://127.0.0.1:54211' }, FROM, 'The token is for another origin.'],
     ['a request from another origin', {}, { ...FROM, origin: 'http://127.0.0.1:54211' }, 'The token is for another origin.'],
     ['a request with no origin', {}, { ...FROM, origin: null }, 'The token is for another origin.'],
@@ -215,5 +216,32 @@ describe('gate', () => {
     const refused = { status: 403, error: SIGN_IN_REFUSED }
     expect(gate(at('/desk/session', { host: '127.0.0.1:54211', origin: ORIGIN }), ENV)).toEqual(refused)
     expect(gate(at('/desk/session', { origin: 'https://example.com' }), ENV)).toEqual(refused)
+  })
+})
+
+/**
+ * Each spelling of an /api path that a request could carry. On the built,
+ * hosted server none reached a route without the cookie (see the PR): each was refused, a 404, or a 308 to the plain
+ * path. The gate needs the cookie for every one of them all the same, so a Next that routed one differently would
+ * still find it shut.
+ */
+const API_SPELLINGS = [
+  '/api', '/api/connections', '/%61pi/connections', '/api%2Fconnections', '//api/connections', '/api/../api/connections',
+  '/%2561pi/connections', '/x/../api/connections', '/x/%2e%2e/api/connections', '/./api/connections', '/API/connections',
+  '/api/connections/', '/api//connections', '/api%5Cconnections', '/%2Fapi/connections', '/x/..%2Fapi/connections',
+  '///api/connections', '/%41PI/connections', '/api%2fconnections', '/%E0%A4%A', '/api\\connections',
+]
+
+describe('underApi', () => {
+  it.each(API_SPELLINGS)('takes %s as an /api path', path => expect(underApi(path)).toBe(true))
+
+  it.each(['/', '/desk/session', '/_next/static/chunks/main-1a2b.js', '/apis', '/x/api', '/apiary/x', '/favicon.ico', '/desk/cow.png', '/x/../desk/session'])(
+    'takes %s as no /api path',
+    path => expect(underApi(path)).toBe(false),
+  )
+
+  it.each(API_SPELLINGS)('needs the cookie for %s, hosted', path => {
+    const env = { DESK_SESSION_SECRET: randomBytes(32).toString('base64url'), DESK_WORKSPACE_ID: 'w', DESK_ORIGIN: 'http://127.0.0.1:54210' }
+    expect(gate({ path, host: '127.0.0.1:54210', origin: null, cookie: undefined }, env)).toMatchObject({ status: 401 })
   })
 })

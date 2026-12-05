@@ -1,7 +1,7 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 /*
- * Hosted mode: the studio as one workspace of a Desk host (Worlds, say), which starts it and signs the person in.
+ * Hosted mode: the studio as one workspace of a Desk host, which starts it and signs the person in.
  * Off unless the host starts the studio with all three of DESK_SESSION_SECRET, DESK_WORKSPACE_ID and DESK_ORIGIN; the
  * studio run on its own never sets them, and is then exactly as it was.
  *
@@ -207,7 +207,32 @@ export function gate(request: Arriving, env: Env = process.env): Refusal | undef
   const signIn = request.path === '/desk/session'
   if (request.host !== hosted.host) return { status: 403, error: signIn ? SIGN_IN_REFUSED : `The studio answers to ${hosted.host} only.` }
   if (request.origin !== null && request.origin !== hosted.origin) return { status: 403, error: signIn ? SIGN_IN_REFUSED : 'The studio answers only its own pages.' }
-  const api = request.path === '/api' || request.path.startsWith('/api/')
+  const api = underApi(request.path)
   if (api && !isSession(request.cookie, hosted)) return { status: 401, error: 'Sign in through the host: this session is not one the studio gave.' }
   return undefined
+}
+
+/**
+ * Whether a path may reach an /api route, however it is spelt. Next routes on the path it is given, and today never
+ * sends `/%61pi/…`, `/API/…` or `/x/../api/…` to an /api route without first resolving it to `/api/…`, which the gate
+ * sees; but the gate doesn't rely on that. It decodes the path once, collapses repeated slashes, resolves `.` and `..`
+ * and ignores case before it matches, and takes a path it can't read plainly, or that hides a slash or backslash in
+ * an escape, as one: such paths name no page of the studio's, so they lose nothing by needing the cookie.
+ */
+export function underApi(path: string): boolean {
+  if (/%(2f|5c)/i.test(path)) return true
+  let decoded: string
+  try {
+    decoded = decodeURIComponent(path)
+  } catch {
+    return true
+  }
+  if (decoded.includes('%') || decoded.includes('\\')) return true
+  const segments: string[] = []
+  for (const segment of decoded.split('/')) {
+    if (segment === '' || segment === '.') continue
+    if (segment === '..') segments.pop()
+    else segments.push(segment)
+  }
+  return segments[0]?.toLowerCase() === 'api'
 }

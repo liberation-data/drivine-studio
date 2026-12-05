@@ -221,7 +221,7 @@ a terminal with `PORT` set to another port. To update, `git pull`, `npm ci` and 
 
 ## Hosted in a Desk app
 
-A Desk host, such as Worlds, can run the studio as one of its workspaces. It starts the standalone server with:
+A Desk host can run the studio as one of its workspaces. It starts the standalone server with:
 
 - `DESK_SESSION_SECRET`: at least 32 random bytes, base64url, new each time it starts the server.
 - `DESK_WORKSPACE_ID`: the workspace's id.
