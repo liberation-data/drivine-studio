@@ -179,6 +179,14 @@ html, body, #root { height: 100%; margin: 0; }
 /* CodeMirror, in place of the field: it fills the same room, and scrolls inside it. */
 .studio-editor-host { display: flex; flex-direction: column; min-height: 4.5em; }
 .studio-editor-host > .cm-editor { flex: 1; min-height: 0; }
+/* The SQL as typed, beside the editor: the editor keeps filling its side, and the SQL scrolls in its own. */
+.studio-live-split { flex: 1; min-height: 0; height: auto; }
+.studio-live-field { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.studio-live-sql { height: 100%; min-height: 0; overflow: auto; display: flex; flex-direction: column; border-inline-start: 1px solid var(--desk-rule); }
+.studio-live-sql .studio-sql { padding-block-start: 0; }
+.studio-live-sql .studio-hint { padding: var(--desk-space-3); }
+/* Of an earlier text, while the newer compiles: still read, but dimmed. */
+.studio-live-sql-stale { opacity: 0.6; transition: opacity 120ms ease-in; }
 /* Expanded: the editor has the window, and the edge and results wait out of sight. */
 .desk-split.studio-expanded[data-orientation] { grid-template-rows: minmax(0, 1fr); }
 .desk-split.studio-expanded > .desk-split-edge, .desk-split.studio-expanded > .desk-split-panel:last-child { display: none; }

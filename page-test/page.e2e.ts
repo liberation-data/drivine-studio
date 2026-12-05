@@ -183,7 +183,8 @@ test('writes, reads what was written, and goes back when told to', async ({ stud
 test('says what is wrong with a statement, and goes on', async ({ studio: page }) => {
   await open(page, 'Cypher')
   await cypher(page, 'MATCH (n RETURN n')
-  await expect(page.getByText(/^The statement is not Cypher, at line 1/)).toBeVisible({ timeout: 20_000 })
+  // The run's alert: the SQL beside the editor says it too, of what is typed.
+  await expect(page.getByRole('alert').getByText(/^The statement is not Cypher, at line 1/)).toBeVisible({ timeout: 20_000 })
   await cypher(page, 'MATCH p = ()-->() RETURN p')
   await expect(page.getByText(/A path is not a value/).first()).toBeVisible()
   await cypher(page, 'RETURN 9007199254740993 AS n')
@@ -201,10 +202,12 @@ const cat = async (page: Page) => {
 test('shows the SQL a statement ran as, to copy, and keeps it in sight for the next', async ({ studio: page }) => {
   await cat(page)
   await page.getByRole('tab', { name: 'SQL' }).click()
-  const sql = page.getByRole('region', { name: 'SQL on SQLite' })
+  // The results' tab, not the SQL beside the editor, which shows what is typed.
+  const tab = page.getByRole('tabpanel')
+  const sql = tab.getByRole('region', { name: 'SQL on SQLite' })
   await expect(sql).toContainText('studio_node')
-  await expect(page.locator('.studio-sql').getByRole('button', { name: 'Copy' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Parameters bound by name' })).toContainText('$_cy_params')
+  await expect(tab.locator('.studio-sql').getByRole('button', { name: 'Copy' })).toBeVisible()
+  await expect(tab.getByRole('region', { name: 'Parameters bound by name' })).toContainText('$_cy_params')
   // What is in the editor and not yet run is not what the tab shows.
   await editor(page).click()
   await page.keyboard.press('ControlOrMeta+a')
@@ -215,6 +218,37 @@ test('shows the SQL a statement ran as, to copy, and keeps it in sight for the n
   await expect(page.getByRole('tab', { name: 'SQL' })).toHaveAttribute('aria-selected', 'true')
   await expect(sql).not.toContainText('INSERT', { timeout: 20_000 })
   await expect(sql).toContainText('studio_node')
+})
+
+test('shows beside the editor the SQL what is typed compiles to, before it is run, and why it does not', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  const typed = page.getByRole('region', { name: 'SQL as typed' })
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('MATCH (c:Cat) RETURN c.name AS name')
+  await expect(typed.getByRole('region', { name: 'SQL on SQLite' })).toContainText('studio_node')
+  // Nothing ran: no result yet.
+  await expect(page.getByText('Run a statement to see what it gives.')).toBeVisible()
+  // Unfinished, it is the compiler's refusal, in place of the SQL.
+  await page.keyboard.insertText(' ORDER BY')
+  await expect(typed.getByText('Not compiled to SQL for SQLite')).toBeVisible()
+  await expect(typed.getByRole('region', { name: 'SQL on SQLite' })).toHaveCount(0)
+  // Parameters that are not JSON say so.
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('MATCH (c:Cat {name: $name}) RETURN c')
+  await page.getByRole('radio', { name: /^Parameters/ }).click()
+  await editor(page).click()
+  await page.keyboard.insertText('{"name": ')
+  await expect(typed.getByText(/^The parameters are not JSON/)).toBeVisible()
+  await page.keyboard.insertText('"Tom"}')
+  await expect(typed.getByRole('region', { name: 'Parameters bound by name' })).toContainText('Tom')
+  // Off, it is gone, and stays off.
+  await page.getByRole('switch', { name: 'SQL as you type' }).click()
+  await expect(typed).toHaveCount(0)
+  await page.reload()
+  await open(page, 'Cypher')
+  await expect(page.getByRole('switch', { name: 'SQL as you type' })).not.toBeChecked()
+  await expect(page.getByRole('region', { name: 'SQL as typed' })).toHaveCount(0)
 })
 
 test('a statement that never ends is stopped, and the graph goes back, said', async ({ studio: page }) => {
@@ -232,7 +266,8 @@ test('Enter in the rows to read stops nothing, and the notice is in a region tha
   await open(page, 'Cypher')
   await cypher(page, 'RETURN 1 AS one')
   await ran(page)
-  expect(await page.locator('[role="status"]:empty').count()).toBe(1)
+  // Leaving out the SQL beside the editor, whose Copy has a status of its own.
+  expect(await page.locator('[role="status"]:empty:not(.studio-live-sql *)').count()).toBe(1)
   await cypher(page, ENDLESS)
   await expect(page.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
   await page.getByLabel('Rows to read, at most').press('Enter')

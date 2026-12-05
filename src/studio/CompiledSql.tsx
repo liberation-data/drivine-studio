@@ -32,7 +32,11 @@ export function CompiledSqlView({ connection, statement, parameters }: {
 
   if (shown.state === 'compiling') return <div className="studio-hint"><Spinner label="Compiling the statement" size="small" /></div>
   if (shown.state === 'failed') return <div className="studio-hint"><p className="studio-failure" role="alert">{shown.message}</p></div>
-  const { compiled } = shown
+  return <CompiledSqlBody compiled={shown.compiled} />
+}
+
+/** What a statement compiles to, as given: shown by the results' SQL tab, and beside the editor as it is typed. */
+export function CompiledSqlBody({ compiled }: { compiled: CompiledSql }) {
   if ('native' in compiled) {
     const name = DATABASE_NAMES[compiled.native] ?? compiled.native
     return (
