@@ -8,8 +8,8 @@ type Shown = { state: 'compiling' } | { state: 'compiled'; compiled: CompiledSql
 /**
  * What a statement is run as on the connection: on Postgres, Oracle and SQLite, the SQL Drivine compiles it to, with
  * what runs first and the parameters bound by name, or the compiler's refusal in its words; on a graph engine, that it
- * runs the Cypher itself. Nothing is run. The results' SQL tab shows the statement that was run; anything that compiles
- * as the statement is typed can show this too.
+ * runs the Cypher itself. Nothing is run. The results' SQL tab shows the statement that was run; the SQL beside the
+ * editor, compiled as it is typed, shows what it is given with CompiledSqlBody (LiveSql.tsx).
  */
 export function CompiledSqlView({ connection, statement, parameters }: {
   connection: string
@@ -32,7 +32,11 @@ export function CompiledSqlView({ connection, statement, parameters }: {
 
   if (shown.state === 'compiling') return <div className="studio-hint"><Spinner label="Compiling the statement" size="small" /></div>
   if (shown.state === 'failed') return <div className="studio-hint"><p className="studio-failure" role="alert">{shown.message}</p></div>
-  const { compiled } = shown
+  return <CompiledSqlBody compiled={shown.compiled} />
+}
+
+/** What a statement compiles to, as given: shown by the results' SQL tab, and beside the editor as it is typed. */
+export function CompiledSqlBody({ compiled }: { compiled: CompiledSql }) {
   if ('native' in compiled) {
     const name = DATABASE_NAMES[compiled.native] ?? compiled.native
     return (

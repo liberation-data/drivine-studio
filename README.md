@@ -112,6 +112,10 @@ written into it, or why the compiler refuses it, in its words; on a graph engine
 itself. It is the statement as Drivine compiles it, not the one the studio wraps it in to read each node whole (see
 below).
 
+On Postgres, Oracle and SQLite, **SQL as you type** shows the same beside the editor for what is typed, compiled again
+each time typing pauses, without running it: the compiler's refusal while a statement is unfinished, or why the
+parameters can't be read. It only compiles, on the studio's server or in the page, and is on until turned off.
+
 The editor draws Cypher in colour, and completes labels and relationship types after a colon, property keys after a
 dot or in a map, and Cypher's own words. The names are the connection's graph's, read only: on Neo4j and FalkorDB
 from what they keep (`db.labels()` and the others), on Memgraph and Neptune from a sample of 10,000 nodes and

@@ -15,6 +15,8 @@ import { MAX_3D_NODES, fits3D, shownDepth } from './graph3d'
 import type { Depth } from './graph3d'
 import { Inspector } from './Inspector'
 import { CompiledSqlView } from './CompiledSql'
+import { LiveSql } from './LiveSql'
+import { compilesToSql, useLiveCompile } from './liveCompile'
 import { page } from './backend'
 import { cellText, graphOf, parametersOf, withConnections, writtenText } from './results'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
@@ -54,6 +56,7 @@ const remember = (key: string, value: string) => {
 const STATEMENT = 'drivine-studio.cypher.statement'
 const PARAMETERS = 'drivine-studio.cypher.parameters'
 const CONNECT = 'drivine-studio.cypher.connect'
+const LIVE_SQL = 'drivine-studio.cypher.live-sql'
 
 export function Cypher() {
   const { connection, pendingCypher, takeCypher, savedQuery } = useStudio()
@@ -256,8 +259,44 @@ export function Cypher() {
     remember(DEPTH_KEY, next)
   }
 
+  /*
+   * Beside the editor, on a store whose statements compile to SQL, the SQL what is typed compiles to, kept current as
+   * it is typed: on by default, and remembered. It only compiles; nothing it shows is run.
+   */
+  const [liveOn, setLiveOnNow] = useState(() => remembered(LIVE_SQL, 'on') === 'on')
+  const setLiveOn = (on: boolean) => {
+    setLiveOnNow(on)
+    remember(LIVE_SQL, on ? 'on' : 'off')
+  }
+  const compiles = compilesToSql(connection?.type)
+  const showLive = liveOn && compiles && size !== 'line'
+  const typed = useLiveCompile(showLive && connection ? { connection: connection.id, statement, parameters } : null)
+
   const given = parameters.trim() !== ''
   const firstLine = statement.split('\n').find(line => line.trim() !== '')?.trim() ?? ''
+
+  const field = pane === 'statement' ? (
+        <>
+          {/* The editor fills what the edge below leaves it, so it is sized by dragging the edge, not by a corner of its own. */}
+          <Suspense
+            fallback={
+              <textarea id="studio-statement" aria-label="Statement" className="desk-input studio-editor studio-statement" spellCheck={false} value={statement} onChange={e => setStatement(e.target.value)} onKeyDown={keys} />
+            }
+          >
+            <CypherEditor key="statement" id="studio-statement" label="Statement" language="cypher" value={statement} onChange={setStatement} onRun={text => execute({ statement: text })} schema={schema} />
+          </Suspense>
+        </>
+      ) : (
+        <>
+          <Suspense
+            fallback={
+              <textarea id="studio-parameters" aria-label="Parameters, as a JSON object" className="desk-input studio-editor studio-statement" spellCheck={false} placeholder={'Parameters, as a JSON object:\n{"name": "Ada"}'} value={parameters} onChange={e => setParameters(e.target.value)} onKeyDown={keys} />
+            }
+          >
+            <CypherEditor key="parameters" id="studio-parameters" label="Parameters, as a JSON object" language="json" value={parameters} onChange={setParameters} onRun={text => execute({ parameters: text })} placeholder={'Parameters, as a JSON object:\n{"name": "Ada"}'} />
+          </Suspense>
+        </>
+      )
 
   const editor = (
     <form className="studio-query studio-query-fill" onSubmit={submit} aria-label="Cypher">
@@ -281,6 +320,11 @@ export function Cypher() {
         {savedAs && <span className="studio-saved-as desk-text-small desk-text-muted" title="The saved query this is">{savedAs.name}</span>}
         {savedNote && <span className="desk-text-small studio-ok" role="status">{savedNote}</span>}
         <span className="desk-grow" />
+        {compiles && (
+          <span className="studio-live desk-text-small" title="Show beside the editor the SQL the statement compiles to, as it is typed, without running it">
+            <Toggle label="SQL as you type" checked={liveOn} onChange={setLiveOn} />
+          </span>
+        )}
         {run.state === 'running' && <Spinner label="Running" size="small" />}
         <span className="studio-query-word desk-text-small desk-text-muted">at most</span>
         <span className="studio-limit">
@@ -296,27 +340,12 @@ export function Cypher() {
         <button type="button" className="studio-statement-line desk-text-small" onClick={() => setSize('split')} title="Show the editor">
           {firstLine || 'No statement yet'}
         </button>
-      ) : pane === 'statement' ? (
-        <>
-          {/* The editor fills what the edge below leaves it, so it is sized by dragging the edge, not by a corner of its own. */}
-          <Suspense
-            fallback={
-              <textarea id="studio-statement" aria-label="Statement" className="desk-input studio-editor studio-statement" spellCheck={false} value={statement} onChange={e => setStatement(e.target.value)} onKeyDown={keys} />
-            }
-          >
-            <CypherEditor key="statement" id="studio-statement" label="Statement" language="cypher" value={statement} onChange={setStatement} onRun={text => execute({ statement: text })} schema={schema} />
-          </Suspense>
-        </>
+      ) : showLive ? (
+        <Split side={<LiveSql live={typed} />} at="end" size={360} min={220} max="70%" remember="drivine-studio.cypher.live-sql" label="Resize the SQL as typed" className="studio-live-split">
+          <div className="studio-live-field">{field}</div>
+        </Split>
       ) : (
-        <>
-          <Suspense
-            fallback={
-              <textarea id="studio-parameters" aria-label="Parameters, as a JSON object" className="desk-input studio-editor studio-statement" spellCheck={false} placeholder={'Parameters, as a JSON object:\n{"name": "Ada"}'} value={parameters} onChange={e => setParameters(e.target.value)} onKeyDown={keys} />
-            }
-          >
-            <CypherEditor key="parameters" id="studio-parameters" label="Parameters, as a JSON object" language="json" value={parameters} onChange={setParameters} onRun={text => execute({ parameters: text })} placeholder={'Parameters, as a JSON object:\n{"name": "Ada"}'} />
-          </Suspense>
-        </>
+        field
       )}
     </form>
   )
