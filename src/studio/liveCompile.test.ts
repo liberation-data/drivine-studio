@@ -153,6 +153,17 @@ describe('LiveCompiler', () => {
     expect(last()).toEqual({ state: 'compiling' })
   })
 
+  it('on another connection, shows none of the one before, even dimmed', async () => {
+    const { compile, requests } = compiler()
+    const live = new LiveCompiler(l => shown.push(l), compile)
+    live.ask(asked('MATCH (n) RETURN n'))
+    vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS)
+    requests[0]!.answer(sql('of c'))
+    await vi.runAllTimersAsync()
+    live.ask({ ...asked('MATCH (n) RETURN n'), connection: 'd' })
+    expect(last()).toEqual({ state: 'compiling' })
+  })
+
   it('a timer still waiting is cleared by stop, so nothing is asked', () => {
     const { compile } = compiler()
     const live = new LiveCompiler(l => shown.push(l), compile)

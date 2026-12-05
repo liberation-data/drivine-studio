@@ -44,6 +44,8 @@ export class LiveCompiler {
   private timer: ReturnType<typeof setTimeout> | undefined
   private controller: AbortController | undefined
   private last: string | undefined
+  // The connection what is shown was asked on: another's SQL is not shown, even dimmed, in place of this one's.
+  private on: string | undefined
 
   constructor(
     private readonly shown: (live: Live) => void,
@@ -57,8 +59,10 @@ export class LiveCompiler {
     if (key === this.last) return
     this.last = key
     this.cancel()
+    const same = asked.connection === this.on
+    this.on = asked.connection
     if (asked.statement.trim() === '') return this.show({ state: 'empty' })
-    if (this.live.state !== 'empty' && this.live.state !== 'compiling') this.show({ ...this.live, stale: true })
+    if (same && this.live.state !== 'empty' && this.live.state !== 'compiling') this.show({ ...this.live, stale: true })
     else this.show({ state: 'compiling' })
     this.timer = setTimeout(() => this.send(asked), this.delay)
   }
@@ -70,6 +74,7 @@ export class LiveCompiler {
   stop(): void {
     this.cancel()
     this.last = undefined
+    this.on = undefined
     this.live = { state: 'empty' }
   }
 
