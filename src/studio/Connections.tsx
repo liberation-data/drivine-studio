@@ -11,6 +11,7 @@ import { addConnection, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStat
 import type { ConnectionInput, DatabaseType, StudioConnection } from './database'
 import { down, nameOf } from './connectionMenu'
 import { filePicker } from './nativeMenu'
+import { deskHost } from './hosted'
 import { useOnline } from './online'
 
 type Test = { state: 'testing' } | { state: 'passed'; milliseconds: number } | { state: 'failed'; message: string }
@@ -283,6 +284,14 @@ export function inputOf(draft: Draft): ConnectionInput {
   }
 }
 
+/**
+ * What the editor says under Allow writes, once it is on. Hosted, the world's connection only reads and can't be made to
+ * write: one that writes is the person's own, added beside it, and what it writes is theirs to answer for.
+ */
+export const writesWarning = (hosted: boolean): string =>
+  'Statements run in the Cypher window on this connection will change the database. Each is committed as it runs, and there is no undo.' +
+  (hosted ? ' This is your own connection, apart from the world\'s, which only reads: what it writes is at your own risk.' : '')
+
 /** How the last test went, after a connection's name: a tick and how long it took, or a cross. */
 function TestMark({ test }: { test: Test }) {
   if (test.state === 'testing') return <span className="studio-test desk-text-small desk-text-muted" role="status">Testing…</span>
@@ -377,6 +386,8 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
   // A file has no host, port, user or password, and is chosen in the desktop app's file picker, where there is one.
   const file = draft.type === 'SQLITE'
   const pickFile = useMemo(filePicker, [])
+  // Hosted, the world's connection only reads: one that writes is the person's own, and the warning says so.
+  const hosted = useMemo(() => deskHost() !== undefined, [])
   const isNew = editing === 'new'
   const hadPassword = !isNew && editing.hasPassword
   // One from the environment is the studio's to read, not to change: it is set where the studio was started.
@@ -524,10 +535,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
             />
           </div>
           {draft.allowWrites && (
-            <p className="studio-wide studio-warn desk-text-small" role="note">
-              Statements run in the Cypher window on this connection will change the database. Each is committed as it runs, and
-              there is no undo.
-            </p>
+            <p className="studio-wide studio-warn desk-text-small" role="note">{writesWarning(hosted)}</p>
           )}
         </fieldset>
         {problem && <p className="studio-bad desk-text-small" role="alert">{problem}</p>}

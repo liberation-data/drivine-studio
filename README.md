@@ -260,7 +260,11 @@ The host gives the studio the database to open in the variables it gives any app
 - `DRIVINE_STUDIO_CONNECTION_NAME`: what the Connections window calls it, as the world's name.
 
 That connection is first in Connections, and the studio opens on it until the person chooses another. It is fixed:
-the studio can't change or remove it, and it only reads. Its password stays on the server.
+the studio can't change or remove it, and its password stays on the server. It is read-only, and can't be made
+writable: it has no Allow writes, and no variable turns writes on.
+
+The person may add a connection of their own beside it, as anywhere, and allow writes on that one at their own risk:
+the Connections window says, as Allow writes is turned on, that it is their own connection, apart from the world's.
 
 A `DATABASE_TYPE` that isn't one of those, or the rest set so they can't be used (no host, a port that isn't a number
 from 1 to 65535, Postgres or Oracle without `DATABASE_NAME`, SQLite without the file's whole path), doesn't stop the

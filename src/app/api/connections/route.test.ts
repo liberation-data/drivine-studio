@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { hostedEachTest } from '../../../server/fixtures/hosted'
 import { DELETE, PUT } from './[id]/route'
 import { POST as TEST } from './[id]/test/route'
 import { GET, POST } from './route'
@@ -89,5 +90,24 @@ describe('the connections endpoints', () => {
     expect((await POST(request('POST', '', neo4j, foreign))).status).toBe(403)
     expect((await DELETE(request('DELETE', '/x', undefined, foreign), context('x'))).status).toBe(403)
     expect((await TEST(request('POST', '/x/test', undefined, foreign), context('x'))).status).toBe(403)
+  })
+})
+
+describe('the connections endpoints, hosted on a world\'s database', () => {
+  hostedEachTest()
+  beforeEach(() => {
+    Object.assign(process.env, { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PASSWORD: 'from-env', DRIVINE_STUDIO_ALLOW_WRITES: 'true' })
+  })
+
+  it('add the person\'s own connection, which may allow writes, beside the world\'s, which can\'t be made to', async () => {
+    const added = await POST(request('POST', '', { ...neo4j, allowWrites: true }))
+    expect(added.status).toBe(201)
+    const { id } = (await added.json()) as { id: string }
+    const [world, own] = (await (await GET(request('GET', ''))).json()) as Record<string, unknown>[]
+    expect(world).toMatchObject({ id: 'environment', source: 'environment' })
+    expect(world).not.toHaveProperty('allowWrites')
+    expect(own).toMatchObject({ id, source: 'studio', allowWrites: true })
+    expect((await PUT(request('PUT', '/environment', { ...neo4j, allowWrites: true }), context('environment'))).status).toBe(400)
+    expect((await (await GET(request('GET', ''))).json())[0]).not.toHaveProperty('allowWrites')
   })
 })

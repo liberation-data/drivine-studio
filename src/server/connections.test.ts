@@ -189,6 +189,24 @@ describe('the environment\'s connection', () => {
     })
   })
 
+  it('never allows writes, whatever else the environment sets, nor can it be changed to', async () => {
+    const world = { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PASSWORD: 'p' }
+    const asking = Object.fromEntries(
+      ['DRIVINE_STUDIO_ALLOW_WRITES', 'DATABASE_ALLOW_WRITES', 'ALLOW_WRITES', 'DATABASE_WRITES', 'allowWrites'].map(name => [name, 'true']),
+    )
+    expect(fromEnvironment({ ...world, ...asking })).not.toHaveProperty('allowWrites')
+    Object.assign(process.env, world, asking)
+    expect(await findConnection('environment')).not.toHaveProperty('allowWrites')
+    await expect(updateConnection('environment', validate({ ...neo4j, allowWrites: true }))).rejects.toThrow(ConnectionError)
+    expect(await findConnection('environment')).not.toHaveProperty('allowWrites')
+    // Nor by a hand-edited file naming one of its own 'environment': the environment's is the one found.
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    await mkdir(join(home, 'studio'), { recursive: true })
+    await writeFile(join(home, 'studio', 'connections.json'), JSON.stringify({ connections: [{ ...neo4j, id: 'environment', allowWrites: true }] }))
+    expect(await findConnection('environment')).toMatchObject({ source: 'environment', host: 'graph' })
+    expect(await findConnection('environment')).not.toHaveProperty('allowWrites')
+  })
+
   it('is absent when DATABASE_TYPE is not set', () => {
     expect(fromEnvironment({ DATABASE_HOST: 'graph' })).toBeUndefined()
   })
