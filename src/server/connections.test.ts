@@ -225,6 +225,7 @@ describe('environmentProblem', () => {
     ['a port that is not a number', { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: 'bolt' }, /port must be a whole number/],
     ['a port out of range', { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: '70000' }, /port must be a whole number/],
     ['Postgres without its database', { DATABASE_TYPE: 'POSTGRES', DATABASE_HOST: 'db' }, /Postgres database name/],
+    ['Oracle without its service', { DATABASE_TYPE: 'ORACLE', DATABASE_HOST: 'db' }, /Oracle service name/],
     ['a SQLite file not given whole', { DATABASE_TYPE: 'SQLITE', DATABASE_NAME: 'world.db' }, /whole path/],
   ])('says what validate says of %s, never the password', (_, env, said) => {
     const problem = environmentProblem({ ...env, DATABASE_USER: 'app', DATABASE_PASSWORD: PASSWORD })

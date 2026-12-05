@@ -803,7 +803,8 @@ function DatabasePicker({ legend, writes = false, note, footer, onChosen }: {
   // Graph Bench's data is not loaded into SQLite yet: see benchLoad.
   const unloadable = (c: StudioConnection) => writes && c.type === 'SQLITE'
   const why = (c: StudioConnection) =>
-    unloadable(c) ? 'not loaded into SQLite yet'
+    c.problem ? notNow(up[c.id], c.type, c.problem)
+      : unloadable(c) ? 'not loaded into SQLite yet'
       : writes && !c.allowWrites ? 'doesn’t allow writes' : notNow(up[c.id], c.type, c.problem)
   const usable = (c: StudioConnection) => !why(c)
   const chosen = (connections ?? []).filter(c => picked.has(c.id) && usable(c)).map(c => c.id)

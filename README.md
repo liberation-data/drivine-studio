@@ -264,8 +264,9 @@ the studio can't change or remove it, and it only reads. Its password stays on t
 
 A `DATABASE_TYPE` that isn't one of those, or the rest set so they can't be used (no host, a port that isn't a number
 from 1 to 65535, Postgres or Oracle without `DATABASE_NAME`, SQLite without the file's whole path), doesn't stop the
-studio. The server says what is wrong once as it starts, without the password, and the Connections window shows the
-same on the connection, as does each use of it; the connection menu and Bench say it can't be used as set. A database that isn't up yet is not a problem: the studio connects when it is first asked to.
+studio. Hosted, the server says what is wrong once as it starts, without the password. The Connections window shows the
+same on the connection, as does each use of it, and the connection menu and Bench say it can't be used as set. A
+database that isn't up yet is not a problem: the studio connects when it is first asked to.
 
 ## Where it is going
 
