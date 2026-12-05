@@ -1,7 +1,7 @@
 import { CompiledSqlBody } from './CompiledSql'
 import { DATABASE_NAMES } from './database'
 import type { StoreComparison } from './database'
-import { divergence } from './divergence'
+import { divergence, divergenceNote } from './divergence'
 
 /**
  * What a statement compiles to on each of Postgres, Oracle and SQLite: whether each compiles it, or refuses it in its
@@ -10,17 +10,13 @@ import { divergence } from './divergence'
  */
 export function StoreCompare({ comparison }: { comparison: StoreComparison }) {
   const parted = divergence(comparison)
-  const names = (stores: readonly (keyof typeof DATABASE_NAMES)[]) => stores.map(store => DATABASE_NAMES[store]).join(' and ')
   return (
     <div className="studio-compare">
       <p className="desk-text-small desk-text-muted">
         Compiled for each SQL store, and not run. Neo4j, Memgraph and FalkorDB aren&apos;t here: they run the Cypher itself.
       </p>
       {parted && (
-        <p className="studio-compare-parted desk-text-small" role="note">
-          Only {names(parted.compiling)} {parted.compiling.length === 1 ? 'compiles' : 'compile'} this: {names(parted.refusing.map(it => it.store))}{' '}
-          {parted.refusing.length === 1 ? 'refuses' : 'refuse'} it.
-        </p>
+        <p className="studio-compare-parted desk-text-small" role="note">{divergenceNote(parted)}</p>
       )}
       <ul className="studio-compare-stores" aria-label="Each store">
         {comparison.stores.map(it => (

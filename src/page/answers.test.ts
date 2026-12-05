@@ -253,6 +253,7 @@ describe('the page’s graph', () => {
     expect((await cypher('MATCH (c:Cat) RETURN count(c) AS c')).body).toMatchObject({ rows: [[{ kind: 'value', value: 0 }]] })
     expect((await compare({ statement: 'RETURN 1', parameters: [1] })).status).toBe(400)
     expect((await compare({ statement: 1 })).status).toBe(400)
+    expect(await compare({ connection: 'missing', statement: 'RETURN 1' })).toMatchObject({ status: 400, body: { error: 'There is no connection missing.' } })
   })
 
   it('is its one connection, which is up, and may be written to', async () => {

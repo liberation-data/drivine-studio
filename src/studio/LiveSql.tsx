@@ -6,7 +6,8 @@ import type { Live } from './liveCompile'
 /**
  * Beside the editor, the SQL what is typed compiles to, kept current as it is typed and never run: the compiler's
  * refusal in its words while the statement is unfinished, or why the parameters can't be read. What it shows of an
- * earlier text stays, dimmed, until the newer has compiled.
+ * earlier text stays, dimmed, until the newer has compiled. At its top it can instead compare the stores: the same
+ * text compiled for each of Postgres, Oracle and SQLite (StoreCompare.tsx).
  */
 export function LiveSql({ live, store, compare, onCompare }: {
   live: Live

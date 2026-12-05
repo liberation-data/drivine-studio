@@ -4,8 +4,9 @@ import { body, failure, foreign, refuse } from '../../../../../server/http'
 
 /**
  * What a statement compiles to on each of Postgres, Oracle and SQLite, which nothing runs and which needs no database:
- * see compareSql. A connection, where one is named, gives only its graph's name; with none, or a graph engine's, it is
- * the one Drivine reads where a connection names none.
+ * see compareSql. A connection, where one is named, gives only its graph's name, a graph engine's too, as Drivine would
+ * name its tables on a SQL store; with none, or a connection that names no graph, it is the one Drivine reads where a
+ * connection names none.
  */
 export async function POST(request: Request) {
   const refused = foreign(request)
