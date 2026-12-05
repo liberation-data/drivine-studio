@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionChoices, connectionInUse, nameOf, notNow } from './connectionMenu'
+import { connectionChoices, connectionInUse, down, nameOf, notNow } from './connectionMenu'
 import type { StudioConnection } from './database'
 
 const connection = (id: string, type: StudioConnection['type'] = 'NEO4J'): StudioConnection =>
@@ -41,6 +41,20 @@ describe('notNow', () => {
     expect([notNow(undefined, 'SQLITE'), notNow(false, 'SQLITE'), notNow(true, 'SQLITE')]).toEqual(['checking…', 'can’t be read', undefined])
     const [file] = connectionChoices([{ ...connection('file', 'SQLITE'), host: '', database: '/data/graph.db' }], { file: false }, undefined)
     expect(file).toMatchObject({ detail: 'SQLite · can’t be read', disabled: true })
+  })
+})
+
+describe('a connection from the environment that can\'t be used as set', () => {
+  const wrong = { ...connection('environment'), source: 'environment', problem: 'DATABASE_TYPE is NEO4J, but …' } as StudioConnection
+
+  it('says so, not that it isn\'t running or is being checked, in the menu, among those down, and in Bench', () => {
+    for (const up of [undefined, false]) {
+      const listed = connectionChoices([wrong, connection('a')], { a: true, ...(up === undefined ? {} : { environment: up }) }, 'environment')
+      expect(listed.map(c => c.connection.id)).toEqual(['a', 'environment'])
+      expect(listed[1]).toMatchObject({ detail: 'Neo4j · can’t be used as set', disabled: true, checked: true })
+      expect(notNow(up, wrong.type, wrong.problem)).toBe('can’t be used as set')
+    }
+    expect(down('NEO4J', wrong.problem)).toBe('can’t be used as set')
   })
 })
 

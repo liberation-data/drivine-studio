@@ -334,7 +334,7 @@ function ConnectionEntry({ connection: c, chosen, inUse, test, online, onChoose,
         {...target}
       >
         <span className="studio-entry-name">
-          <Led color={online === undefined ? 'off' : online ? 'green' : 'red'} label={online === undefined ? undefined : online ? 'Up' : down(c.type).replace(/^./, first => first.toUpperCase())} />
+          <Led color={online === undefined ? 'off' : online ? 'green' : 'red'} label={online === undefined ? undefined : online ? 'Up' : down(c.type, c.problem).replace(/^./, first => first.toUpperCase())} />
           {c.name}
           {test && test.state !== 'testing' && (
             <span className={test.state === 'passed' ? 'studio-test-passed' : 'studio-bad'} aria-label={test.state === 'passed' ? 'Connected' : 'Failed'}>

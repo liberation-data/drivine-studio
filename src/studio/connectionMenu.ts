@@ -24,13 +24,14 @@ export const nameOf = (type: DatabaseType): string => DATABASE_NAMES[type] ?? ty
 /**
  * What a connection that doesn't answer is. A SQLite file is not a server, so it isn't "not running": its test fails
  * where there is no file at the path, no graph in it, or it is not SQLite's, which the lamp, knowing only up or down,
- * says at once.
+ * says at once. The environment's, with a problem, is set wrong, not down: its test fails for that whether it runs or not.
  */
-export const down = (type: DatabaseType): string => (type === 'SQLITE' ? 'can’t be read' : 'not running')
+export const down = (type: DatabaseType, problem?: string): string =>
+  problem ? 'can’t be used as set' : type === 'SQLITE' ? 'can’t be read' : 'not running'
 
 /** Why a connection can't be chosen now, as Bench's pickers say it, or undefined when it can. */
-export const notNow = (up: boolean | undefined, type: DatabaseType): string | undefined =>
-  up === undefined ? 'checking…' : up ? undefined : down(type)
+export const notNow = (up: boolean | undefined, type: DatabaseType, problem?: string): string | undefined =>
+  problem ? down(type, problem) : up === undefined ? 'checking…' : up ? undefined : down(type)
 
 /**
  * The connections the menu lists: those that are up, or still being tried, first, then those that are down, greyed
@@ -41,11 +42,11 @@ export function connectionChoices(
   up: Readonly<Record<string, boolean>>,
   inUse: string | undefined,
 ): ConnectionChoice[] {
-  const rank = (c: StudioConnection) => (up[c.id] === false ? 1 : 0)
+  const rank = (c: StudioConnection) => (up[c.id] === false || c.problem ? 1 : 0)
   return [...connections]
     .sort((a, b) => rank(a) - rank(b))
     .map(connection => {
-      const why = notNow(up[connection.id], connection.type)
+      const why = notNow(up[connection.id], connection.type, connection.problem)
       return {
         connection,
         detail: why ? `${nameOf(connection.type)} · ${why}` : nameOf(connection.type),
