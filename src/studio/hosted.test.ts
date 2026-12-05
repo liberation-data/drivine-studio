@@ -88,3 +88,36 @@ describe('the server, run on its own', () => {
     vi.unstubAllGlobals()
   })
 })
+
+describe('a session the server no longer knows', () => {
+  it('has the page loaded again for a new token, but not twice within a minute', async () => {
+    vi.resetModules()
+    const { hostedFetch } = await import('./hosted')
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(null, { status: path === '/desk/session' ? 204 : 401 })))
+    const stored = new Map<string, string>()
+    vi.stubGlobal('sessionStorage', { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => stored.set(k, v) })
+    const reload = vi.fn()
+    vi.stubGlobal('location', { reload })
+    const host = { token: async () => 'v1.a.b' }
+    expect((await hostedFetch(host, '/api/connections')).status).toBe(401)
+    expect((await hostedFetch(host, '/api/connections')).status).toBe(401)
+    expect(reload).toHaveBeenCalledTimes(1)
+    vi.unstubAllGlobals()
+  })
+})
+
+describe('the server, hosted', () => {
+  it("is asked through the host's sign-in, where the host lends the page deskHost", async () => {
+    vi.resetModules()
+    const { server } = await import('./backend')
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+      calls.push(path)
+      return path === '/desk/session' ? new Response(null, { status: 204 }) : Response.json([])
+    }))
+    vi.stubGlobal('deskHost', { token: async () => 'v1.a.b' })
+    await server.ask('/api/connections', { method: 'GET' })
+    expect(calls).toEqual(['/desk/session', '/api/connections'])
+    vi.unstubAllGlobals()
+  })
+})

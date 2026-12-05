@@ -660,6 +660,27 @@ describe('suspend', () => {
     await forget('suspend-late-writer')
   })
 
+  it("cancels each read's statement before it closes the providers, and never a write's", async () => {
+    const reader = await providerFor(connection('suspend-cancel'))
+    const said: string[] = []
+    vi.spyOn(reader, 'end').mockImplementation(async () => void said.push('closed'))
+    const flights = (globalThis as unknown as { drivineStudioFlights: { flights: Set<Flight> } }).drivineStudioFlights.flights
+    const flight = (writes: boolean): Flight =>
+      ({ connection: writes ? 'suspend-cancel-writer' : 'suspend-cancel', writes, cancels: new Set([async () => void said.push(writes ? 'write cancelled' : 'read cancelled')]), cancelled: false, ended: Promise.resolve() })
+    const read = flight(false)
+    const write = flight(true)
+    flights.add(read).add(write)
+    try {
+      expect(await suspend({ grace: 10 })).toEqual({ stoppable: false })
+    } finally {
+      flights.delete(read)
+      flights.delete(write)
+    }
+    expect(said).toEqual(['read cancelled', 'closed'])
+    expect(read.cancelled).toBe(true)
+    expect(write.cancelled).toBe(false)
+  })
+
   it('counts a write that failed as ended', async () => {
     await expect(writing('suspend-failed', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
     expect(await suspend({ untilWritten: true, grace: 10 })).toEqual({ stoppable: true })
