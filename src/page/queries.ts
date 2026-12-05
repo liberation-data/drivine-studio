@@ -1,8 +1,9 @@
 import { EXTENSION, fileOf, folderOf, QueryError, within } from '../server/queryRules'
 import type { QueryFolder, QueryInput, QueryShelf, SavedQuery } from '../server/queryRules'
 import type { Kept } from './kept'
+import { examples } from './examples'
 
-/** Saved queries as the server keeps them (server/queries.ts), in the browser's storage in place of files. */
+/** Saved queries as the server keeps them (server/queries.ts), in the browser's storage in place of files; a first visit starts with the examples (examples.ts). */
 export interface PageQueries {
   list(): QueryShelf
   add(input: QueryInput): SavedQuery
@@ -23,6 +24,8 @@ const nameOf = (path: string) => path.slice(path.lastIndexOf('/') + 1)
 export function pageQueries(kept: Kept, now: () => Date = () => new Date()): PageQueries {
   const read = (): Shelf => {
     const it = kept.get('queries') as Partial<Shelf> | null
+    // None kept yet: the page's first visit, which starts with the examples.
+    if (it === null) return examples(now())
     return {
       folders: Array.isArray(it?.folders) ? it.folders.filter(f => typeof f === 'string') : [],
       queries: Array.isArray(it?.queries) ? it.queries.filter(q => [q?.id, q?.name, q?.folder, q?.statement, q?.parameters].every(it => typeof it === 'string')) : [],
