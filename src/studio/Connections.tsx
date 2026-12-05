@@ -9,7 +9,7 @@ import { dockerCommand, fillFor, foundName, listed, sameKind } from './docker'
 import type { DockerStatus } from './docker'
 import { addConnection, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
 import type { ConnectionInput, DatabaseType, StudioConnection } from './database'
-import { down } from './connectionMenu'
+import { down, nameOf } from './connectionMenu'
 import { filePicker } from './nativeMenu'
 import { useOnline } from './online'
 
@@ -345,7 +345,7 @@ function ConnectionEntry({ connection: c, chosen, inUse, test, online, onChoose,
           {c.allowWrites && <span className="studio-tag studio-tag-warn">Writes allowed</span>}
         </span>
         <span className="studio-entry-detail desk-text-caption desk-text-muted">
-          {DATABASE_NAMES[c.type]} · {c.type === 'SQLITE' ? c.database : <>{c.host}{c.port ? `:${c.port}` : ''}</>}
+          {nameOf(c.type)} · {c.type === 'SQLITE' ? c.database : <>{c.host}{c.port ? `:${c.port}` : ''}</>}
         </span>
       </button>
       {menu}
@@ -459,6 +459,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
           )}
         </div>
       )}
+      {fixed && editing.problem && <p className="desk-text-small studio-bad" role="alert">{editing.problem}</p>}
       {fixed && (
         <p className="desk-text-small desk-text-muted">
           From the environment the studio was started in, by Drivine&apos;s DATABASE_TYPE, {file ? 'DATABASE_NAME' : 'DATABASE_HOST'} and the rest. Change

@@ -52,6 +52,8 @@ export interface StudioConnection {
   allowWrites?: boolean
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
+  /** Why the environment's connection can't be used as it is set, where it can't: a type or host that is no good. */
+  problem?: string
 }
 
 /** A connection to add or change. Without a password, a change keeps the one there, unless clearPassword. */

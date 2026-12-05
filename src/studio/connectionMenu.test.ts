@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionChoices, notNow } from './connectionMenu'
+import { connectionChoices, connectionInUse, nameOf, notNow } from './connectionMenu'
 import type { StudioConnection } from './database'
 
 const connection = (id: string, type: StudioConnection['type'] = 'NEO4J'): StudioConnection =>
@@ -41,5 +41,37 @@ describe('notNow', () => {
     expect([notNow(undefined, 'SQLITE'), notNow(false, 'SQLITE'), notNow(true, 'SQLITE')]).toEqual(['checking…', 'can’t be read', undefined])
     const [file] = connectionChoices([{ ...connection('file', 'SQLITE'), host: '', database: '/data/graph.db' }], { file: false }, undefined)
     expect(file).toMatchObject({ detail: 'SQLite · can’t be read', disabled: true })
+  })
+})
+
+describe('connectionInUse', () => {
+  // As the server lists them: the environment's first, where the studio was started with one, then the studio's own.
+  const environment = { ...connection('environment'), name: 'My World', source: 'environment' } as StudioConnection
+  const own = [connection('a'), connection('matrix', 'POSTGRES')]
+
+  it('opens on the environment\'s connection, as a Desk host starts the studio on its world\'s database, when none was chosen', () => {
+    expect(connectionInUse([environment, ...own], null)?.id).toBe('environment')
+  })
+
+  it('keeps one the person chose over the environment\'s', () => {
+    expect(connectionInUse([environment, ...own], 'matrix')?.id).toBe('matrix')
+  })
+
+  it('goes back to the first where the one chosen is gone', () => {
+    expect(connectionInUse([environment, ...own], 'removed')?.id).toBe('environment')
+  })
+
+  it('run on its own, with no environment\'s connection, is as it was: the one chosen, else the first, else none', () => {
+    expect(connectionInUse(own, null)?.id).toBe('a')
+    expect(connectionInUse(own, 'matrix')?.id).toBe('matrix')
+    expect(connectionInUse([], null)).toBeNull()
+    expect(connectionInUse(null, 'a')).toBeNull()
+  })
+})
+
+describe('nameOf', () => {
+  it('names a type the studio knows, and gives one it does not as it is, as an environment may set it', () => {
+    expect(nameOf('POSTGRES')).toBe('Postgres')
+    expect(nameOf('MONGO' as StudioConnection['type'])).toBe('MONGO')
   })
 })

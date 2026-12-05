@@ -1,6 +1,14 @@
 import { DATABASE_NAMES } from './database'
 import type { DatabaseType, StudioConnection } from './database'
 
+/**
+ * The connection in use: the one chosen while it is still there; otherwise the first, so a single connection needs no
+ * choosing. The server lists the environment's first, so a studio started with one (as a Desk host starts it, on its
+ * world's database) opens on it until the person chooses another.
+ */
+export const connectionInUse = (connections: readonly StudioConnection[] | null, chosen: string | null): StudioConnection | null =>
+  connections?.find(c => c.id === chosen) ?? connections?.[0] ?? null
+
 /** A connection as the menu bar's connection menu lists it. */
 export interface ConnectionChoice {
   readonly connection: StudioConnection
@@ -9,6 +17,9 @@ export interface ConnectionChoice {
   readonly disabled: boolean
   readonly checked: boolean
 }
+
+/** A type's name, or the type as given where it is none the studio knows, as an environment may set. */
+export const nameOf = (type: DatabaseType): string => DATABASE_NAMES[type] ?? type
 
 /**
  * What a connection that doesn't answer is. A SQLite file is not a server, so it isn't "not running": its test fails
@@ -37,7 +48,7 @@ export function connectionChoices(
       const why = notNow(up[connection.id], connection.type)
       return {
         connection,
-        detail: why ? `${DATABASE_NAMES[connection.type]} · ${why}` : DATABASE_NAMES[connection.type],
+        detail: why ? `${nameOf(connection.type)} · ${why}` : nameOf(connection.type),
         disabled: why !== undefined,
         checked: connection.id === inUse,
       }

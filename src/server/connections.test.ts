@@ -3,7 +3,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  addConnection, ConnectionError, findConnection, fromEnvironment, listConnections, removeConnection, toPublic,
+  addConnection, ConnectionError, environmentProblem, findConnection, fromEnvironment, listConnections, removeConnection, toPublic,
   updateConnection, validate,
 } from './connections'
 
@@ -184,12 +184,50 @@ describe('the environment\'s connection', () => {
       id: 'environment', name: 'Staging', type: 'ORACLE', host: 'db', port: 1522, user: 'app', password: 'p',
       database: 'FREEPDB1', graph: 'social', source: 'environment',
     })
-    expect(fromEnvironment({ DATABASE_TYPE: 'MEMGRAPH' })).toEqual({
-      id: 'environment', name: 'From the environment', type: 'MEMGRAPH', host: '', source: 'environment',
+    expect(fromEnvironment({ DATABASE_TYPE: 'MEMGRAPH', DATABASE_HOST: 'graph' })).toEqual({
+      id: 'environment', name: 'From the environment', type: 'MEMGRAPH', host: 'graph', source: 'environment',
     })
   })
 
   it('is absent when DATABASE_TYPE is not set', () => {
     expect(fromEnvironment({ DATABASE_HOST: 'graph' })).toBeUndefined()
+  })
+
+  it('is still listed where it can\'t be used, saying why to the page, and each use of it says the same', async () => {
+    Object.assign(process.env, { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: 'bolt', DATABASE_PASSWORD: 'p4ssw0rd' })
+    const [listed] = (await listConnections()).map(toPublic)
+    expect(listed).toMatchObject({ id: 'environment', problem: expect.stringMatching(/The port must be a whole number/) })
+    expect(JSON.stringify(listed)).not.toContain('p4ssw0rd')
+    await expect(findConnection('environment')).rejects.toThrow(new ConnectionError(listed!.problem))
+  })
+})
+
+describe('environmentProblem', () => {
+  const PASSWORD = 'never-said-0x5f3759df'
+
+  it('finds nothing wrong where DATABASE_TYPE is not set, or what is set makes a connection', () => {
+    expect(environmentProblem({ DATABASE_HOST: 'graph' })).toBeUndefined()
+    expect(environmentProblem({ DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: '7687', DATABASE_PASSWORD: PASSWORD })).toBeUndefined()
+    expect(environmentProblem({ DATABASE_TYPE: 'POSTGRES', DATABASE_HOST: 'db', DATABASE_NAME: 'worlds' })).toBeUndefined()
+    expect(environmentProblem({ DATABASE_TYPE: 'SQLITE', DATABASE_NAME: '/data/world.db' })).toBeUndefined()
+  })
+
+  it('says a type Drivine doesn\'t know, and the ones it does', () => {
+    expect(environmentProblem({ DATABASE_TYPE: 'MONGO', DATABASE_HOST: 'graph' }))
+      .toBe('DATABASE_TYPE is MONGO, which is not a type Drivine knows: it must be one of NEO4J, MEMGRAPH, FALKORDB, NEPTUNE, POSTGRES, ORACLE, SQLITE.')
+  })
+
+  it.each([
+    ['no host', { DATABASE_TYPE: 'NEO4J' }, /Give the host/],
+    ['a blank host', { DATABASE_TYPE: 'MEMGRAPH', DATABASE_HOST: '  ' }, /Give the host/],
+    ['a port that is not a number', { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: 'bolt' }, /port must be a whole number/],
+    ['a port out of range', { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: '70000' }, /port must be a whole number/],
+    ['Postgres without its database', { DATABASE_TYPE: 'POSTGRES', DATABASE_HOST: 'db' }, /Postgres database name/],
+    ['a SQLite file not given whole', { DATABASE_TYPE: 'SQLITE', DATABASE_NAME: 'world.db' }, /whole path/],
+  ])('says what validate says of %s, never the password', (_, env, said) => {
+    const problem = environmentProblem({ ...env, DATABASE_USER: 'app', DATABASE_PASSWORD: PASSWORD })
+    expect(problem).toMatch(said)
+    expect(problem).toMatch(/^DATABASE_TYPE is \w+, but the rest of Drivine's DATABASE_ variables don't make a connection: /)
+    expect(problem).not.toContain(PASSWORD)
   })
 })

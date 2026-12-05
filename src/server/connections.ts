@@ -26,6 +26,8 @@ export interface Connection {
   allowWrites?: boolean
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
+  /** Why the environment's connection can't be used as it is set, where it can't: see environmentProblem. */
+  problem?: string
 }
 
 /** A connection as the browser sees it: whether it has a password, never the password. */
@@ -67,6 +69,7 @@ export function fromEnvironment(env: Env = process.env): Connection | undefined 
   const type = env.DATABASE_TYPE
   if (!type) return undefined
   const port = env.DATABASE_PORT ? Number(env.DATABASE_PORT) : undefined
+  const problem = environmentProblem(env)
   return {
     id: 'environment',
     name: env.DRIVINE_STUDIO_CONNECTION_NAME ?? 'From the environment',
@@ -78,6 +81,31 @@ export function fromEnvironment(env: Env = process.env): Connection | undefined 
     ...(env.DATABASE_NAME ? { database: env.DATABASE_NAME } : {}),
     ...(env.DATABASE_DEFAULT_GRAPH_PATH ? { graph: env.DATABASE_DEFAULT_GRAPH_PATH } : {}),
     source: 'environment',
+    ...(problem ? { problem } : {}),
+  }
+}
+
+/**
+ * Why the connection Drivine's environment variables describe can't be used as they are set, or undefined where it
+ * can, or where DATABASE_TYPE is not set: a type Drivine doesn't know, or what validate refuses of the rest, as a
+ * host missing or a port that is not one. Never the password. Whether the database answers is not asked: a host may
+ * start the studio before its database is up.
+ */
+export function environmentProblem(env: Env = process.env): string | undefined {
+  const type = env.DATABASE_TYPE
+  if (!type) return undefined
+  if (!(DATABASE_TYPES as readonly string[]).includes(type)) {
+    return `DATABASE_TYPE is ${type}, which is not a type Drivine knows: it must be one of ${DATABASE_TYPES.join(', ')}.`
+  }
+  try {
+    validate({
+      name: env.DRIVINE_STUDIO_CONNECTION_NAME || 'From the environment', type, host: env.DATABASE_HOST, port: env.DATABASE_PORT,
+      user: env.DATABASE_USER, database: env.DATABASE_NAME, graph: env.DATABASE_DEFAULT_GRAPH_PATH,
+    })
+    return undefined
+  } catch (e) {
+    if (!(e instanceof ConnectionError)) throw e
+    return `DATABASE_TYPE is ${type}, but the rest of Drivine's DATABASE_ variables don't make a connection: ${e.message}`
   }
 }
 
@@ -88,10 +116,14 @@ export async function listConnections(): Promise<Connection[]> {
   return environment ? [environment, ...stored] : stored
 }
 
-/** The connection with this id, the environment's included, or a ConnectionError. */
+/**
+ * The connection with this id, the environment's included, or a ConnectionError: also where the environment's can't be
+ * used as it is set, saying why, so a test, a statement or a load on it says that rather than what a driver makes of it.
+ */
 export async function findConnection(id: string): Promise<Connection> {
   const found = (await listConnections()).find(c => c.id === id)
   if (!found) throw new ConnectionError(`There is no connection ${id}.`)
+  if (found.problem) throw new ConnectionError(found.problem)
   return found
 }
 
