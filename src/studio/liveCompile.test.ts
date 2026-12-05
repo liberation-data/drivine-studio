@@ -136,6 +136,23 @@ describe('LiveCompiler', () => {
     expect(last()).toEqual({ state: 'compiling' })
   })
 
+  it('keeps a failure, marked stale, while the next text compiles, and once the statement is cleared shows no earlier SQL', async () => {
+    const { compile, requests } = compiler()
+    const live = new LiveCompiler(l => shown.push(l), compile)
+    live.ask(asked('MATCH (a) RETURN a'))
+    vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS)
+    requests[0]!.fail(new Error('No such connection'))
+    await vi.runAllTimersAsync()
+    live.ask(asked('MATCH (b) RETURN b'))
+    expect(last()).toEqual({ state: 'failed', message: 'No such connection', stale: true })
+    vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS)
+    requests[1]!.answer(sql('of b'))
+    await vi.runAllTimersAsync()
+    live.ask(asked(''))
+    live.ask(asked('MATCH (c) RETURN c'))
+    expect(last()).toEqual({ state: 'compiling' })
+  })
+
   it('a timer still waiting is cleared by stop, so nothing is asked', () => {
     const { compile } = compiler()
     const live = new LiveCompiler(l => shown.push(l), compile)
