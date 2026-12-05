@@ -1,6 +1,7 @@
 import { compiledAnswer } from './sqlCypher'
 import type { SqlStore } from './sqlRun'
-import type { SqlCompiled } from '../studio/database'
+import type { SqlCompiled, StoreComparison } from '../studio/database'
+import { SQL_STORES } from '../studio/database'
 
 /*
  * The SQL Drivine runs for a Cypher statement on Postgres, Oracle or SQLite: the statement as written, compiled by the
@@ -26,3 +27,12 @@ export function compileSql(cypher: string, store: SqlStore, graph: string, param
     warnings: answer.warnings ?? [],
   }
 }
+
+/**
+ * What `cypher` compiles to on each of Postgres, Oracle and SQLite, in that order, or each one's refusal in its words.
+ * The compiler needs no database for any of them, so nothing is connected to and nothing is run: a page compiles for
+ * Postgres and Oracle as a server does.
+ */
+export const compareSql = (cypher: string, graph: string, parameters: Record<string, unknown> = {}): StoreComparison => ({
+  stores: SQL_STORES.map(store => compileSql(cypher, store, graph, parameters)),
+})

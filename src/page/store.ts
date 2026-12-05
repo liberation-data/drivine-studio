@@ -4,10 +4,10 @@ import {
 } from '@liberation-data/drivine/browser/index.mjs'
 import * as compiler from '@liberation-data/drivine-cypher-compiler'
 import { DEFAULT_LIMIT, READS_ONLY } from '../studio/database'
-import type { CypherResult, SqlCompiled } from '../studio/database'
+import type { CypherResult, SqlCompiled, StoreComparison } from '../studio/database'
 import { Cells } from '../server/cells'
 import { sqliteSchemaSql } from '../server/schemaSql'
-import { compileSql } from '../server/compiledSql'
+import { compareSql, compileSql } from '../server/compiledSql'
 import { layoutRefused } from '../server/sqlCypher'
 import { runSqlCypher, StatementError } from '../server/sqlRun'
 import type { SqlHost, SqlSession } from '../server/sqlRun'
@@ -30,6 +30,8 @@ export interface PageStore {
   reset(): Promise<void>
   /** What a statement compiles to on the graph, which is not run: see compileSql. */
   compile(statement: string, parameters?: Record<string, unknown>): SqlCompiled
+  /** What a statement compiles to on each of Postgres, Oracle and SQLite, the page's graph's tables named: see compareSql. */
+  compare(statement: string, parameters?: Record<string, unknown>): StoreComparison
   /** The SQL that reads what the graph is made of. */
   readonly schema: { labels: string; relationshipTypes: string; propertyKeys: string }
 }
@@ -137,6 +139,7 @@ export async function pageStore(sqlite3: unknown, sample: readonly string[] = []
       }),
     reset: () => queue(fill),
     compile: (statement, parameters = {}) => compileSql(statement, 'SQLITE', GRAPH, parameters),
+    compare: (statement, parameters = {}) => compareSql(statement, GRAPH, parameters),
     schema: sqliteSchemaSql(graph.nodes, graph.edges),
   }
 }

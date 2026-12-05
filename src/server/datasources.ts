@@ -9,7 +9,7 @@ import { subscribe } from 'node:diagnostics_channel'
 import { statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import type { Driver } from 'neo4j-driver'
-import { CHANGES, DATABASE_NAMES, DEFAULT_LIMIT, READS_ONLY, RUNS_CYPHER } from '../studio/database'
+import { CHANGES, DATABASE_NAMES, DEFAULT_LIMIT, READS_ONLY, RUNS_CYPHER, SQL_STORES as COMPILED_TO_SQL } from '../studio/database'
 import type { Change, CypherResult } from '../studio/database'
 import { ConnectionError, sqlitePath } from './connections'
 import type { Connection } from './connections'
@@ -256,8 +256,8 @@ export async function run(
   return { ...read, graph: cells.graph(), limit, milliseconds: Math.round(performance.now() - started) }
 }
 
-/** The stores Drivine compiles Cypher to SQL on. */
-export const SQL_STORES: readonly string[] = ['POSTGRES', 'ORACLE', 'SQLITE']
+/** The stores Drivine compiles Cypher to SQL on, as database.ts lists them, here for any type's `includes`. */
+export const SQL_STORES: readonly string[] = COMPILED_TO_SQL
 
 /** Refuses a connection the studio cannot run Cypher on, before anything is written for it. */
 export function runsCypher(connection: Connection): void {

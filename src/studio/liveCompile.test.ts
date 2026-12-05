@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { compilesToSql, LIVE_COMPILE_DELAY_MS, LiveCompiler } from './liveCompile'
 import type { Live } from './liveCompile'
-import type { CompiledSql } from './database'
+import type { CompiledSql, StoreComparison } from './database'
 
 const sql = (text: string): CompiledSql => ({ store: 'SQLITE', sql: text, setup: [], parameters: [], warnings: [] })
 const asked = (statement: string, parameters = '') => ({ connection: 'c', statement, parameters })
@@ -171,6 +171,51 @@ describe('LiveCompiler', () => {
     live.stop()
     vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS * 2)
     expect(compile).not.toHaveBeenCalled()
+  })
+})
+
+describe('LiveCompiler, comparing the stores', () => {
+  let shown: Live[]
+  beforeEach(() => {
+    vi.useFakeTimers()
+    shown = []
+  })
+  afterEach(() => vi.useRealTimers())
+  const last = () => shown[shown.length - 1]
+  const compared = { stores: [sql('a'), sql('b'), sql('c')] } as StoreComparison
+
+  it('asks for each store’s SQL when comparing, and the connection’s alone when not', async () => {
+    const { compile, requests } = compiler()
+    const live = new LiveCompiler(l => shown.push(l), compile)
+    live.ask({ ...asked('MATCH (n) RETURN n'), compare: true })
+    vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS)
+    expect(requests[0]!.request).toEqual({ connection: 'c', statement: 'MATCH (n) RETURN n', parameters: {}, compare: true })
+    requests[0]!.answer(compared as never)
+    await vi.runAllTimersAsync()
+    expect(last()).toEqual({ state: 'compiled', compiled: compared, stale: false })
+    // The same text, no longer compared, is asked again, for the connection's store alone.
+    live.ask(asked('MATCH (n) RETURN n'))
+    vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS)
+    expect(requests[1]!.request).toEqual({ connection: 'c', statement: 'MATCH (n) RETURN n', parameters: {} })
+  })
+
+  it('shows none of one store’s SQL, even dimmed, in place of each store’s, nor the other way about', async () => {
+    const { compile, requests } = compiler()
+    const live = new LiveCompiler(l => shown.push(l), compile)
+    live.ask(asked('MATCH (n) RETURN n'))
+    vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS)
+    requests[0]!.answer(sql('one'))
+    await vi.runAllTimersAsync()
+    live.ask({ ...asked('MATCH (n) RETURN n'), compare: true })
+    expect(last()).toEqual({ state: 'compiling' })
+    vi.advanceTimersByTime(LIVE_COMPILE_DELAY_MS)
+    requests[1]!.answer(compared as never)
+    await vi.runAllTimersAsync()
+    // Comparing still, a new text keeps each store's, dimmed, while it compiles.
+    live.ask({ ...asked('MATCH (m) RETURN m'), compare: true })
+    expect(last()).toEqual({ state: 'compiled', compiled: compared, stale: true })
+    live.ask(asked('MATCH (m) RETURN m'))
+    expect(last()).toEqual({ state: 'compiling' })
   })
 })
 

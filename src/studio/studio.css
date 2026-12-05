@@ -187,6 +187,14 @@ html, body, #root { height: 100%; margin: 0; }
 .studio-live-sql .studio-hint { padding: var(--desk-space-3); }
 /* Of an earlier text, while the newer compiles: still read, but dimmed. */
 .studio-live-sql-stale { opacity: 0.6; transition: opacity 120ms ease-in; }
+.studio-live-sql-bar { padding: 0 var(--desk-space-3) var(--desk-space-2); }
+/* Each SQL store's: whether it compiles the statement, where they part ways, then each one's SQL. */
+.studio-compare { display: flex; flex-direction: column; gap: var(--desk-space-2); padding: 0 var(--desk-space-3) var(--desk-space-3); }
+.studio-compare p { margin: 0; }
+.studio-compare .studio-sql { padding: 0; overflow: visible; flex: none; }
+.studio-compare-parted { padding: var(--desk-space-2); border-radius: var(--desk-control-radius); border: 1px solid color-mix(in srgb, var(--desk-warn) 45%, var(--desk-rule)); background: color-mix(in srgb, var(--desk-warn) 10%, transparent); }
+.studio-compare-stores { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: var(--desk-text-small); }
+.studio-compare-stores [data-refused] span { color: color-mix(in srgb, var(--desk-warn) 75%, var(--desk-ink)); }
 /* Expanded: the editor has the window, and the edge and results wait out of sight. */
 .desk-split.studio-expanded[data-orientation] { grid-template-rows: minmax(0, 1fr); }
 .desk-split.studio-expanded > .desk-split-edge, .desk-split.studio-expanded > .desk-split-panel:last-child { display: none; }
