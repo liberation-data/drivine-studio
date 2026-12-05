@@ -7,6 +7,7 @@ import * as catalogRoute from '../app/api/catalog/route'
 import * as connectRoute from '../app/api/cypher/connect/route'
 import * as cypherRoute from '../app/api/cypher/route'
 import * as sqlRoute from '../app/api/cypher/sql/route'
+import * as compareRoute from '../app/api/cypher/sql/compare/route'
 import * as iconsRoute from '../app/api/icons/route'
 import * as listsRoute from '../app/api/icons/lists/route'
 import * as explainRoute from '../app/api/icons/explain/route'
@@ -59,7 +60,7 @@ type Handler = (request: Request, context: never) => Promise<Response>
 async function server(method: string, path: string, body?: string): Promise<Response> {
   const url = new URL(path, 'http://localhost')
   const of: [RegExp, Record<string, unknown>, (m: RegExpExecArray) => unknown][] = [
-    [/^\/api\/cypher$/, cypherRoute, () => ({})], [/^\/api\/cypher\/connect$/, connectRoute, () => ({})], [/^\/api\/cypher\/sql$/, sqlRoute, () => ({})], [/^\/api\/schema$/, schemaRoute, () => ({})],
+    [/^\/api\/cypher$/, cypherRoute, () => ({})], [/^\/api\/cypher\/connect$/, connectRoute, () => ({})], [/^\/api\/cypher\/sql$/, sqlRoute, () => ({})], [/^\/api\/cypher\/sql\/compare$/, compareRoute, () => ({})], [/^\/api\/schema$/, schemaRoute, () => ({})],
     [/^\/api\/catalog$/, catalogRoute, () => ({})], [/^\/api\/models$/, modelsRoute, () => ({})], [/^\/api\/models\/files$/, modelFilesRoute, () => ({})],
     [/^\/api\/icons$/, iconsRoute, () => ({})], [/^\/api\/icons\/lists$/, listsRoute, () => ({})], [/^\/api\/icons\/explain$/, explainRoute, () => ({})],
     [/^\/api\/icons\/catalog$/, iconCatalogRoute, () => ({})], [/^\/api\/icons\/svg\/([^/]+)$/, svgRoute, m => ({ name: decodeURIComponent(m[1]!) })],
@@ -218,6 +219,9 @@ describe('answered in the page as the server answers', () => {
     }
     for (const body of [undefined, 'null', '[]', {}, { connection: 'page' }, { connection: 'page', statement: 1 }, { connection: 'page', statement: 'x', parameters: [] }, { connection: 'elsewhere', statement: 'RETURN 1' }]) {
       await both('POST', '/api/cypher/sql', body)
+    }
+    for (const body of [undefined, 'null', '[]', {}, { statement: 1 }, { connection: 7, statement: 'x' }, { statement: 'x', parameters: [] }, { statement: 'x', parameters: 'a' }, { connection: 'elsewhere', statement: 'RETURN 1' }]) {
+      await both('POST', '/api/cypher/sql/compare', body)
     }
     for (const path of ['/api/schema', '/api/schema?connection=', '/api/schema?connection=elsewhere']) await both('GET', path)
   })
