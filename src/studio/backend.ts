@@ -3,6 +3,8 @@
  * in the page that answers as it would. Every request the page makes is made here, so the rest of it can't tell which.
  */
 
+import { deskHost, hostedFetch } from './hosted'
+
 /** Answers the page's requests, as the studio's server does: `path` is the server's, from `/api`. */
 export interface Backend {
   /**
@@ -29,8 +31,14 @@ export interface Page {
   onRestart(listener: () => void): () => void
 }
 
-/** The studio's server, which served the page. */
-export const server: Backend = { ask: (path, init) => fetch(path, init), url: path => path }
+/** The studio's server, which served the page: hosted, through the host's sign-in (see hosted.ts). */
+export const server: Backend = {
+  ask: (path, init) => {
+    const host = deskHost()
+    return host ? hostedFetch(host, path, init) : fetch(path, init)
+  },
+  url: path => path,
+}
 
 let backend = server
 

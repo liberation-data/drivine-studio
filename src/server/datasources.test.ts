@@ -1,11 +1,13 @@
-import { DatabaseRegistry, DatabaseType, OracleGraph, PostgresGraph } from '@liberation-data/drivine'
+import { DatabaseRegistry, DatabaseType, OracleConnection, OracleGraph, PostgresGraph } from '@liberation-data/drivine'
 import neo4j from 'neo4j-driver'
 import { createServer } from 'node:net'
 import type { AddressInfo, Socket } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
+import type { Connection as DrivineConnection, ConnectionProvider } from '@liberation-data/drivine'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { boltParameters, falkorCounts, forget, NoGraphError, providerFor, readSql, run, StatementError } from './datasources'
+import { boltParameters, falkorCounts, forget, guarded, NoGraphError, providerFor, readSql, run, StatementError, suspend, writing } from './datasources'
+import type { Flight } from './datasources'
 
 describe('run', () => {
   it.each([
@@ -598,5 +600,139 @@ describe('connecting a result’s nodes', () => {
       parameters: { ids: [14, 15] },
     })
     expect(connecting('NEPTUNE', ['a', 'b']).parameters).toEqual({ ids: ['a', 'b'] })
+  })
+})
+
+describe('suspend', () => {
+  const connection = (id: string): Connection =>
+    ({ id, name: id, type: 'POSTGRES', host: 'nowhere.invalid', user: 'u', password: 'p', database: 'db', source: 'studio' })
+
+  it('closes every provider, and says the studio may be stopped', async () => {
+    const before = await providerFor(connection('suspend-a'))
+    const ended = vi.spyOn(before, 'end')
+    expect(await suspend()).toEqual({ stoppable: true })
+    expect(ended).toHaveBeenCalled()
+    // Used again, the connection is opened again.
+    expect(await providerFor(connection('suspend-a'))).not.toBe(before)
+    await forget('suspend-a')
+  })
+
+  it("answers after the grace, without waiting for a provider that won't close", async () => {
+    const stuck = await providerFor(connection('suspend-stuck'))
+    vi.spyOn(stuck, 'end').mockReturnValue(new Promise(() => undefined))
+    const started = performance.now()
+    expect(await suspend({ grace: 50 })).toEqual({ stoppable: true })
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
+  it("leaves a write's connection open, says the studio can't be stopped, and answers again once it has ended", async () => {
+    const writer = await providerFor(connection('suspend-writer'))
+    const other = await providerFor(connection('suspend-other'))
+    const writerEnded = vi.spyOn(writer, 'end')
+    const otherEnded = vi.spyOn(other, 'end')
+    let finish!: () => void
+    const write = writing('suspend-writer', () => new Promise<void>(resolve => (finish = resolve)))
+    expect(await suspend({ grace: 10 })).toEqual({ stoppable: false })
+    expect(writerEnded).not.toHaveBeenCalled()
+    expect(otherEnded).toHaveBeenCalled()
+    expect(await providerFor(connection('suspend-writer'))).toBe(writer)
+
+    let answered = false
+    const later = suspend({ untilWritten: true, grace: 10 }).then(it => ((answered = true), it))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(answered).toBe(false)
+    finish()
+    await write
+    expect(await later).toEqual({ stoppable: true })
+    expect(writerEnded).toHaveBeenCalled()
+  })
+
+  it('leaves alone the connection of a write begun while it waits, and says the studio cannot be stopped', async () => {
+    const writer = await providerFor(connection('suspend-late-writer'))
+    const writerEnded = vi.spyOn(writer, 'end')
+    let finish!: () => void
+    const suspending = suspend({ grace: 10 })
+    const write = writing('suspend-late-writer', () => new Promise<void>(resolve => (finish = resolve)))
+    expect(await suspending).toEqual({ stoppable: false })
+    expect(writerEnded).not.toHaveBeenCalled()
+    finish()
+    await write
+    await forget('suspend-late-writer')
+  })
+
+  it("cancels each read's statement before it closes the providers, and never a write's", async () => {
+    const reader = await providerFor(connection('suspend-cancel'))
+    const said: string[] = []
+    vi.spyOn(reader, 'end').mockImplementation(async () => void said.push('closed'))
+    const flights = (globalThis as unknown as { drivineStudioFlights: { flights: Set<Flight> } }).drivineStudioFlights.flights
+    const flight = (writes: boolean): Flight =>
+      ({ connection: writes ? 'suspend-cancel-writer' : 'suspend-cancel', writes, cancels: new Set([async () => void said.push(writes ? 'write cancelled' : 'read cancelled')]), cancelled: false, ended: Promise.resolve() })
+    const read = flight(false)
+    const write = flight(true)
+    flights.add(read).add(write)
+    try {
+      expect(await suspend({ grace: 10 })).toEqual({ stoppable: false })
+    } finally {
+      flights.delete(read)
+      flights.delete(write)
+    }
+    expect(said).toEqual(['read cancelled', 'closed'])
+    expect(read.cancelled).toBe(true)
+    expect(write.cancelled).toBe(false)
+  })
+
+  it('counts a write that failed as ended', async () => {
+    await expect(writing('suspend-failed', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
+    expect(await suspend({ untilWritten: true, grace: 10 })).toEqual({ stoppable: true })
+  })
+})
+
+describe('a read suspend() cancelled', () => {
+  it('says so, however it ended, and a write never does', async () => {
+    const connection: Connection = { id: 'suspend-read', name: 'r', type: 'POSTGRES', host: 'nowhere.invalid', user: 'u', password: 'p', database: 'db', source: 'studio' }
+    // Cancelled while its connection is still being opened: it fails as the provider closes under it.
+    const reading = readSql(connection, 'SELECT 1')
+    await suspend({ grace: 10 })
+    await expect(reading).rejects.toThrow('The studio was suspended')
+    await expect(writing('suspend-read', () => Promise.reject(new Error('the write failed')))).rejects.toThrow('the write failed')
+  }, 30_000)
+})
+
+describe("a read's session", () => {
+  const flight = (): Flight => ({ connection: 'c', writes: false, cancels: new Set(), cancelled: false, ended: Promise.resolve() })
+  const session = () => ({ query: vi.fn(async () => []), release: vi.fn(async (_err?: Error) => undefined) })
+  const guard = (it: ReturnType<typeof session>, f: Flight) =>
+    guarded(it as unknown as DrivineConnection, {} as ConnectionProvider, f)
+
+  it('is cancellable only until it is released, so a cancel never lands on whoever takes it from the pool next', async () => {
+    const f = flight()
+    const opened = session()
+    const s = guard(opened, f)
+    expect(f.cancels.size).toBe(1)
+    await s.release()
+    expect(f.cancels.size).toBe(0)
+    expect(opened.release).toHaveBeenCalledWith(undefined)
+  })
+
+  it('is closed rather than pooled where released once cancelled, and sends nothing more', async () => {
+    const f = flight()
+    const opened = session()
+    const s = guard(opened, f)
+    f.cancelled = true
+    await expect(s.query({} as never)).rejects.toThrow('The studio was suspended')
+    expect(opened.query).not.toHaveBeenCalled()
+    await s.release()
+    expect(opened.release.mock.calls[0]![0]).toBeInstanceOf(StatementError)
+  })
+
+  it('is dropped from the pool on Oracle where released once cancelled, as a break sent to it may not have landed yet', async () => {
+    const f = flight()
+    const close = vi.fn(async (_options?: { drop?: boolean }) => undefined)
+    const opened = Object.assign(Object.create(OracleConnection.prototype) as object, { connection: { close } }, session())
+    const s = guard(opened as ReturnType<typeof session>, f)
+    f.cancelled = true
+    await s.release()
+    expect(close).toHaveBeenCalledWith({ drop: true })
+    expect((opened as ReturnType<typeof session>).release).not.toHaveBeenCalled()
   })
 })
