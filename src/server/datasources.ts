@@ -71,7 +71,7 @@ export async function forget(id: string): Promise<void> {
  * A statement, or a write of the studio's own, under way on a connection: what suspend() needs to know of it. Its
  * cancels cancel what each session it opened of Drivine's SQL stores is running, for a read to be cancelled by.
  */
-interface Flight {
+export interface Flight {
   readonly connection: string
   readonly writes: boolean
   readonly cancels: Set<() => Promise<void>>
@@ -87,12 +87,24 @@ export const SUSPENDED = 'The studio was suspended while the statement ran, so i
 /**
  * A session of the flight's, which sends nothing once the flight is cancelled: a read cancelled before its statement
  * was sent, as while its connection was still being opened, would otherwise run on after suspend() has answered.
+ *
+ * Its cancel is the flight's only until it is released: a Postgres session released to the pool may be taken by a
+ * write, which a cancel by its backend's process id would then stop. Released once cancelled, it is closed rather than
+ * pooled, so that a cancel already asked for can't land on whatever takes its backend next.
  */
-function guarded(session: DrivineConnection, flight: Flight): DrivineConnection {
+export function guarded(session: DrivineConnection, provider: ConnectionProvider, flight: Flight): DrivineConnection {
+  const cancelling = () => cancel(session, provider)
+  flight.cancels.add(cancelling)
   return new Proxy(session, {
     get(target, name) {
       const value = Reflect.get(target, name, target) as unknown
       if (typeof value !== 'function') return value
+      if (name === 'release') {
+        return (err?: Error) => {
+          flight.cancels.delete(cancelling)
+          return value.call(target, err ?? (flight.cancelled ? new StatementError(SUSPENDED) : undefined))
+        }
+      }
       if (name !== 'query') return value.bind(target)
       return (...args: unknown[]) => {
         if (flight.cancelled) return Promise.reject(new StatementError(SUSPENDED))
@@ -150,9 +162,7 @@ export interface Suspended {
  */
 export async function suspend({ untilWritten = false, grace = SUSPEND_GRACE_MS } = {}): Promise<Suspended> {
   if (untilWritten) await written()
-  const flights = [...inFlight.flights]
-  const writes = new Set(flights.filter(f => f.writes).map(f => f.connection))
-  const reads = flights.filter(f => !f.writes)
+  const reads = [...inFlight.flights].filter(f => !f.writes)
   for (const read of reads) read.cancelled = true
   const deadline = Date.now() + grace
   const until = (work: Promise<unknown>) =>
@@ -161,12 +171,14 @@ export async function suspend({ untilWritten = false, grace = SUSPEND_GRACE_MS }
   // answered a cancel, waits for the statement all the same.
   await until(Promise.all(reads.flatMap(f => [...f.cancels].map(it => it()))))
   await until(Promise.all(reads.map(f => f.ended)))
+  // The writes as they are now, not as they were when asked: one may have begun while the reads were cancelled.
+  const writes = new Set([...inFlight.flights].filter(f => f.writes).map(f => f.connection))
   const ends = [...providers.entries()].filter(([id]) => !writes.has(id)).map(([id, known]) => {
     providers.delete(id)
     return known.provider.end().catch(() => undefined)
   })
   await until(Promise.all(ends))
-  return { stoppable: writes.size === 0 }
+  return { stoppable: ![...inFlight.flights].some(f => f.writes) }
 }
 
 /** Resolves once no write is under way. */
@@ -286,9 +298,7 @@ function sqlHost(type: SqlStore, provider: ConnectionProvider, flight: Flight): 
       return graphOf(type, graph).edges
     },
     session: async writes => {
-      const session = await sqlSession(type, provider, writes)
-      flight.cancels.add(() => cancel(session, provider))
-      return guarded(session, flight)
+      return guarded(await sqlSession(type, provider, writes), provider, flight)
     },
     readOnly: session => readOnly(type, session),
     check: session => checkLayout(type, provider, session),
@@ -309,9 +319,7 @@ export async function readSql(connection: Connection, text: string): Promise<unk
   if (type !== 'POSTGRES' && type !== 'ORACLE' && type !== 'SQLITE') throw new StatementError(`${DATABASE_NAMES[type] ?? type} doesn't take SQL.`)
   return aloft(connection.id, false, async flight => {
     const provider = await providerFor(connection)
-    const opened = await sqlSession(type, provider)
-    flight.cancels.add(() => cancel(opened, provider))
-    const session = guarded(opened, flight)
+    const session = guarded(await sqlSession(type, provider), provider, flight)
     try {
       await readOnly(type, session)
       await checkLayout(type, provider, session)

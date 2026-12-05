@@ -3,9 +3,11 @@ import neo4j from 'neo4j-driver'
 import { createServer } from 'node:net'
 import type { AddressInfo, Socket } from 'node:net'
 import { describe, expect, it, vi } from 'vitest'
+import type { Connection as DrivineConnection, ConnectionProvider } from '@liberation-data/drivine'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { boltParameters, falkorCounts, forget, NoGraphError, providerFor, readSql, run, StatementError, suspend, writing } from './datasources'
+import { boltParameters, falkorCounts, forget, guarded, NoGraphError, providerFor, readSql, run, StatementError, suspend, writing } from './datasources'
+import type { Flight } from './datasources'
 
 describe('run', () => {
   it.each([
@@ -645,6 +647,19 @@ describe('suspend', () => {
     expect(writerEnded).toHaveBeenCalled()
   })
 
+  it('leaves alone the connection of a write begun while it waits, and says the studio cannot be stopped', async () => {
+    const writer = await providerFor(connection('suspend-late-writer'))
+    const writerEnded = vi.spyOn(writer, 'end')
+    let finish!: () => void
+    const suspending = suspend({ grace: 10 })
+    const write = writing('suspend-late-writer', () => new Promise<void>(resolve => (finish = resolve)))
+    expect(await suspending).toEqual({ stoppable: false })
+    expect(writerEnded).not.toHaveBeenCalled()
+    finish()
+    await write
+    await forget('suspend-late-writer')
+  })
+
   it('counts a write that failed as ended', async () => {
     await expect(writing('suspend-failed', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
     expect(await suspend({ untilWritten: true, grace: 10 })).toEqual({ stoppable: true })
@@ -660,4 +675,32 @@ describe('a read suspend() cancelled', () => {
     await expect(reading).rejects.toThrow('The studio was suspended')
     await expect(writing('suspend-read', () => Promise.reject(new Error('the write failed')))).rejects.toThrow('the write failed')
   }, 30_000)
+})
+
+describe("a read's session", () => {
+  const flight = (): Flight => ({ connection: 'c', writes: false, cancels: new Set(), cancelled: false, ended: Promise.resolve() })
+  const session = () => ({ query: vi.fn(async () => []), release: vi.fn(async (_err?: Error) => undefined) })
+  const guard = (it: ReturnType<typeof session>, f: Flight) =>
+    guarded(it as unknown as DrivineConnection, {} as ConnectionProvider, f)
+
+  it('is cancellable only until it is released, so a cancel never lands on whoever takes it from the pool next', async () => {
+    const f = flight()
+    const opened = session()
+    const s = guard(opened, f)
+    expect(f.cancels.size).toBe(1)
+    await s.release()
+    expect(f.cancels.size).toBe(0)
+    expect(opened.release).toHaveBeenCalledWith(undefined)
+  })
+
+  it('is closed rather than pooled where released once cancelled, and sends nothing more', async () => {
+    const f = flight()
+    const opened = session()
+    const s = guard(opened, f)
+    f.cancelled = true
+    await expect(s.query({} as never)).rejects.toThrow('The studio was suspended')
+    expect(opened.query).not.toHaveBeenCalled()
+    await s.release()
+    expect(opened.release.mock.calls[0]![0]).toBeInstanceOf(StatementError)
+  })
 })

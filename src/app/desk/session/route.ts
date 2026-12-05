@@ -1,5 +1,5 @@
 import { hostedMode, newSession, Nonces, sessionCookie, tokenRefused } from '../../../server/hosted'
-import { refuse } from '../../../server/http'
+import { body, refuse } from '../../../server/http'
 
 /*
  * POST /desk/session { token }: the host's one-time token, which the page had from `deskHost.token()`, for the studio's
@@ -11,17 +11,18 @@ import { refuse } from '../../../server/http'
 const shared = globalThis as typeof globalThis & { drivineStudioNonces?: Nonces }
 const nonces = (shared.drivineStudioNonces ??= new Nonces())
 
+/**
+ * What every sign-in that fails is told, whatever the reason: a page probing for tokens learns nothing of which part
+ * of one it got wrong. The reason (tokenRefused) stays on the server. Not exported: a route file exports its handlers only.
+ */
+const SIGN_IN_REFUSED = 'Sign-in refused.'
+
 export async function POST(request: Request): Promise<Response> {
   const hosted = hostedMode()
   if (hosted === undefined) return refuse(404, 'The studio is not hosted.')
-  let body: unknown
-  try {
-    body = await request.json()
-  } catch {
-    return refuse(400, 'Send the token as { "token": … }.')
-  }
-  const token = typeof body === 'object' && body !== null ? (body as { token?: unknown }).token : undefined
+  const given = await body(request)
+  const token = typeof given === 'object' && given !== null ? (given as { token?: unknown }).token : undefined
   const refused = tokenRefused(token, hosted, { origin: request.headers.get('origin'), host: request.headers.get('host') }, nonces)
-  if (refused !== undefined) return refuse(403, refused)
+  if (refused !== undefined) return refuse(403, SIGN_IN_REFUSED)
   return new Response(null, { status: 204, headers: { 'set-cookie': sessionCookie(newSession(hosted)), 'cache-control': 'no-store' } })
 }

@@ -16,12 +16,14 @@ afterEach(() => {
   process.env = { ...saved }
 })
 
-function token(): string {
+function token(claims: Record<string, unknown> = {}, secret: string = SECRET): string {
   const payload = Buffer.from(JSON.stringify({
-    w: 'drivine-studio', o: ORIGIN, e: Date.now() + 30_000, n: randomBytes(16).toString('base64url'),
+    w: 'drivine-studio', o: ORIGIN, e: Date.now() + 30_000, n: randomBytes(16).toString('base64url'), ...claims,
   })).toString('base64url')
-  return `v1.${payload}.${createHmac('sha256', Buffer.from(SECRET, 'base64url')).update(`v1.${payload}`).digest('base64url')}`
+  return `v1.${payload}.${createHmac('sha256', Buffer.from(secret, 'base64url')).update(`v1.${payload}`).digest('base64url')}`
 }
+
+const REFUSED = { error: 'Sign-in refused.' }
 
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   POST(new Request(`${ORIGIN}/desk/session`, {
@@ -39,28 +41,36 @@ describe('POST /desk/session', () => {
     expect(isSession(cookie.split(';')[0]!.split('=')[1], hostedMode() as Hosted)).toBe(true)
   })
 
+  it('has no Domain, Max-Age nor Expires on the cookie: this origin only, until the host\'s browser session ends', async () => {
+    const cookie = (await post({ token: token() })).headers.get('set-cookie') ?? ''
+    expect(cookie).not.toMatch(/domain=|max-age=|expires=/i)
+  })
+
   it('takes a token once', async () => {
     const given = token()
     expect((await post({ token: given })).status).toBe(204)
     const again = await post({ token: given })
     expect(again.status).toBe(403)
-    expect(await again.json()).toEqual({ error: 'The token was used already.' })
+    expect(await again.json()).toEqual(REFUSED)
     expect(again.headers.get('set-cookie')).toBeNull()
   })
 
-  it('refuses a token from a page of another origin', async () => {
-    expect((await post({ token: token() }, { origin: 'http://127.0.0.1:54211' })).status).toBe(403)
-  })
-
-  it('never says the secret, nor the token, in a refusal', async () => {
-    const given = `${token()}x`
-    const said = JSON.stringify(await (await post({ token: given })).json())
-    expect(said).not.toContain(SECRET)
-    expect(said).not.toContain(given)
-  })
-
-  it.each([['not JSON', 'nope'], ['no token', {}]])('refuses %s', async (_, body) => {
-    expect((await post(body)).status).toBeGreaterThanOrEqual(400)
+  it.each<[string, () => unknown, Record<string, string>?]>([
+    ['a token signed with another secret', () => ({ token: token({}, randomBytes(32).toString('base64url')) })],
+    ['a token not in the format', () => ({ token: 'v1.nope' })],
+    ['a token too long', () => ({ token: token({ pad: 'x'.repeat(1024) }) })],
+    ['a token for another workspace', () => ({ token: token({ w: 'worlds' }) })],
+    ['a token for another origin', () => ({ token: token({ o: 'http://127.0.0.1:54211' }) })],
+    ['a token expired', () => ({ token: token({ e: Date.now() - 1 }) })],
+    ['a page of another origin', () => ({ token: token() }), { origin: 'http://127.0.0.1:54211' }],
+    ['a request to another host', () => ({ token: token() }), { host: '127.0.0.1:54211' }],
+    ['no token', () => ({})],
+    ['a body not JSON', () => 'nope'],
+  ])('refuses %s as it refuses every other sign-in, saying nothing of why', async (_, body, headers) => {
+    const answer = await post(body(), headers)
+    expect(answer.status).toBe(403)
+    expect(await answer.json()).toEqual(REFUSED)
+    expect(answer.headers.get('set-cookie')).toBeNull()
   })
 
   it('is not there where the studio runs on its own', async () => {
