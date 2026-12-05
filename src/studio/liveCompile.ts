@@ -63,10 +63,14 @@ export class LiveCompiler {
     this.timer = setTimeout(() => this.send(asked), this.delay)
   }
 
-  /** Stops waiting and drops any answer still to come; nothing is shown after. */
+  /**
+   * Stops waiting and drops any answer still to come; nothing is shown after. What was shown is forgotten too, so that
+   * started again, perhaps on another connection, it doesn't come back dimmed in place of the new.
+   */
   stop(): void {
     this.cancel()
     this.last = undefined
+    this.live = { state: 'empty' }
   }
 
   private send(asked: LiveAsk): void {
