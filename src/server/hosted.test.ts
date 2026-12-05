@@ -1,26 +1,21 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
+import { HOST_HOST, HOST_ORIGIN, hostedEnv, hostToken, newSecret } from './fixtures/hosted'
 import {
   gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
   underApi,
 } from './hosted'
 import type { Hosted } from './hosted'
 
-const SECRET = randomBytes(32).toString('base64url')
-const ORIGIN = 'http://127.0.0.1:54210'
-const ENV = { DESK_SESSION_SECRET: SECRET, DESK_WORKSPACE_ID: 'drivine-studio', DESK_ORIGIN: ORIGIN }
+const SECRET = newSecret()
+const ORIGIN = HOST_ORIGIN
+const ENV = hostedEnv(SECRET)
 const hosted = hostedMode(ENV) as Hosted
 const NOW = 1_800_000_000_000
-const FROM = { origin: ORIGIN, host: '127.0.0.1:54210' }
+const FROM = { origin: ORIGIN, host: HOST_HOST }
 
 /** A token as the host makes it (draft 3, §9.5), with whatever claims or secret a test needs. */
-function token(claims: Record<string, unknown> = {}, secret: string = SECRET): string {
-  const payload = Buffer.from(JSON.stringify({
-    w: 'drivine-studio', o: ORIGIN, e: NOW + 60_000, n: randomBytes(16).toString('base64url'), ...claims,
-  })).toString('base64url')
-  const mac = createHmac('sha256', Buffer.from(secret, 'base64url')).update(`v1.${payload}`).digest('base64url')
-  return `v1.${payload}.${mac}`
-}
+const token = (claims: Record<string, unknown> = {}, secret: string = SECRET): string => hostToken(secret, { e: NOW + 60_000, ...claims }, NOW)
 
 describe('hostedMode', () => {
   it('is off where none of the host settings is set, as the studio run on its own', () => {
@@ -86,7 +81,7 @@ describe('tokenRefused', () => {
 
   it('refuses a token signed with another secret, and records nothing of it', () => {
     const nonces = new Nonces()
-    expect(tokenRefused(token({}, randomBytes(32).toString('base64url')), hosted, FROM, nonces, NOW)).toBe('The token is not signed by the host.')
+    expect(tokenRefused(token({}, newSecret()), hosted, FROM, nonces, NOW)).toBe('The token is not signed by the host.')
     expect(nonces.size).toBe(0)
   })
 
@@ -142,7 +137,7 @@ describe('the session cookie', () => {
 
   it('is not one after a restart, which brings a new secret', () => {
     const value = newSession(hosted)
-    const restarted = hostedMode({ ...ENV, DESK_SESSION_SECRET: randomBytes(32).toString('base64url') }) as Hosted
+    const restarted = hostedMode({ ...ENV, DESK_SESSION_SECRET: newSecret() }) as Hosted
     expect(isSession(value, restarted)).toBe(false)
   })
 
@@ -172,7 +167,7 @@ describe('listeningRefused', () => {
 
 describe('gate', () => {
   const at = (path: string, more: Partial<{ host: string | null; origin: string | null; cookie: string }> = {}) =>
-    ({ path, host: '127.0.0.1:54210', origin: null, cookie: undefined, ...more })
+    ({ path, host: HOST_HOST, origin: null, cookie: undefined, ...more })
 
   it('lets everything through where the studio runs on its own, as before', () => {
     for (const request of [at('/'), at('/api/connections'), at('/api/x', { host: 'evil.example', origin: 'https://evil.example' }), at('/desk/session')]) {
@@ -241,7 +236,6 @@ describe('underApi', () => {
   )
 
   it.each(API_SPELLINGS)('needs the cookie for %s, hosted', path => {
-    const env = { DESK_SESSION_SECRET: randomBytes(32).toString('base64url'), DESK_WORKSPACE_ID: 'w', DESK_ORIGIN: 'http://127.0.0.1:54210' }
-    expect(gate({ path, host: '127.0.0.1:54210', origin: null, cookie: undefined }, env)).toMatchObject({ status: 401 })
+    expect(gate({ path, host: HOST_HOST, origin: null, cookie: undefined }, hostedEnv())).toMatchObject({ status: 401 })
   })
 })
