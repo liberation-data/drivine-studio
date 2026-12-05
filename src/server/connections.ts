@@ -99,7 +99,7 @@ export function environmentProblem(env: Env = process.env): string | undefined {
   }
   try {
     validate({
-      name: env.DRIVINE_STUDIO_CONNECTION_NAME || 'From the environment', type, host: env.DATABASE_HOST, port: env.DATABASE_PORT,
+      name: 'From the environment', type, host: env.DATABASE_HOST, port: env.DATABASE_PORT,
       user: env.DATABASE_USER, database: env.DATABASE_NAME, graph: env.DATABASE_DEFAULT_GRAPH_PATH,
     })
     return undefined

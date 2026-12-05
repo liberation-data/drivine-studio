@@ -210,6 +210,8 @@ describe('environmentProblem', () => {
     expect(environmentProblem({ DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: '7687', DATABASE_PASSWORD: PASSWORD })).toBeUndefined()
     expect(environmentProblem({ DATABASE_TYPE: 'POSTGRES', DATABASE_HOST: 'db', DATABASE_NAME: 'worlds' })).toBeUndefined()
     expect(environmentProblem({ DATABASE_TYPE: 'SQLITE', DATABASE_NAME: '/data/world.db' })).toBeUndefined()
+    // The name is the studio's, not Drivine's: a blank one is no problem with the database.
+    expect(environmentProblem({ DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DRIVINE_STUDIO_CONNECTION_NAME: ' ' })).toBeUndefined()
   })
 
   it('says a type Drivine doesn\'t know, and the ones it does', () => {
