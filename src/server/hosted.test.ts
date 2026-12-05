@@ -1,7 +1,7 @@
 import { createHmac, randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, TOKEN_MAX, tokenRefused,
+  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
 } from './hosted'
 import type { Hosted } from './hosted'
 
@@ -209,5 +209,11 @@ describe('gate', () => {
 
   it('refuses a page of another origin, even with the cookie', () => {
     expect(gate(at('/api/connections', { cookie: newSession(hosted), origin: 'http://127.0.0.1:54211' }), ENV)).toMatchObject({ status: 403 })
+  })
+
+  it('refuses a sign-in to another host or from another origin as the route refuses every sign-in, saying nothing of why', () => {
+    const refused = { status: 403, error: SIGN_IN_REFUSED }
+    expect(gate(at('/desk/session', { host: '127.0.0.1:54211', origin: ORIGIN }), ENV)).toEqual(refused)
+    expect(gate(at('/desk/session', { origin: 'https://example.com' }), ENV)).toEqual(refused)
   })
 })

@@ -135,6 +135,13 @@ export function tokenRefused(token: unknown, hosted: Hosted, presented: Presente
   return undefined
 }
 
+/**
+ * What every sign-in that fails is told, whatever the reason, by the /desk/session route and by the gate before it:
+ * a page probing for tokens learns nothing of which part of one it got wrong. The reason (tokenRefused) stays on the
+ * server.
+ */
+export const SIGN_IN_REFUSED = 'Sign-in refused.'
+
 /** The studio's session cookie: its own name, as cookies on 127.0.0.1 reach every port's backend. */
 export const SESSION_COOKIE = 'drivine-studio-session'
 
@@ -196,8 +203,10 @@ export function gate(request: Arriving, env: Env = process.env): Refusal | undef
     return { status: 500, error: e instanceof Error ? e.message : String(e) }
   }
   if (hosted === undefined) return undefined
-  if (request.host !== hosted.host) return { status: 403, error: `The studio answers to ${hosted.host} only.` }
-  if (request.origin !== null && request.origin !== hosted.origin) return { status: 403, error: 'The studio answers only its own pages.' }
+  // A sign-in refused here is told what the route tells every other, so that its Host or Origin is no tell either.
+  const signIn = request.path === '/desk/session'
+  if (request.host !== hosted.host) return { status: 403, error: signIn ? SIGN_IN_REFUSED : `The studio answers to ${hosted.host} only.` }
+  if (request.origin !== null && request.origin !== hosted.origin) return { status: 403, error: signIn ? SIGN_IN_REFUSED : 'The studio answers only its own pages.' }
   const api = request.path === '/api' || request.path.startsWith('/api/')
   if (api && !isSession(request.cookie, hosted)) return { status: 401, error: 'Sign in through the host: this session is not one the studio gave.' }
   return undefined

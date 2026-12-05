@@ -1,4 +1,4 @@
-import { hostedMode, newSession, Nonces, sessionCookie, tokenRefused } from '../../../server/hosted'
+import { hostedMode, newSession, Nonces, sessionCookie, SIGN_IN_REFUSED, tokenRefused } from '../../../server/hosted'
 import { body, refuse } from '../../../server/http'
 
 /*
@@ -10,12 +10,6 @@ import { body, refuse } from '../../../server/http'
 // On globalThis, as Next may give each route its own copy of a module.
 const shared = globalThis as typeof globalThis & { drivineStudioNonces?: Nonces }
 const nonces = (shared.drivineStudioNonces ??= new Nonces())
-
-/**
- * What every sign-in that fails is told, whatever the reason: a page probing for tokens learns nothing of which part
- * of one it got wrong. The reason (tokenRefused) stays on the server. Not exported: a route file exports its handlers only.
- */
-const SIGN_IN_REFUSED = 'Sign-in refused.'
 
 export async function POST(request: Request): Promise<Response> {
   const hosted = hostedMode()

@@ -53,6 +53,13 @@ describe('proxy', () => {
     expect(proxy(request(`${ORIGIN}/api/connections`, { cookie, origin: 'https://example.com' })).status).toBe(403)
   })
 
+  it('refuses a sign-in from another origin with the one answer every failed sign-in has', async () => {
+    Object.assign(process.env, HOSTED)
+    const answer = proxy(request(`${ORIGIN}/desk/session`, { origin: 'https://example.com' }))
+    expect(answer.status).toBe(403)
+    expect(await answer.json()).toEqual({ error: 'Sign-in refused.' })
+  })
+
   it('refuses everything, without saying the secret, where hosted mode is half set up', async () => {
     Object.assign(process.env, HOSTED)
     delete process.env.DESK_WORKSPACE_ID
