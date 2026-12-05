@@ -1,12 +1,12 @@
-import { randomBytes } from 'node:crypto'
 import { NextRequest } from 'next/server'
 import { afterEach, describe, expect, it } from 'vitest'
+import { HOST_ORIGIN, hostedEnv } from './server/fixtures/hosted'
 import { hostedMode, newSession, SESSION_COOKIE } from './server/hosted'
 import type { Hosted } from './server/hosted'
 import { proxy } from './proxy'
 
-const ORIGIN = 'http://127.0.0.1:54210'
-const HOSTED = { DESK_SESSION_SECRET: randomBytes(32).toString('base64url'), DESK_WORKSPACE_ID: 'drivine-studio', DESK_ORIGIN: ORIGIN }
+const ORIGIN = HOST_ORIGIN
+const HOSTED = hostedEnv()
 const saved = { ...process.env }
 
 afterEach(() => {

@@ -1,13 +1,9 @@
-import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MockInstance } from 'vitest'
 import { register } from './instrumentation'
+import { hostedEnv } from './server/fixtures/hosted'
 
-const SECRET = randomBytes(32).toString('base64url')
-const HOSTED = {
-  NEXT_RUNTIME: 'nodejs', DESK_SESSION_SECRET: SECRET, DESK_WORKSPACE_ID: 'drivine-studio', DESK_ORIGIN: 'http://127.0.0.1:54210',
-  HOSTNAME: '127.0.0.1', PORT: '54210',
-}
+const HOSTED = { NEXT_RUNTIME: 'nodejs', ...hostedEnv(), HOSTNAME: '127.0.0.1', PORT: '54210' }
 const saved = { ...process.env }
 let exit: MockInstance<typeof process.exit>
 let logged: MockInstance<typeof console.error>
