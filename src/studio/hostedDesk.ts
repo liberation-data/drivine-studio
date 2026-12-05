@@ -20,7 +20,7 @@ import { findDeskHost, THEME_CHANGE } from '@liberation-data/desk'
 import { dockSettings } from '@liberation-data/desk/react'
 import type { AboutSection, DeskApp, DockEntry, Menu } from '@liberation-data/desk/react'
 import { DRIVINE_VERSION, STUDIO_VERSION } from './About'
-import { SECTIONS } from './Settings'
+import { sectionsOf } from './Settings'
 import type { SettingsSection as StudioSection } from './Settings'
 
 /** Whether a desk host runs this page. Read once: a host's bridge is there before the page's first script. */
@@ -39,8 +39,9 @@ export const studioFacts = (): AboutSection[] => [{
 
 /**
  * What the studio says of itself to a host. Its Settings sections are listed in the host's one Settings, and choosing
- * one opens the studio's own Settings window on it, through `open`. Whether it wears the host's theme is left to desk,
- * which finds that from the host's bridge, until it is decided.
+ * one opens the studio's own Settings window on it, through `open`. Hosted, the studio wears the host's theme
+ * (`themeFromHost`), as every app beside the primary does, so the host's workspaces look as one: its own palette is
+ * for when it runs on its own, so its Settings leave out Appearance.
  */
 export function studioApp({ open }: { readonly open: (route?: string) => void }): DeskApp {
   return {
@@ -53,10 +54,11 @@ export function studioApp({ open }: { readonly open: (route?: string) => void })
     ],
     legal: 'Apache License 2.0',
     facts: studioFacts,
+    themeFromHost: true,
     settings: {
       open,
       // Drawn by the studio's own window, which `open` shows: the host lists each section by name.
-      sections: SECTIONS.map(id => ({ id, title: SECTION_TITLES[id], content: null })),
+      sections: sectionsOf(true).map(id => ({ id, title: SECTION_TITLES[id], content: null })),
     },
   }
 }

@@ -80,16 +80,17 @@ function noteOf(id: string, connection: StudioConnection | null): ReactNode {
 const DOWNLOAD = 'https://drivine.org/#get-studio'
 
 /** What each window is, where the studio is a page. */
-function pageInfoOf(id: string): ReactNode {
+export function pageInfoOf(id: string, hosted: boolean): ReactNode {
   if (id === 'files') return 'Queries saved from Cypher, in folders of your own, kept in this browser alone. Double-click a query to open it in Cypher.'
-  if (id === 'settings') return 'Appearance, and each label\'s icon with why it has it, kept in this browser alone.'
+  // Hosted, the studio wears the host's theme, and its Settings have no Appearance.
+  if (id === 'settings') return `${hosted ? 'Each' : 'Appearance, and each'} label's icon with why it has it, kept in this browser alone.`
   if (id === 'cypher') return 'Cypher, compiled to SQL by Drivine and run on SQLite, all in this page: nothing is sent to a server. The graph may be changed; Reset Sample Graph, in the Drivine Studio menu, puts it back.'
   return null
 }
 
 /** What each window is, behind the (i) in its title bar. */
-function infoOf(id: string, connection: StudioConnection | null): ReactNode {
-  if (page()) return pageInfoOf(id)
+export function infoOf(id: string, connection: StudioConnection | null, hosted: boolean): ReactNode {
+  if (page()) return pageInfoOf(id, hosted)
   if (id === 'explore') {
     return 'The views and fragments your code declares, read from its model files. Drag one onto the canvas, or choose it, to load it as Drivine would. Loading only ever reads.'
   }
@@ -117,7 +118,7 @@ function infoOf(id: string, connection: StudioConnection | null): ReactNode {
   if (id === 'settings') {
     return (
       <>
-        <p>Appearance: light, dark, or as the system is, kept in this browser or the desktop app.</p>
+        {!hosted && <p>Appearance: light, dark, or as the system is, kept in this browser or the desktop app.</p>}
         <p>Icons: each label&apos;s icon and why it has it, and your own common words and icons taken only by name, kept in icons.json in its home, for every connection alike.</p>
       </>
     )
@@ -254,7 +255,10 @@ export function App() {
   const [connectionProblem, setConnectionProblem] = useState<string | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
   // The head's script set the page's appearance before React started; the desktop app's menus are told it here.
-  useEffect(() => applyAppearance(appearance()), [])
+  // Hosted, the host's theme is worn instead (see hostedDesk.ts), so the studio's own choice is not put over it.
+  useEffect(() => {
+    if (!hostedByDesk()) applyAppearance(appearance())
+  }, [])
   const [pendingCypher, setPendingCypher] = useState<Studio['pendingCypher']>(null)
   const openInCypher = useCallback((statement: string, parameters: Record<string, unknown> | string, saved?: SavedAs) => {
     setPendingCypher({ statement, parameters, ...(saved ? { saved } : {}) })
@@ -493,7 +497,7 @@ export function App() {
               renderWindow={renderWindow}
               // What each window is looking at: Explore only reads; Cypher on a connection that allows writes changes it.
               note={id => noteOf(id, connection)}
-              info={id => infoOf(id, connection)}
+              info={id => infoOf(id, connection, hosted)}
               limits={id => LIMITS[id] ?? null}
               // The studio opens on nothing: one person came to explore the model, another to run a statement.
               empty={

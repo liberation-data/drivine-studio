@@ -472,17 +472,22 @@ test.describe('the icon model', () => {
 
 test.describe('hosted by a Desk host', () => {
   /** A host as desk's protocol has one: the bridge on `globalThis.deskHost`, keeping what the page sends it. */
-  const hosted = async (page: Page) => {
-    await page.addInitScript(() => {
+  const hosted = async (page: Page, { theme, appearance }: { theme?: unknown; appearance?: string } = {}) => {
+    await page.addInitScript(({ theme, appearance }) => {
+      // The studio's own Appearance, as chosen before it was ever hosted.
+      if (appearance) localStorage.setItem('drivine-studio.appearance', appearance)
       const sent: unknown[] = []
       const listeners: ((message: unknown) => void)[] = []
       Object.assign(globalThis, {
         sentToHost: sent,
+        hostSays: (message: unknown) => listeners.forEach(l => l(message)),
         deskHost: {
           version: 1,
           send: (message: { kind: string }) => {
             sent.push(message)
             if (message.kind === 'hello') setTimeout(() => listeners.forEach(l => l({ desk: 1, kind: 'role', primary: false })))
+            // A host that has the primary's theme already replays it at once, as the subscribe arrives.
+            if (message.kind === 'subscribe' && theme) listeners.forEach(l => l({ desk: 1, kind: 'broadcast', from: { id: 'console', role: 'primary' }, topic: 'theme', payload: theme }))
           },
           onMessage: (listener: (message: unknown) => void) => {
             listeners.push(listener)
@@ -491,7 +496,7 @@ test.describe('hosted by a Desk host', () => {
           token: async () => null,
         },
       })
-    })
+    }, { theme, appearance })
     await page.goto('./')
   }
   type Chrome = {
@@ -510,7 +515,7 @@ test.describe('hosted by a Desk host', () => {
     await expect.poll(async () => (await chrome(page))?.dock.filter(d => d.image?.startsWith('data:image/png;base64,')).map(d => d.id) ?? [])
       .toEqual(['files', 'cypher'])
     const sent = (await chrome(page))!
-    expect(sent.settings.map(s => s.id)).toEqual(expect.arrayContaining(['appearance', 'icons']))
+    expect(sent.settings.map(s => s.id)).toEqual(['icons'])
     // About and Settings… are the host's, once for every app.
     const studioMenu = sent.menus.find(m => m.primary)
     expect(studioMenu?.items.map(i => i.label)).not.toContain('About Drivine Studio')
@@ -530,15 +535,31 @@ test.describe('hosted by a Desk host', () => {
     expect(await picture()).toMatch(/^data:image\/png;base64,/)
   })
 
-  test("draws the dock's pictures again in the ink of the appearance chosen", async ({ page }) => {
+  test("wears the host's theme, and draws the dock's pictures again in its ink", async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' })
     await hosted(page)
     const picture = async () => (await chrome(page))?.dock.find(d => d.id === 'cypher')?.image
     await expect.poll(picture, { timeout: 20_000 }).toMatch(/^data:image\/png;base64,/)
-    const light = await picture()
-    // As Settings' Appearance puts Dark on the page.
-    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
-    await expect.poll(picture).not.toBe(light)
+    const before = await picture()
+    // The primary's theme, as the host passes it on to every other app.
+    await page.evaluate(() => (globalThis as unknown as { hostSays: (m: unknown) => void }).hostSays({
+      desk: 1, kind: 'broadcast', from: { id: 'console', role: 'primary' }, topic: 'theme',
+      payload: { mode: 'light', look: 'mac', tokens: { '--desk-ink': '#c0392b' } },
+    }))
+    await expect.poll(() => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--desk-ink').trim())).toBe('#c0392b')
+    await expect.poll(picture).not.toBe(before)
+  })
+
+  test("wears the host's light or dark over the one the studio's own Appearance kept", async ({ page }) => {
+    await hosted(page, { appearance: 'dark', theme: { mode: 'light', look: 'mac', tokens: {} } })
+    await expect.poll(async () => (await chrome(page))?.about?.name, { timeout: 20_000 }).toBe('Drivine Studio')
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
+  })
+
+  test("follows no light or dark of the studio's own before the host's theme comes", async ({ page }) => {
+    await hosted(page, { appearance: 'dark' })
+    await expect.poll(async () => (await chrome(page))?.about?.name, { timeout: 20_000 }).toBe('Drivine Studio')
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBeUndefined()
   })
 
   test('stays as it was where nothing hosts it', async ({ studio: page }) => {

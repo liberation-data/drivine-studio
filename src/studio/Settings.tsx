@@ -1,3 +1,4 @@
+import { findDeskHost } from '@liberation-data/desk'
 import { Pane, SegmentedControl, Sidebar, Split, useWindowRoute } from '@liberation-data/desk/react'
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appearance, onAppearanceChange, setAppearance } from './appearance'
@@ -16,23 +17,34 @@ export type SettingsSection = (typeof SECTIONS)[number]
 
 const isSection = (it: string | null | undefined): it is SettingsSection => SECTIONS.includes(it as SettingsSection)
 
+/**
+ * The sections there are: hosted by a Desk host, not Appearance, as the studio then wears the host's theme (see
+ * hostedDesk.ts), and a light or dark of its own would fight it.
+ */
+export const sectionsOf = (hosted: boolean): readonly SettingsSection[] => (hosted ? SECTIONS.filter(s => s !== 'appearance') : SECTIONS)
+
 // The section used last, kept in this browser only: a convenience, and lost without harm. One no longer here, such as
-// Connections before it had its own window again, opens on Appearance.
+// Connections before it had its own window again, or Appearance where a host gives the theme, opens on the first one.
 const SECTION = 'drivine-studio.settings.section'
-export const remembered = (): SettingsSection => {
+export const remembered = (here: readonly SettingsSection[] = SECTIONS): SettingsSection => {
+  const first = here[0] ?? 'appearance'
   try {
     const kept = window.localStorage.getItem(SECTION)
-    return isSection(kept) ? kept : 'appearance'
+    return isSection(kept) && here.includes(kept) ? kept : first
   } catch {
-    return 'appearance'
+    return first
   }
 }
 
-/** The Settings window: Appearance and Icons down the side, on the section its route names, else the one used last. */
+/**
+ * The Settings window: its sections (Appearance, unless hosted, and Icons) down the side, on the section its route
+ * names, else the one used last.
+ */
 export function Settings() {
   const [route, setRoute] = useWindowRoute()
-  const [last] = useState(remembered)
-  const section = isSection(route) ? route : last
+  const [here] = useState(() => sectionsOf(findDeskHost() !== null))
+  const [last] = useState(() => remembered(here))
+  const section = isSection(route) && here.includes(route) ? route : last
   // A section once shown stays, hidden, while another is: a search half typed is still there to come back to.
   const [shown, setShown] = useState<ReadonlySet<SettingsSection>>(() => new Set([section]))
 
@@ -41,7 +53,7 @@ export function Settings() {
     try {
       window.localStorage.setItem(SECTION, section)
     } catch {
-      // Not remembered; it opens on Appearance next time.
+      // Not remembered; it opens on the first section next time.
     }
   }, [section])
 
@@ -53,7 +65,7 @@ export function Settings() {
       sections={[{ id: 'settings', items: [
         { id: 'appearance', label: 'Appearance', icon: <Icon name="sun-moon" size="small" /> },
         { id: 'icons', label: 'Icons', icon: <Icon name="shapes" size="small" /> },
-      ] }]}
+      ].filter(item => here.includes(item.id as SettingsSection)) }]}
     />
   )
 

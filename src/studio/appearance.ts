@@ -6,6 +6,8 @@
  * and dialogs match.
  */
 
+import { DESK_PROTOCOL, THEME_CHANGE } from '@liberation-data/desk'
+
 export const APPEARANCES = ['system', 'light', 'dark'] as const
 export type Appearance = (typeof APPEARANCES)[number]
 
@@ -49,16 +51,19 @@ export const setAppearance = (chosen: Appearance) => {
 }
 
 /**
- * Calls the listener when the theme the page is drawn in may have changed: another appearance chosen, or the system's
- * own changing while System is. For what can't read CSS, such as a canvas, to read the desk's colours again.
+ * Calls the listener when the theme the page is drawn in may have changed: another appearance chosen, the system's
+ * own changing while System is, or a Desk host's theme worn (desk's THEME_CHANGE, which also fires for the other two).
+ * For what can't read CSS, such as a canvas, to read the desk's colours again.
  */
 export const onThemeChange = (listener: () => void): (() => void) => {
   const scheme = window.matchMedia('(prefers-color-scheme: dark)')
   listeners.add(listener)
   scheme.addEventListener('change', listener)
+  document.addEventListener(THEME_CHANGE, listener)
   return () => {
     listeners.delete(listener)
     scheme.removeEventListener('change', listener)
+    document.removeEventListener(THEME_CHANGE, listener)
   }
 }
 
@@ -73,6 +78,7 @@ export const onAppearanceChange = (listener: () => void): (() => void) => {
 /**
  * The same as applyAppearance, as a script run in the page's head before anything is drawn: the root gets its
  * `data-theme` before the first paint, rather than after React has started. The desktop app is told later, once the
- * studio has started (see App).
+ * studio has started (see App). Where a Desk host runs the page (a bridge on `deskHost`, there before the page's first
+ * script, tested as desk's `findDeskHost` tests it), the studio wears the host's theme, and its own choice is not put on.
  */
-export const EARLY_APPEARANCE = `try{var a=localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)});if(a==='light'||a==='dark'){document.documentElement.setAttribute('data-theme',a);document.documentElement.style.setProperty('color-scheme',a)}}catch(e){}`
+export const EARLY_APPEARANCE = `try{var a=localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)});var h=window.deskHost;if(!(h&&typeof h==='object'&&h.version===${DESK_PROTOCOL}&&typeof h.send==='function'&&typeof h.onMessage==='function')&&(a==='light'||a==='dark')){document.documentElement.setAttribute('data-theme',a);document.documentElement.style.setProperty('color-scheme',a)}}catch(e){}`

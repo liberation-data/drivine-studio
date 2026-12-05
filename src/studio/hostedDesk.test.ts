@@ -1,22 +1,23 @@
 import { describe, expect, it, vi } from 'vitest'
 import { dockItem, dockSeparator, menuAction, menuCommand, menuSeparator } from '@liberation-data/desk/react'
 import type { Menu } from '@liberation-data/desk/react'
+import { remembered, sectionsOf } from './Settings'
 import { dockImages, hostedDock, hostedMenus, iconSvg, studioApp, studioFacts, withImages } from './hostedDesk'
 
 const LABELS = { about: 'About Drivine Studio', settings: 'Settings…' }
 
 describe('studioApp', () => {
-  it('names the studio, and lists its own Settings sections, which its own window draws', () => {
+  it('names the studio, and lists its own Settings sections but Appearance, which the host’s theme has, for its own window to draw', () => {
     const open = vi.fn()
     const app = studioApp({ open })
     expect(app.name).toBe('Drivine Studio')
-    expect(app.settings?.sections?.map(s => [s.id, s.title, s.content])).toEqual([['appearance', 'Appearance', null], ['icons', 'Icons', null]])
+    expect(app.settings?.sections?.map(s => [s.id, s.title, s.content])).toEqual([['icons', 'Icons', null]])
     app.settings?.open?.('icons')
     expect(open).toHaveBeenCalledWith('icons')
   })
 
-  it("leaves whether it wears the host's theme to desk, until that is decided", () => {
-    expect(studioApp({ open: () => undefined })).not.toHaveProperty('themeFromHost')
+  it("wears the host's theme, as an app beside the primary", () => {
+    expect(studioApp({ open: () => undefined }).themeFromHost).toBe(true)
   })
 
   it('links to Drivine and to its source', () => {
@@ -82,5 +83,17 @@ describe('the pictures', () => {
     const draw = vi.fn(async (svg: string) => (svg.includes('M1') ? 'data:image/png;base64,AA' : null))
     expect(await dockImages({ files: 'M1 1', bench: 'M2 2' }, '#000', draw)).toEqual({ files: 'data:image/png;base64,AA' })
     expect(draw).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('the Settings sections, hosted', () => {
+  it('leaves out Appearance where a host gives the theme, and keeps both on its own', () => {
+    expect(sectionsOf(true)).toEqual(['icons'])
+    expect(sectionsOf(false)).toEqual(['appearance', 'icons'])
+  })
+
+  it('opens on the first section there is, where none was used last', () => {
+    expect(remembered(sectionsOf(true))).toBe('icons')
+    expect(remembered()).toBe('appearance')
   })
 })
