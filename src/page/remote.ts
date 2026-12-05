@@ -13,6 +13,7 @@ export type Asked =
   | { id: number; do: 'sql'; text: string }
   | { id: number; do: 'reset' }
   | { id: number; do: 'compile'; statement: string; parameters: Record<string, unknown> }
+  | { id: number; do: 'compare'; statement: string; parameters: Record<string, unknown> }
   | { id: number; do: 'schema' }
 export type Answered = { id: number; value: unknown } | { id: number; error: string; persons: boolean }
 
@@ -35,6 +36,7 @@ export interface RemoteStore {
   sql: PageStore['sql']
   reset: PageStore['reset']
   compile(statement: string, parameters?: Record<string, unknown>): Promise<ReturnType<PageStore['compile']>>
+  compare(statement: string, parameters?: Record<string, unknown>): Promise<ReturnType<PageStore['compare']>>
   schema(): Promise<PageStore['schema']>
 }
 
@@ -183,6 +185,7 @@ export function remoteStore(spawn: () => WorkerLike, restarted: () => void = () 
     sql: text => ask({ do: 'sql', text }) as Promise<unknown[]>,
     reset: () => ask({ do: 'reset' }) as Promise<void>,
     compile: (statement, parameters = {}) => ask({ do: 'compile', statement, parameters }) as Promise<ReturnType<PageStore['compile']>>,
+    compare: (statement, parameters = {}) => ask({ do: 'compare', statement, parameters }) as Promise<ReturnType<PageStore['compare']>>,
     schema: () => ask({ do: 'schema' }) as Promise<PageStore['schema']>,
   }
 }
@@ -212,6 +215,8 @@ export async function perform(graph: Promise<PageStore>, asked: Asked): Promise<
         return { id: asked.id, value: await store.reset() }
       case 'compile':
         return { id: asked.id, value: store.compile(asked.statement, asked.parameters) }
+      case 'compare':
+        return { id: asked.id, value: store.compare(asked.statement, asked.parameters) }
       case 'schema':
         return { id: asked.id, value: store.schema }
     }

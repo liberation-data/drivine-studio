@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { compileCypher } from './database'
-import type { CompiledSql, DatabaseType } from './database'
+import { compareStores, compileCypher } from './database'
+import type { CompiledSql, DatabaseType, StoreComparison } from './database'
 import { parametersOf } from './results'
 
 /*
@@ -22,7 +22,8 @@ export const compilesToSql = (type: DatabaseType | undefined): boolean => type =
 export type Live =
   | { state: 'empty' }
   | { state: 'compiling' }
-  | { state: 'compiled'; compiled: CompiledSql; stale: boolean }
+  /** On the connection's store, or, compared, on each of Postgres, Oracle and SQLite. */
+  | { state: 'compiled'; compiled: CompiledSql | StoreComparison; stale: boolean }
   /** The parameters aren't a JSON object, so there is nothing to compile with. */
   | { state: 'parameters'; problem: string; stale: boolean }
   | { state: 'failed'; message: string; stale: boolean }
@@ -31,9 +32,17 @@ export interface LiveAsk {
   connection: string
   statement: string
   parameters: string
+  /** Compiled for each of Postgres, Oracle and SQLite, not for the connection's store alone. */
+  compare?: boolean
 }
 
-type Compile = (request: { connection: string; statement: string; parameters: Record<string, unknown> }, signal: AbortSignal) => Promise<CompiledSql>
+type Compile = (
+  request: { connection: string; statement: string; parameters: Record<string, unknown>; compare?: true },
+  signal: AbortSignal,
+) => Promise<CompiledSql | StoreComparison>
+
+/** Asks for the one the pane shows: the connection's store's SQL, or each store's. Either only compiles. */
+const compiled: Compile = ({ compare, ...request }, signal) => (compare ? compareStores(request, signal) : compileCypher(request, signal))
 
 /**
  * Compiles the last text it is given once `delay` passes with nothing newer, and drops the answer to any earlier one,
@@ -44,23 +53,27 @@ export class LiveCompiler {
   private timer: ReturnType<typeof setTimeout> | undefined
   private controller: AbortController | undefined
   private last: string | undefined
-  // The connection what is shown was asked on: another's SQL is not shown, even dimmed, in place of this one's.
+  /*
+   * The connection what is shown was asked on, and whether it was compared: another's SQL is not shown, even dimmed, in
+   * place of this one's, nor one store's in place of each store's.
+   */
   private on: string | undefined
 
   constructor(
     private readonly shown: (live: Live) => void,
-    private readonly compile: Compile = compileCypher,
+    private readonly compile: Compile = compiled,
     private readonly delay = LIVE_COMPILE_DELAY_MS,
   ) {}
 
   /** The text now in the editor. The same text again, on the same connection, compiles nothing again. */
   ask(asked: LiveAsk): void {
-    const key = JSON.stringify([asked.connection, asked.statement, asked.parameters])
+    const key = JSON.stringify([asked.connection, asked.statement, asked.parameters, asked.compare === true])
     if (key === this.last) return
     this.last = key
     this.cancel()
-    const same = asked.connection === this.on
-    this.on = asked.connection
+    const on = JSON.stringify([asked.connection, asked.compare === true])
+    const same = on === this.on
+    this.on = on
     if (asked.statement.trim() === '') return this.show({ state: 'empty' })
     if (same && this.live.state !== 'empty' && this.live.state !== 'compiling') this.show({ ...this.live, stale: true })
     else this.show({ state: 'compiling' })
@@ -84,7 +97,8 @@ export class LiveCompiler {
     if ('problem' in parsed) return this.show({ state: 'parameters', problem: parsed.problem, stale: false })
     const controller = new AbortController()
     this.controller = controller
-    this.compile({ connection: asked.connection, statement: asked.statement, parameters: parsed.parameters }, controller.signal).then(
+    const request = { connection: asked.connection, statement: asked.statement, parameters: parsed.parameters }
+    this.compile(asked.compare ? { ...request, compare: true } : request, controller.signal).then(
       compiled => {
         if (!controller.signal.aborted) this.show({ state: 'compiled', compiled, stale: false })
       },
@@ -112,7 +126,7 @@ export function useLiveCompile(asked: LiveAsk | null): Live {
   const [live, setLive] = useState<Live>({ state: 'empty' })
   const compiler = useRef<LiveCompiler | null>(null)
   compiler.current ??= new LiveCompiler(setLive)
-  const { connection, statement, parameters } = asked ?? {}
+  const { connection, statement, parameters, compare } = asked ?? {}
   useEffect(() => {
     const it = compiler.current!
     if (connection === undefined || statement === undefined || parameters === undefined) {
@@ -120,8 +134,8 @@ export function useLiveCompile(asked: LiveAsk | null): Live {
       setLive({ state: 'empty' })
       return
     }
-    it.ask({ connection, statement, parameters })
-  }, [connection, statement, parameters])
+    it.ask({ connection, statement, parameters, compare })
+  }, [connection, statement, parameters, compare])
   useEffect(() => () => compiler.current?.stop(), [])
   return live
 }

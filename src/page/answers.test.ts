@@ -45,7 +45,7 @@ beforeAll(async () => {
   // The page has no model, so the server is asked without its own.
   ;(globalThis as { drivineStudioEmbed?: unknown }).drivineStudioEmbed = { model: Promise.resolve(null) }
   const store = await pageStore(await sqlite3InitModule(), ["CREATE (:Person {name: 'Ann'})-[:KNOWS {since: 2001}]->(:Film {title: 'X'})"])
-  graph = { run: store.run, sql: store.sql, schema: async () => store.schema, compile: async (statement, parameters) => store.compile(statement, parameters) }
+  graph = { run: store.run, sql: store.sql, schema: async () => store.schema, compile: async (statement, parameters) => store.compile(statement, parameters), compare: async (statement, parameters) => store.compare(statement, parameters) }
   pageKept = inMemory()
   page = pageAnswers(graph, pageKept, icons)
 })
@@ -238,6 +238,21 @@ describe('the page’s graph', () => {
     expect(compiled.sql).toContain('studio_node')
     expect((await cypher('MATCH (p:Person {name: \'Bo\'}) RETURN count(p) AS c')).body).toMatchObject({ rows: [[{ kind: 'value', value: 0 }]] })
     expect((await sql('MATCH p = ()-->() RETURN p')).body).toEqual({ store: 'SQLITE', refusal: expect.stringMatching(/^A path is not a value/) as string })
+  })
+
+  it('gives the SQL a statement compiles to on each store, with no connection or with its own, and runs nothing', async () => {
+    const compare = (body: unknown) => json('/api/cypher/sql/compare', 'POST', body)
+    for (const body of [{}, { connection: 'page' }]) {
+      const { status, body: compared } = await compare({ ...body, statement: "CREATE (c:Cat {name: 'Tom'}) RETURN c.name AS name" })
+      expect(status).toBe(200)
+      // On Postgres a write is a function run first, which the SQL calls: the page's tables are named in either.
+      expect((compared.stores as { store: string; sql: string; setup: string[] }[]).map(it => [it.store, [it.sql, ...it.setup].join('\n').includes('studio_node')]))
+        .toEqual([['POSTGRES', true], ['ORACLE', true], ['SQLITE', true]])
+    }
+    // Compiled, never run: the write it compiled made no cat.
+    expect((await cypher('MATCH (c:Cat) RETURN count(c) AS c')).body).toMatchObject({ rows: [[{ kind: 'value', value: 0 }]] })
+    expect((await compare({ statement: 'RETURN 1', parameters: [1] })).status).toBe(400)
+    expect((await compare({ statement: 1 })).status).toBe(400)
   })
 
   it('is its one connection, which is up, and may be written to', async () => {

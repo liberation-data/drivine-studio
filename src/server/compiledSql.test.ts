@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compileSql } from './compiledSql'
+import { compareSql, compileSql } from './compiledSql'
 import { SharedCypherCompiler } from '@liberation-data/drivine/cypher/SharedCypherCompiler'
 
 describe('the SQL a statement compiles to', () => {
@@ -46,5 +46,21 @@ describe('the SQL a statement compiles to', () => {
     })
     expect(compileSql('MATCH (n RETURN n', 'ORACLE', 'g')).toEqual({ store: 'ORACLE', refusal: expect.stringMatching(/^The statement is not Cypher, at line 1/) })
     expect(compileSql('RETURN $x AS x', 'POSTGRES', 'g')).toEqual({ store: 'POSTGRES', refusal: 'The statement has a parameter $x, and no value is bound to it.' })
+  })
+})
+
+describe('the SQL a statement compiles to on each store', () => {
+  it('is each store’s, in order, compiled as on that store alone, with no database', () => {
+    const cypher = 'MATCH (p:Person) WHERE p.age > $age RETURN p.name AS name'
+    const compared = compareSql(cypher, 'g', { age: 40 })
+    expect(compared.stores.map(it => it.store)).toEqual(['POSTGRES', 'ORACLE', 'SQLITE'])
+    expect(compared.stores).toEqual((['POSTGRES', 'ORACLE', 'SQLITE'] as const).map(store => compileSql(cypher, store, 'g', { age: 40 })))
+  })
+
+  it('gives a refusal where one store refuses what the others compile, in that store’s words', () => {
+    // Oracle doesn't compile a quantified path pattern that reads a variable from outside it yet (the spec's refusals).
+    const compared = compareSql('MATCH (a:Person) ((x)-[:KNOWS]->(y) WHERE y.born > a.born)+ (b) RETURN b', 'g')
+    expect(compared.stores.map(it => ('refusal' in it ? 'refused' : 'compiled'))).toEqual(['compiled', 'refused', 'compiled'])
+    expect(compared.stores[1]).toEqual({ store: 'ORACLE', refusal: expect.stringMatching(/^On Oracle, a quantified path pattern/) as string })
   })
 })

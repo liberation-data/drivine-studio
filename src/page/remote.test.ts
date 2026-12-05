@@ -70,6 +70,16 @@ describe('a graph in a Worker', () => {
     expect(await Promise.all([one, two])).toEqual(['A', 'B'])
   })
 
+  it('is asked what a statement compiles to on each store with its parameters, none where none are given', async () => {
+    const store = remoteStore(spawn)
+    const [one, two] = [store.compare('a', { x: 1 }), store.compare('b')]
+    expect(last().sent).toEqual([{ id: 1, do: 'compare', statement: 'a', parameters: { x: 1 } }])
+    last().answer('A')
+    expect(last().sent.at(-1)).toEqual({ id: 2, do: 'compare', statement: 'b', parameters: {} })
+    last().answer('B')
+    expect(await Promise.all([one, two])).toEqual(['A', 'B'])
+  })
+
   it('says whose a failure is, and goes on', async () => {
     const store = remoteStore(spawn)
     const [one, two, three] = [store.run('a'), store.run('b'), store.run('c')]
@@ -451,6 +461,13 @@ describe('what the Worker does', () => {
       .toMatchObject({ id: 9, value: { store: 'SQLITE', sql: expect.stringContaining('_node') as string } })
     expect(await perform(graph, { id: 10, do: 'compile', statement: 'MATCH p = ()-->() RETURN p', parameters: {} }))
       .toEqual({ id: 10, value: { store: 'SQLITE', refusal: expect.stringMatching(/^A path is not a value/) as string } })
+    // And on each store, Postgres and Oracle too, compiled in the page with neither there.
+    const compared = structuredClone(await perform(graph, { id: 11, do: 'compare', statement: 'MATCH (a:Person) ((x)-[:KNOWS]->(y) WHERE y.born > a.born)+ (b) RETURN b', parameters: {} }))
+    expect(compared).toMatchObject({ id: 11, value: { stores: [
+      { store: 'POSTGRES', sql: expect.stringContaining('_node') as string },
+      { store: 'ORACLE', refusal: expect.stringMatching(/^On Oracle, /) as string },
+      { store: 'SQLITE', sql: expect.stringContaining('_node') as string },
+    ] } })
   })
 
   it('answers always: where an answer can’t be sent it says so, and that a write was made', () => {

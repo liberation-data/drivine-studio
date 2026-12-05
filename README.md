@@ -115,6 +115,10 @@ below).
 On Postgres, Oracle and SQLite, **SQL as you type** shows the same beside the editor for what is typed, compiled again
 each time typing pauses, without running it: the compiler's refusal while a statement is unfinished, or why the
 parameters can't be read. It only compiles, on the studio's server or in the page, and is on until turned off.
+**Compare stores**, at its top, compiles what is typed for Postgres, Oracle and SQLite at once, whichever the
+connection is: whether each compiles it or refuses it, in its own words, a note where some compile it and some don't,
+and each one's SQL. It needs none of those databases, in the page too. Neo4j, Memgraph and FalkorDB run the Cypher
+itself, so they have no SQL to compare.
 
 The editor draws Cypher in colour, and completes labels and relationship types after a colon, property keys after a
 dot or in a map, and Cypher's own words. The names are the connection's graph's, read only: on Neo4j and FalkorDB

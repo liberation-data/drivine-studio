@@ -6,7 +6,7 @@ import { StudioCommands, useStudio } from './App'
 import type { SavedAs } from './App'
 import { addQuery, firstLine, listQueries, QUERY_DRAG, updateQuery } from './savedQueries'
 import type { QueryDrag, SavedQuery } from './savedQueries'
-import { connectResults, DEFAULT_LIMIT, MAX_LIMIT, runCypher } from './database'
+import { connectResults, DATABASE_NAMES, DEFAULT_LIMIT, MAX_LIMIT, runCypher } from './database'
 import type { Cell, CypherResult } from './database'
 import { GraphView, LiveLayoutToggle, useLiveLayout } from './GraphView'
 import type { Selection } from './GraphView'
@@ -57,6 +57,7 @@ const STATEMENT = 'drivine-studio.cypher.statement'
 const PARAMETERS = 'drivine-studio.cypher.parameters'
 const CONNECT = 'drivine-studio.cypher.connect'
 const LIVE_SQL = 'drivine-studio.cypher.live-sql'
+const COMPARE = 'drivine-studio.cypher.compare-stores'
 
 export function Cypher() {
   const { connection, pendingCypher, takeCypher, savedQuery } = useStudio()
@@ -268,9 +269,15 @@ export function Cypher() {
     setLiveOnNow(on)
     remember(LIVE_SQL, on ? 'on' : 'off')
   }
+  // Each SQL store's, side by side, rather than the connection's alone: off by default, and remembered.
+  const [compare, setCompareNow] = useState(() => remembered(COMPARE, 'off') === 'on')
+  const setCompare = (on: boolean) => {
+    setCompareNow(on)
+    remember(COMPARE, on ? 'on' : 'off')
+  }
   const compiles = compilesToSql(connection?.type)
   const showLive = liveOn && compiles && size !== 'line'
-  const typed = useLiveCompile(showLive && connection ? { connection: connection.id, statement, parameters } : null)
+  const typed = useLiveCompile(showLive && connection ? { connection: connection.id, statement, parameters, compare } : null)
 
   const given = parameters.trim() !== ''
   const firstLine = statement.split('\n').find(line => line.trim() !== '')?.trim() ?? ''
@@ -341,7 +348,7 @@ export function Cypher() {
           {firstLine || 'No statement yet'}
         </button>
       ) : showLive ? (
-        <Split side={<LiveSql live={typed} />} at="end" size={360} min={220} max="70%" remember="drivine-studio.cypher.live-sql" label="Resize the SQL as typed" className="studio-live-split">
+        <Split side={<LiveSql live={typed} store={connection ? DATABASE_NAMES[connection.type] : ''} compare={compare} onCompare={setCompare} />} at="end" size={360} min={220} max="70%" remember="drivine-studio.cypher.live-sql" label="Resize the SQL as typed" className="studio-live-split">
           <div className="studio-live-field">{field}</div>
         </Split>
       ) : (

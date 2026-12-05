@@ -123,6 +123,14 @@ export interface CypherResult {
  */
 export type CompiledSql = SqlCompiled | { native: DatabaseType }
 
+/** The stores a statement is compiled to SQL for, in the order they are compared. */
+export const SQL_STORES = ['POSTGRES', 'ORACLE', 'SQLITE'] as const
+
+/** What a statement compiles to on each of Postgres, Oracle and SQLite, in the order of SQL_STORES. */
+export interface StoreComparison {
+  stores: SqlCompiled[]
+}
+
 /** What a statement compiles to on Postgres, Oracle or SQLite, or why it doesn't. */
 export type SqlCompiled =
   | { store: 'POSTGRES' | 'ORACLE' | 'SQLITE'; sql: string; setup: string[]; parameters: { name: string; value: string }[]; warnings: string[] }
@@ -173,6 +181,13 @@ export const connectResults = (connection: string, ids: string[], signal?: Abort
 /** What a statement compiles to on the connection's store, without running it. */
 export const compileCypher = (request: Omit<CypherRequest, 'limit'>, signal?: AbortSignal): Promise<CompiledSql> =>
   ask(`${API}/cypher/sql`, json('POST', request, signal)).then(r => read<CompiledSql>(r))
+
+/**
+ * What a statement compiles to on each of Postgres, Oracle and SQLite, without running it or connecting to any. The
+ * connection, where one is named, gives only the name of the graph whose tables the SQL reads.
+ */
+export const compareStores = (request: { connection?: string; statement: string; parameters?: Record<string, unknown> }, signal?: AbortSignal): Promise<StoreComparison> =>
+  ask(`${API}/cypher/sql/compare`, json('POST', request, signal)).then(r => read<StoreComparison>(r))
 
 export const runCypher = (request: CypherRequest, signal?: AbortSignal): Promise<CypherResult> =>
   ask(`${API}/cypher`, json('POST', request, signal)).then(r => read<CypherResult>(r))

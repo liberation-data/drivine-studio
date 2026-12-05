@@ -251,6 +251,33 @@ test('shows beside the editor the SQL what is typed compiles to, before it is ru
   await expect(page.getByRole('region', { name: 'SQL as typed' })).toHaveCount(0)
 })
 
+test('compares what is typed on Postgres, Oracle and SQLite in the page, and says where they part ways', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  const typed = page.getByRole('region', { name: 'SQL as typed' })
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('MATCH (c:Cat) RETURN c.name AS name')
+  await typed.getByRole('radio', { name: 'Compare stores' }).click()
+  const stores = typed.getByRole('list', { name: 'Each store' })
+  await expect(stores.getByRole('listitem')).toHaveText([/^Postgres compiles it$/, /^Oracle compiles it$/, /^SQLite compiles it$/])
+  for (const store of ['Postgres', 'Oracle', 'SQLite']) await expect(typed.getByRole('region', { name: `SQL on ${store}` })).toContainText('studio_node')
+  await expect(typed.getByText(/they run the Cypher itself/)).toBeVisible()
+  await expect(typed.getByRole('note')).toHaveCount(0)
+  // Oracle doesn't compile this yet; the others do, and that is called out, in Oracle's words.
+  await editor(page).click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('MATCH (a:Person) ((x)-[:KNOWS]->(y) WHERE y.born > a.born)+ (b) RETURN b')
+  await expect(typed.getByRole('note')).toHaveText('Only Postgres and SQLite compile this: Oracle refuses it.')
+  await expect(stores.getByRole('listitem').nth(1)).toContainText(/^Oracle refuses it: On Oracle, /)
+  await expect(typed.getByRole('region', { name: 'SQL on Oracle' })).toHaveCount(0)
+  // Nothing ran.
+  await expect(page.getByText('Run a statement to see what it gives.')).toBeVisible()
+  // Remembered.
+  await page.reload()
+  await open(page, 'Cypher')
+  await expect(page.getByRole('region', { name: 'SQL as typed' }).getByRole('radio', { name: 'Compare stores' })).toBeChecked()
+})
+
 test('a statement that never ends is stopped, and the graph goes back, said', async ({ studio: page }) => {
   await cat(page)
   await cypher(page, ENDLESS)
