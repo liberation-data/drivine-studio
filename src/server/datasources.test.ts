@@ -1,4 +1,4 @@
-import { DatabaseRegistry, DatabaseType, OracleGraph, PostgresGraph } from '@liberation-data/drivine'
+import { DatabaseRegistry, DatabaseType, OracleConnection, OracleGraph, PostgresGraph } from '@liberation-data/drivine'
 import neo4j from 'neo4j-driver'
 import { createServer } from 'node:net'
 import type { AddressInfo, Socket } from 'node:net'
@@ -723,5 +723,16 @@ describe("a read's session", () => {
     expect(opened.query).not.toHaveBeenCalled()
     await s.release()
     expect(opened.release.mock.calls[0]![0]).toBeInstanceOf(StatementError)
+  })
+
+  it('is dropped from the pool on Oracle where released once cancelled, as a break sent to it may not have landed yet', async () => {
+    const f = flight()
+    const close = vi.fn(async (_options?: { drop?: boolean }) => undefined)
+    const opened = Object.assign(Object.create(OracleConnection.prototype) as object, { connection: { close } }, session())
+    const s = guard(opened as ReturnType<typeof session>, f)
+    f.cancelled = true
+    await s.release()
+    expect(close).toHaveBeenCalledWith({ drop: true })
+    expect((opened as ReturnType<typeof session>).release).not.toHaveBeenCalled()
   })
 })

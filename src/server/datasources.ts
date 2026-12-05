@@ -102,6 +102,9 @@ export function guarded(session: DrivineConnection, provider: ConnectionProvider
       if (name === 'release') {
         return (err?: Error) => {
           flight.cancels.delete(cancelling)
+          // Drivine's Oracle session goes back to the pool even where released with an error, and a break sent to it
+          // as it went idle lands on the next call made on it: dropped from the pool instead, which rolls it back.
+          if (flight.cancelled && target instanceof OracleConnection) return target.connection.close({ drop: true })
           return value.call(target, err ?? (flight.cancelled ? new StatementError(SUSPENDED) : undefined))
         }
       }
