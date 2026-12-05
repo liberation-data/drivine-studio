@@ -1,6 +1,6 @@
-import { randomBytes } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as datasources from '../../../../server/datasources'
+import { HOST_HOST, HOST_ORIGIN, hostedEachTest } from '../../../../server/fixtures/hosted'
 import { POST } from './route'
 
 vi.mock('../../../../server/datasources', async original => ({
@@ -8,23 +8,18 @@ vi.mock('../../../../server/datasources', async original => ({
   suspend: vi.fn(async () => ({ stoppable: false })),
 }))
 
-const ORIGIN = 'http://127.0.0.1:54210'
-const saved = { ...process.env }
+const ORIGIN = HOST_ORIGIN
+hostedEachTest()
 
 beforeEach(() => {
-  Object.assign(process.env, { DESK_SESSION_SECRET: randomBytes(32).toString('base64url'), DESK_WORKSPACE_ID: 'drivine-studio', DESK_ORIGIN: ORIGIN })
   delete process.env.DRIVINE_STUDIO_ALLOWED_HOSTS
   vi.mocked(datasources.suspend).mockClear()
-})
-
-afterEach(() => {
-  process.env = { ...saved }
 })
 
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   POST(new Request(`${ORIGIN}/api/desk/lifecycle`, {
     method: 'POST',
-    headers: { host: '127.0.0.1:54210', origin: ORIGIN, 'content-type': 'application/json', ...headers },
+    headers: { host: HOST_HOST, origin: ORIGIN, 'content-type': 'application/json', ...headers },
     body: JSON.stringify(body),
   }))
 

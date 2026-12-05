@@ -1,14 +1,10 @@
-import { randomBytes } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { MockInstance } from 'vitest'
 import { register } from './instrumentation'
+import { hostedEnv } from './server/fixtures/hosted'
 
-const SECRET = randomBytes(32).toString('base64url')
-const HOSTED = {
-  NEXT_RUNTIME: 'nodejs', DESK_SESSION_SECRET: SECRET, DESK_WORKSPACE_ID: 'drivine-studio', DESK_ORIGIN: 'http://127.0.0.1:54210',
-  HOSTNAME: '127.0.0.1', PORT: '54210',
-}
-// The world's database, as a Desk host gives it in Drivine's own variables. Kept here until a shared hosted fixture lands.
+const HOSTED = { NEXT_RUNTIME: 'nodejs', ...hostedEnv(), HOSTNAME: '127.0.0.1', PORT: '54210' }
+// The world's database, as a Desk host gives it in Drivine's own variables.
 const PASSWORD = 'world-db-secret-0x5f3759df'
 const WORLD_DB = { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'localhost', DATABASE_PORT: '7687', DATABASE_USER: 'neo4j', DATABASE_PASSWORD: PASSWORD }
 const saved = { ...process.env }
