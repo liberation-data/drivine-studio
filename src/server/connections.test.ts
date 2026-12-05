@@ -205,6 +205,8 @@ describe('the environment\'s connection', () => {
     await writeFile(join(home, 'studio', 'connections.json'), JSON.stringify({ connections: [{ ...neo4j, id: 'environment', allowWrites: true }] }))
     expect(await findConnection('environment')).toMatchObject({ source: 'environment', host: 'graph' })
     expect(await findConnection('environment')).not.toHaveProperty('allowWrites')
+    // And it isn't listed beside the environment's, as a second, writable-looking connection.
+    expect((await listConnections()).filter(c => c.id === 'environment')).toEqual([expect.objectContaining({ source: 'environment' })])
   })
 
   it('is absent when DATABASE_TYPE is not set', () => {

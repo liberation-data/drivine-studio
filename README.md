@@ -261,7 +261,7 @@ The host gives the studio the database to open in the variables it gives any app
 
 That connection is first in Connections, and the studio opens on it until the person chooses another. It is fixed:
 the studio can't change or remove it, and its password stays on the server. It is read-only, and can't be made
-writable: it has no Allow writes, and no variable turns writes on.
+writable: its Allow writes is off and can't be turned on, and no variable turns writes on.
 
 The person may add a connection of their own beside it, as anywhere, and allow writes on that one at their own risk:
 the Connections window says, as Allow writes is turned on, that it is their own connection, apart from the world's.

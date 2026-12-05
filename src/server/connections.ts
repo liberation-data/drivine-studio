@@ -109,10 +109,13 @@ export function environmentProblem(env: Env = process.env): string | undefined {
   }
 }
 
-/** Every connection: the environment's first, when there is one, then the studio's own by name. */
+/**
+ * Every connection: the environment's first, when there is one, then the studio's own by name. A stored one a hand-edited
+ * file names 'environment' is left out: that id is the environment's, which it could only look like, never be.
+ */
 export async function listConnections(): Promise<Connection[]> {
   const environment = fromEnvironment()
-  const stored = (await readStored()).sort((a, b) => a.name.localeCompare(b.name))
+  const stored = (await readStored()).filter(c => c.id !== 'environment').sort((a, b) => a.name.localeCompare(b.name))
   return environment ? [environment, ...stored] : stored
 }
 
