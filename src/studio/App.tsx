@@ -17,6 +17,7 @@ import { Cypher } from './Cypher'
 import { Bench } from './Bench'
 import { Files, QueryIcon } from './Files'
 import { Settings } from './Settings'
+import { hostedByDesk, hostedDock, hostedMenus, studioApp, useDockImages, withImages } from './hostedDesk'
 import { appearance, applyAppearance } from './appearance'
 import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
@@ -224,15 +225,25 @@ const rememberedKept = (): QueryDrag[] => {
   }
 }
 
+/** The dock's line icons, by item id: drawn by `icon` in the studio's own dock, and into pictures for a host's. */
+const DOCK_ICONS = {
+  files: 'M4 5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 11l-2 2 2 2M16 11l2 2-2 2M13 10l-2 6',
+  explore: 'M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7.7 7l8.5 2.4M16.6 11.5l-7.2 5.3M6.4 8l1.2 8',
+  cypher: 'M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16',
+  bench: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+  connections: 'M4 6c0-1.1 3.6-2 8-2s8 .9 8 2-3.6 2-8 2-8-.9-8-2zM4 6v12c0 1.1 3.6 2 8 2s8-.9 8-2V6M4 12c0 1.1 3.6 2 8 2s8-.9 8-2',
+  settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+}
+
 const DOCK = [
   // First, as the Finder is in a Mac's dock: what has been kept, to open again.
-  dockItem({ id: 'files', label: 'Files', description: page() ? 'Saved queries, in folders' : 'Saved queries, in folders, and the model files the studio reads', icon: icon('M4 5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 11l-2 2 2 2M16 11l2 2-2 2M13 10l-2 6') }),
-  dockItem({ id: 'explore', label: 'Explore', description: 'Views and fragments, loaded and seen as a graph', icon: icon('M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7.7 7l8.5 2.4M16.6 11.5l-7.2 5.3M6.4 8l1.2 8') }),
-  dockItem({ id: 'cypher', label: 'Cypher', description: 'Run Cypher, see a graph or rows', icon: icon('M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16') }),
-  dockItem({ id: 'bench', label: 'Bench', description: 'Graph Bench results, read and compared', icon: icon('M4 20V10M10 20V4M16 20v-7M22 20H2') }),
-  dockItem({ id: 'connections', label: 'Connections', description: 'The databases to read', icon: icon('M4 6c0-1.1 3.6-2 8-2s8 .9 8 2-3.6 2-8 2-8-.9-8-2zM4 6v12c0 1.1 3.6 2 8 2s8-.9 8-2V6M4 12c0 1.1 3.6 2 8 2s8-.9 8-2') }),
+  dockItem({ id: 'files', label: 'Files', description: page() ? 'Saved queries, in folders' : 'Saved queries, in folders, and the model files the studio reads', icon: icon(DOCK_ICONS.files) }),
+  dockItem({ id: 'explore', label: 'Explore', description: 'Views and fragments, loaded and seen as a graph', icon: icon(DOCK_ICONS.explore) }),
+  dockItem({ id: 'cypher', label: 'Cypher', description: 'Run Cypher, see a graph or rows', icon: icon(DOCK_ICONS.cypher) }),
+  dockItem({ id: 'bench', label: 'Bench', description: 'Graph Bench results, read and compared', icon: icon(DOCK_ICONS.bench) }),
+  dockItem({ id: 'connections', label: 'Connections', description: 'The databases to read', icon: icon(DOCK_ICONS.connections) }),
   // Last, as a Mac's System Settings sits at the end of its dock.
-  dockItem({ id: 'settings', label: 'Settings', description: 'How the studio looks, and the labels\' icons', icon: icon('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z') }),
+  dockItem({ id: 'settings', label: 'Settings', description: 'How the studio looks, and the labels\' icons', icon: icon(DOCK_ICONS.settings) }),
 ]
 
 export function App() {
@@ -424,6 +435,24 @@ export function App() {
       ],
     })),
   ], [kept, openKept])
+  /*
+   * Hosted by a Desk host, the host draws the one menu bar and dock, and has the one Settings and About: the studio
+   * declares itself, its dock goes with pictures, and its menu leaves out About and Settings…. Read after the first
+   * render, as the server renders the page unhosted.
+   */
+  const [hosted, setHosted] = useState(false)
+  useEffect(() => setHosted(hostedByDesk()), [])
+  const declared = useMemo(
+    () => (hosted ? { app: studioApp({ open: route => desk.open('settings', route ? { route } : undefined) }) } : {}),
+    [hosted],
+  )
+  const images = useDockImages(DOCK_ICONS, hosted)
+  const shownDock = useMemo(() => (hosted ? withImages(hostedDock(dock), images) : dock), [hosted, dock, images])
+  const shownMenus = useMemo(
+    () => (hosted ? hostedMenus(menus, { about: 'About Drivine Studio', settings: 'Settings…' }) : menus),
+    [hosted, menus],
+  )
+
   const pins = useMemo(() => ({
     accepts: QUERY_DRAG,
     onPin: (drag: Drag, before: string | null) => {
@@ -446,10 +475,10 @@ export function App() {
   }), [])
 
   return (
-    <DeskShell desk={desk}>
+    <DeskShell desk={desk} {...declared}>
       <StudioContext.Provider value={studio}>
         <div className="studio">
-          {!native && <MenuBar menus={menus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
+          {!native && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
           {native && <div className="studio-window-bar" aria-hidden="true" />}
           {/* There before what it says, as a screen reader reads out only what changes in one it knows. */}
@@ -483,7 +512,7 @@ export function App() {
                 </div>
               }
             />
-            <Dock entries={dock} label="Studio dock" pins={pins} />
+            <Dock entries={shownDock} label="Studio dock" pins={pins} />
           </main>
         </div>
       </StudioContext.Provider>

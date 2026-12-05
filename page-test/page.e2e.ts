@@ -469,3 +469,80 @@ test.describe('the icon model', () => {
     await expect(page.locator('td .studio-cell')).toHaveText('1')
   })
 })
+
+test.describe('hosted by a Desk host', () => {
+  /** A host as desk's protocol has one: the bridge on `globalThis.deskHost`, keeping what the page sends it. */
+  const hosted = async (page: Page) => {
+    await page.addInitScript(() => {
+      const sent: unknown[] = []
+      const listeners: ((message: unknown) => void)[] = []
+      Object.assign(globalThis, {
+        sentToHost: sent,
+        deskHost: {
+          version: 1,
+          send: (message: { kind: string }) => {
+            sent.push(message)
+            if (message.kind === 'hello') setTimeout(() => listeners.forEach(l => l({ desk: 1, kind: 'role', primary: false })))
+          },
+          onMessage: (listener: (message: unknown) => void) => {
+            listeners.push(listener)
+            return () => listeners.splice(listeners.indexOf(listener), 1)
+          },
+          token: async () => null,
+        },
+      })
+    })
+    await page.goto('./')
+  }
+  type Chrome = {
+    menus: { primary?: boolean; items: { label?: string }[] }[]
+    dock: { type?: string; id: string; image?: string }[]
+    settings: { id: string }[]
+    about: { name: string } | null
+  }
+  /** The newest chrome the page sent its host. */
+  const chrome = (page: Page) => page.evaluate(() =>
+    ((globalThis as unknown as { sentToHost: { kind: string; chrome?: unknown }[] }).sentToHost.filter(m => m.kind === 'chrome').at(-1)?.chrome ?? null) as Chrome | null)
+
+  test('declares the studio, its Settings sections and its dock with pictures, and draws no bar or dock of its own', async ({ page }) => {
+    await hosted(page)
+    await expect.poll(async () => (await chrome(page))?.about?.name, { timeout: 20_000 }).toBe('Drivine Studio')
+    await expect.poll(async () => (await chrome(page))?.dock.filter(d => d.image?.startsWith('data:image/png;base64,')).map(d => d.id) ?? [])
+      .toEqual(['files', 'cypher'])
+    const sent = (await chrome(page))!
+    expect(sent.settings.map(s => s.id)).toEqual(expect.arrayContaining(['appearance', 'icons']))
+    // About and Settings… are the host's, once for every app.
+    const studioMenu = sent.menus.find(m => m.primary)
+    expect(studioMenu?.items.map(i => i.label)).not.toContain('About Drivine Studio')
+    expect(studioMenu?.items.map(i => i.label)).not.toContain('Settings…')
+    expect(studioMenu?.items[0]?.label).toBe('Reset Sample Graph')
+    await expect(page.locator('[aria-label="Studio dock"]')).toHaveCount(0)
+  })
+
+  test("draws the dock's pictures again in the ink of the system's new scheme", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await hosted(page)
+    const picture = async () => (await chrome(page))?.dock.find(d => d.id === 'cypher')?.image
+    await expect.poll(picture, { timeout: 20_000 }).toMatch(/^data:image\/png;base64,/)
+    const light = await picture()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await expect.poll(picture).not.toBe(light)
+    expect(await picture()).toMatch(/^data:image\/png;base64,/)
+  })
+
+  test("draws the dock's pictures again in the ink of the appearance chosen", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await hosted(page)
+    const picture = async () => (await chrome(page))?.dock.find(d => d.id === 'cypher')?.image
+    await expect.poll(picture, { timeout: 20_000 }).toMatch(/^data:image\/png;base64,/)
+    const light = await picture()
+    // As Settings' Appearance puts Dark on the page.
+    await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'))
+    await expect.poll(picture).not.toBe(light)
+  })
+
+  test('stays as it was where nothing hosts it', async ({ studio: page }) => {
+    await expect(page.locator('[aria-label="Studio dock"]')).toBeVisible()
+    expect(await page.evaluate(() => 'sentToHost' in globalThis)).toBe(false)
+  })
+})
