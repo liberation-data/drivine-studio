@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { graphHelp, inputOf } from './Connections'
+import { graphHelp, inputOf, writesWarning } from './Connections'
 
 const draft = {
   name: 'Local', type: 'NEO4J' as const, host: 'localhost', port: '', user: '', password: '', clearPassword: false, database: '', graph: '',
@@ -51,5 +51,12 @@ describe('graphHelp', () => {
 
   it("doesn't say the graph has only two tables: Drivine keeps its schema in a third", () => {
     expect(graphHelp('guide')).not.toContain('two tables')
+  })
+})
+
+describe('writesWarning', () => {
+  it('says a write is committed with no undo, and hosted, that the connection is the person\'s own, apart from the world\'s', () => {
+    expect(writesWarning(false)).toBe('Statements run in the Cypher window on this connection will change the database. Each is committed as it runs, and there is no undo.')
+    expect(writesWarning(true)).toBe(`${writesWarning(false)} This is your own connection, apart from the world's, which only reads: what it writes is at your own risk.`)
   })
 })

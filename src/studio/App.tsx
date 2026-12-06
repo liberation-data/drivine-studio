@@ -21,7 +21,7 @@ import { hostedByDesk, hostedDock, hostedMenus, studioApp, useDockImages, withIm
 import { appearance, applyAppearance } from './appearance'
 import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
-import { connectionChoices } from './connectionMenu'
+import { connectionChoices, connectionInUse } from './connectionMenu'
 import { ALLOWS_WRITES, listConnections } from './database'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
@@ -297,11 +297,7 @@ export function App() {
       // Not remembered; still in use.
     }
   }, [])
-  // The one chosen while it is still there; otherwise the first, so a single connection needs no choosing.
-  const connection = useMemo(
-    () => connections?.find(c => c.id === chosen) ?? connections?.[0] ?? null,
-    [connections, chosen],
-  )
+  const connection = useMemo(() => connectionInUse(connections, chosen), [connections, chosen])
 
   const show = useCallback((next: Subject | null) => {
     setSubject(current => nextSubject(current, next))

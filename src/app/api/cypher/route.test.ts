@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addConnection, validate } from '../../../server/connections'
+import { hostedEachTest } from '../../../server/fixtures/hosted'
 import { run } from '../../../server/datasources'
 import { POST } from './route'
 
@@ -90,5 +91,34 @@ describe('POST /api/cypher', () => {
 
   it('says there is no such connection', async () => {
     expect(await answer(await post({ connection: 'missing', statement: 'RETURN 1' }))).toEqual({ status: 400, error: 'There is no connection missing.' })
+  })
+})
+
+describe('POST /api/cypher, hosted on a world\'s database', () => {
+  hostedEachTest()
+  // The world's database, as a Desk host gives it in Drivine's own variables, with every name one might think turns writes on.
+  const WORLD_DB = {
+    DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'localhost', DATABASE_PORT: '7687', DATABASE_USER: 'neo4j', DATABASE_PASSWORD: 'world-db-secret',
+    DRIVINE_STUDIO_ALLOW_WRITES: 'true', DATABASE_ALLOW_WRITES: 'true', ALLOW_WRITES: 'true',
+  }
+  beforeEach(() => {
+    Object.assign(process.env, WORLD_DB)
+  })
+
+  it('runs a statement on the world\'s connection read-only, as on any that doesn\'t allow writes, whatever is asked', async () => {
+    vi.mocked(run).mockClear()
+    expect((await post({ connection: 'environment', statement: 'CREATE (n)' })).status).toBe(200)
+    expect((await post({ connection: 'environment', statement: 'CREATE (n)', writes: true, allowWrites: true })).status).toBe(200)
+    expect(vi.mocked(run).mock.calls.map(([connection, , , , options]) => [connection.id, options])).toEqual([
+      ['environment', { writes: false }],
+      ['environment', { writes: false }],
+    ])
+  })
+
+  it('lets a statement write on a connection the person added beside it, that allows writes', async () => {
+    const own = await addConnection(validate({ name: 'Mine', type: 'NEO4J', host: 'localhost', allowWrites: true }))
+    vi.mocked(run).mockClear()
+    expect((await post({ connection: own.id, statement: 'CREATE (n)' })).status).toBe(200)
+    expect(vi.mocked(run).mock.calls.map(([connection, , , , options]) => [connection.id, options])).toEqual([[own.id, { writes: true }]])
   })
 })

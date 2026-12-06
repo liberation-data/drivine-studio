@@ -254,6 +254,30 @@ The server refuses to start where only some of these are set, or where it would 
 
 With none of these set, the studio is as it always was.
 
+### The world's database
+
+The host gives the studio the database to open in the variables it gives any app that uses Drivine:
+
+- `DATABASE_TYPE`: one of `NEO4J`, `MEMGRAPH`, `FALKORDB`, `NEPTUNE`, `POSTGRES`, `ORACLE` or `SQLITE`.
+- `DATABASE_HOST` and `DATABASE_PORT`; for SQLite, no host, and the file's whole path in `DATABASE_NAME`.
+- `DATABASE_USER` and `DATABASE_PASSWORD`, where the database needs them.
+- `DATABASE_NAME`: Neo4j's database, Postgres's database or Oracle's service.
+- `DATABASE_DEFAULT_GRAPH_PATH`: the graph on Postgres, Oracle and SQLite, `drivine` unless set.
+- `DRIVINE_STUDIO_CONNECTION_NAME`: what the Connections window calls it, as the world's name.
+
+That connection is first in Connections, and the studio opens on it until the person chooses another. It is fixed:
+the studio can't change or remove it, and its password stays on the server. It is read-only, and can't be made
+writable: its Allow writes is off and can't be turned on, and no variable turns writes on.
+
+The person may add a connection of their own beside it, as anywhere, and allow writes on that one at their own risk:
+the Connections window says, as Allow writes is turned on, that it is their own connection, apart from the world's.
+
+A `DATABASE_TYPE` that isn't one of those, or the rest set so they can't be used (no host, a port that isn't a number
+from 1 to 65535, Postgres or Oracle without `DATABASE_NAME`, SQLite without the file's whole path), doesn't stop the
+studio. Hosted, the server says what is wrong once as it starts, without the password. The Connections window shows the
+same on the connection, as does each use of it, and the connection menu and Bench say it can't be used as set. A
+database that isn't up yet is not a problem: the studio connects when it is first asked to.
+
 ## Where it is going
 
 - Model files read straight from GitHub, with nothing built.

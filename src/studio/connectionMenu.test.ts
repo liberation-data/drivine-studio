@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionChoices, notNow } from './connectionMenu'
+import { connectionChoices, connectionInUse, down, nameOf, notNow } from './connectionMenu'
 import type { StudioConnection } from './database'
 
 const connection = (id: string, type: StudioConnection['type'] = 'NEO4J'): StudioConnection =>
@@ -41,5 +41,51 @@ describe('notNow', () => {
     expect([notNow(undefined, 'SQLITE'), notNow(false, 'SQLITE'), notNow(true, 'SQLITE')]).toEqual(['checking…', 'can’t be read', undefined])
     const [file] = connectionChoices([{ ...connection('file', 'SQLITE'), host: '', database: '/data/graph.db' }], { file: false }, undefined)
     expect(file).toMatchObject({ detail: 'SQLite · can’t be read', disabled: true })
+  })
+})
+
+describe('a connection from the environment that can\'t be used as set', () => {
+  const wrong = { ...connection('environment'), source: 'environment', problem: 'DATABASE_TYPE is NEO4J, but …' } as StudioConnection
+
+  it('says so, not that it isn\'t running or is being checked, in the menu, among those down, and in Bench', () => {
+    for (const up of [undefined, false]) {
+      const listed = connectionChoices([wrong, connection('a')], { a: true, ...(up === undefined ? {} : { environment: up }) }, 'environment')
+      expect(listed.map(c => c.connection.id)).toEqual(['a', 'environment'])
+      expect(listed[1]).toMatchObject({ detail: 'Neo4j · can’t be used as set', disabled: true, checked: true })
+      expect(notNow(up, wrong.type, wrong.problem)).toBe('can’t be used as set')
+    }
+    expect(down('NEO4J', wrong.problem)).toBe('can’t be used as set')
+  })
+})
+
+describe('connectionInUse', () => {
+  // As the server lists them: the environment's first, where the studio was started with one, then the studio's own.
+  const environment = { ...connection('environment'), name: 'My World', source: 'environment' } as StudioConnection
+  const own = [connection('a'), connection('matrix', 'POSTGRES')]
+
+  it('opens on the environment\'s connection, as a Desk host starts the studio on its world\'s database, when none was chosen', () => {
+    expect(connectionInUse([environment, ...own], null)?.id).toBe('environment')
+  })
+
+  it('keeps one the person chose over the environment\'s', () => {
+    expect(connectionInUse([environment, ...own], 'matrix')?.id).toBe('matrix')
+  })
+
+  it('goes back to the first where the one chosen is gone', () => {
+    expect(connectionInUse([environment, ...own], 'removed')?.id).toBe('environment')
+  })
+
+  it('run on its own, with no environment\'s connection, is as it was: the one chosen, else the first, else none', () => {
+    expect(connectionInUse(own, null)?.id).toBe('a')
+    expect(connectionInUse(own, 'matrix')?.id).toBe('matrix')
+    expect(connectionInUse([], null)).toBeNull()
+    expect(connectionInUse(null, 'a')).toBeNull()
+  })
+})
+
+describe('nameOf', () => {
+  it('names a type the studio knows, and gives one it does not as it is, as an environment may set it', () => {
+    expect(nameOf('POSTGRES')).toBe('Postgres')
+    expect(nameOf('MONGO' as StudioConnection['type'])).toBe('MONGO')
   })
 })
