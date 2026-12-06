@@ -5,11 +5,15 @@
 // - run with this Node, from its directory, with nothing secret in argv or env and the launch on fd 0;
 // - ready, with GET / answering, within 30 seconds, listening on 127.0.0.1 alone;
 // - hosted: /api needs the session the host's token gives;
+// - attested (desk's README, "A hosted app's backend"): a challenged request's response carries exactly the answer,
+//   and Cache-Control: no-store, whether it is the page, a 404, a static asset or /api's 401; an unchallenged or
+//   wrongly challenged one carries none, and a request to another Host is refused;
 // - an unknown schema exits 2, before anything listens;
 // - stdin's end, and SIGTERM, each stop it within the host's 4 seconds;
 // - the secret and the world's password are in none of its output.
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { createHmac, randomBytes } from 'node:crypto'
+import { request } from 'node:http'
 import { createServer } from 'node:net'
 import { resolve } from 'node:path'
 
@@ -73,6 +77,54 @@ async function ready(port, exited) {
   return false
 }
 
+/** A challenge as the host sends one, under SECRET with a fresh nonce, and the answer it takes. */
+function challenge() {
+  const key = Buffer.from(SECRET, 'base64url')
+  const nonce = randomBytes(16).toString('base64url')
+  return {
+    header: `${nonce}.${createHmac('sha256', key).update(`desk-challenge.v1.${nonce}`).digest('base64url')}`,
+    answer: createHmac('sha256', key).update(`desk-attest.v1.${nonce}`).digest('base64url'),
+  }
+}
+
+/** Checks the attestation on a challenged request to `path`, which must answer `status`; resolves to its body. */
+async function attested(port, path, status) {
+  const { header, answer } = challenge()
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'X-Desk-Challenge': header }, redirect: 'manual' })
+  const body = await response.text()
+  if (response.status !== status) fail(`${path} answered ${response.status} to a challenged request, not ${status}`)
+  // fetch joins repeats with ', ': exactly one attestation is a value with no comma.
+  const given = response.headers.get('x-desk-attestation')
+  if (given !== answer) fail(`${path} (${response.status}) was attested ${given === null ? 'not at all' : `with ${given.includes(',') ? 'more than one answer' : 'the wrong answer'}`}`)
+  const cache = response.headers.get('cache-control')
+  if (cache !== 'no-store') fail(`${path} (${response.status}) was sent with Cache-Control ${cache}, not no-store`)
+  return body
+}
+
+async function attestation(port) {
+  const page = await attested(port, '/', 200)
+  await attested(port, `/no-such-page-${randomBytes(4).toString('hex')}`, 404)
+  const asset = page.match(/["'](\/_next\/static\/[^"'?#]+)/)?.[1]
+  if (asset) await attested(port, asset, 200)
+  else fail("GET / names no /_next/static asset to check the attestation on")
+  await attested(port, '/api/connections', 401)
+  const unchallenged = await fetch(`http://127.0.0.1:${port}/`)
+  if (unchallenged.headers.has('x-desk-attestation')) fail('an unchallenged request was attested')
+  const wrong = await fetch(`http://127.0.0.1:${port}/`, { headers: { 'X-Desk-Challenge': `${randomBytes(16).toString('base64url')}.${'A'.repeat(43)}` } })
+  if (wrong.headers.has('x-desk-attestation')) fail('a request with a wrong challenge was attested')
+  // fetch won't set Host: a raw request to another one, as a rebound page's would be.
+  const status = await new Promise(done => {
+    const req = request({ host: '127.0.0.1', port, path: '/', headers: { Host: `attacker.example:${port}`, 'X-Desk-Challenge': challenge().header } }, res => {
+      res.resume()
+      done(res.headers['x-desk-attestation'] === undefined ? res.statusCode : 'attested')
+    })
+    req.on('error', () => done('no answer'))
+    req.end()
+  })
+  if (status !== 403) fail(`a request to another Host was answered ${status}, not refused with 403`)
+  if (!failed) console.log('every challenged response is attested')
+}
+
 const within = (promise, ms) => Promise.race([promise, new Promise(done => setTimeout(() => done(null), ms))])
 
 for (const stopBy of ['eof', 'SIGTERM']) {
@@ -87,6 +139,7 @@ for (const stopBy of ['eof', 'SIGTERM']) {
   console.log(`ready in ${Date.now() - began} ms`)
   const api = await fetch(`http://127.0.0.1:${port}/api/connections`)
   if (api.status !== 401) fail(`/api answered ${api.status} without the host's session, not 401`)
+  if (stopBy === 'eof') await attestation(port)
   // Listening on 127.0.0.1 alone: nothing answers on another address of the machine's. On Linux all of 127/8 is
   // loopback, so 127.0.0.2 answers a server bound to every interface; ::1 one bound to every IPv6 one.
   for (const address of ['127.0.0.2', '[::1]']) {
