@@ -90,7 +90,7 @@ function challenge() {
 /** Checks the attestation on a challenged request to `path`, which must answer `status`; resolves to its body. */
 async function attested(port, path, status) {
   const { header, answer } = challenge()
-  const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'X-Desk-Challenge': header }, redirect: 'manual' })
+  const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'X-Desk-Challenge': header }, redirect: 'manual', signal: AbortSignal.timeout(10_000) })
   const body = await response.text()
   if (response.status !== status) fail(`${path} answered ${response.status} to a challenged request, not ${status}`)
   // fetch joins repeats with ', ': exactly one attestation is a value with no comma.
@@ -108,17 +108,17 @@ async function attestation(port) {
   if (asset) await attested(port, asset, 200)
   else fail("GET / names no /_next/static asset to check the attestation on")
   await attested(port, '/api/connections', 401)
-  const unchallenged = await fetch(`http://127.0.0.1:${port}/`)
+  const unchallenged = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(10_000) })
   if (unchallenged.headers.has('x-desk-attestation')) fail('an unchallenged request was attested')
-  const wrong = await fetch(`http://127.0.0.1:${port}/`, { headers: { 'X-Desk-Challenge': `${randomBytes(16).toString('base64url')}.${'A'.repeat(43)}` } })
+  const wrong = await fetch(`http://127.0.0.1:${port}/`, { headers: { 'X-Desk-Challenge': `${randomBytes(16).toString('base64url')}.${'A'.repeat(43)}` }, signal: AbortSignal.timeout(10_000) })
   if (wrong.headers.has('x-desk-attestation')) fail('a request with a wrong challenge was attested')
   // fetch won't set Host: a raw request to another one, as a rebound page's would be.
   const status = await new Promise(done => {
-    const req = request({ host: '127.0.0.1', port, path: '/', headers: { Host: `attacker.example:${port}`, 'X-Desk-Challenge': challenge().header } }, res => {
+    const req = request({ host: '127.0.0.1', port, path: '/', timeout: 10_000, headers: { Host: `attacker.example:${port}`, 'X-Desk-Challenge': challenge().header } }, res => {
       res.resume()
       done(res.headers['x-desk-attestation'] === undefined ? res.statusCode : 'attested')
     })
-    req.on('error', () => done('no answer'))
+    req.on('error', () => done('no answer')).on('timeout', () => req.destroy())
     req.end()
   })
   if (status !== 403) fail(`a request to another Host was answered ${status}, not refused with 403`)
@@ -139,7 +139,8 @@ for (const stopBy of ['eof', 'SIGTERM']) {
   console.log(`ready in ${Date.now() - began} ms`)
   const api = await fetch(`http://127.0.0.1:${port}/api/connections`)
   if (api.status !== 401) fail(`/api answered ${api.status} without the host's session, not 401`)
-  if (stopBy === 'eof') await attestation(port)
+  // A request that fails or hangs is a failure of the check, and the server is still stopped below.
+  if (stopBy === 'eof') await attestation(port).catch(e => fail(`the attestation checks stopped: ${e.message}`))
   // Listening on 127.0.0.1 alone: nothing answers on another address of the machine's. On Linux all of 127/8 is
   // loopback, so 127.0.0.2 answers a server bound to every interface; ::1 one bound to every IPv6 one.
   for (const address of ['127.0.0.2', '[::1]']) {

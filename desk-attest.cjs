@@ -18,6 +18,9 @@
 //   const { requestAllowed, answerChallenge, CHALLENGE_HEADER, ATTESTATION_HEADER } = await import('@liberation-data/desk/backend')
 //
 // and keep layer, pin and refuse, which are the studio's. Nothing in desk-server.cjs changes: it awaits both already.
+// But this file runs from .next/standalone, whose node_modules holds only what Next traced from the app, and desk is
+// not among it: add './node_modules/@liberation-data/desk/package.json' and './node_modules/@liberation-data/desk/dist/backend/**'
+// to next.config.ts's outputFileTracingIncludes, or the import fails in the packaged app (check-desk-server.mjs shows it).
 //
 // Plain CommonJS, with Node's crypto alone: it runs from .next/standalone as it is, uncompiled (package.json's build
 // copies it there beside desk-server.cjs). Nothing here logs or answers with the secret.
