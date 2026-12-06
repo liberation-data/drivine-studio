@@ -145,7 +145,10 @@ properties alone, so the studio runs the statement inside another that gives eac
 and a relationship with its type and ends, and draws them as it draws a graph engine's: `MATCH
 (p:Person)-[r:ACTED_IN]->(m) RETURN p, r, m` is a graph, and `RETURN p.name` rows. A node in a map, or picked by an
 expression, as `head(collect(p))`, comes back as its properties: name it first, as in `WITH p LIMIT 1 RETURN p`. A path is refused there: return `nodes(p)` and
-`relationships(p)` in its place. A graph kept in an earlier Drivine's store layout is refused too, and left as it is. A
+`relationships(p)` in its place. A graph kept in an earlier Drivine's store layout is refused too, and left as it is.
+The studio never brings a graph's tables up to date either, even as a user who could: on Postgres, until the graph's
+owner, or another user with DDL rights, opens it once with an application on Drivine 10 or later, `toString()` of a
+list fails, saying that the graph needs ensuring (see [store layout drivine:17](https://drivine.org/store-layout/17/)). A
 statement that writes (`CREATE`, `MERGE`, `SET`, `REMOVE`, `DELETE`, `FOREACH`, in a `CALL { … }` too) is
 not sent; the rest runs in a transaction made read-only before anything runs in it, which the studio rolls back all
 the same, or on SQLite on the file opened read-only, which SQLite will not let write. Views and fragments are not loaded on them yet: Drivine loads them with SQL of its own, not Cypher.
