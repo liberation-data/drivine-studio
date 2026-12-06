@@ -229,13 +229,39 @@ a terminal with `PORT` set to another port. To update, `git pull`, `npm ci` and 
 
 ## Hosted in a Desk app
 
-A Desk host can run the studio as one of its workspaces. It starts the standalone server with:
+A Desk host, such as Embabel Worlds, can run the studio as one of its workspaces. The installed app says it can be
+hosted with `"deskHost": { "protocol": 1 }` in its `package.json` (Studio 0.3.6 and later), and the host starts it
+with its own Node:
 
-- `DESK_SESSION_SECRET`: at least 32 random bytes, base64url, new each time it starts the server.
-- `DESK_WORKSPACE_ID`: the workspace's id.
-- `DESK_ORIGIN`: the origin it registered, `http://127.0.0.1:<port>`.
-- `HOSTNAME=127.0.0.1` and `PORT=<that port>`.
+    node desk-server.cjs        (in resources/app/.next/standalone, with nothing secret in argv or env)
 
+It writes the launch to stdin as one line of JSON:
+
+```json
+{
+  "schema": 1,
+  "deskSession": { "secret": "<32 bytes, base64url>", "workspace": "drivine-studio", "origin": "http://127.0.0.1:47213" },
+  "listen": { "host": "127.0.0.1", "port": 47213 },
+  "dataDir": "<the host's private directory for the studio>",
+  "database": { "type": "NEO4J", "host": "bolt://127.0.0.1", "port": 7687, "user": "neo4j", "password": "…", "label": "My world" }
+}
+```
+
+- **stdin stays open as the lease:** its end means the host has gone, and the studio stops. So does SIGTERM, each
+  within the host's 4 seconds.
+- It listens on `127.0.0.1` and that port alone, and only once it is ready, so the host's first answered `GET /` is
+  the sign it is up.
+- A launch it doesn't understand, or one whose origin isn't where it is told to listen, exits 2 before it listens.
+- `dataDir`, where given, is where it keeps its connections and queries; `database`, where given, is the world's
+  database (below). The launch stays in the server's memory: never in its environment, nor its log.
+
+The registration a host gives it: `{ id: 'drivine-studio', title: 'Drivine Studio', origin, icon` (a `data:` URI of
+`resources/app/build/icon.png`)`, start: 'lazy', restart: 'backoff', restartLimits: { tries: 5, withinMs: 60000 },
+stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It downloads nothing and publishes
+nothing.
+
+Started by hand, the same settings can be given in the environment instead: `DESK_SESSION_SECRET`,
+`DESK_WORKSPACE_ID`, `DESK_ORIGIN`, `HOSTNAME=127.0.0.1` and `PORT=<that port>`, and the world's database as below.
 The server refuses to start where only some of these are set, or where it would listen anywhere else. Hosted:
 
 - **Sign-in:** the host's preload gives the page a one-time token (`window.deskHost.token()`), which the page posts
@@ -256,7 +282,8 @@ With none of these set, the studio is as it always was.
 
 ### The world's database
 
-The host gives the studio the database to open in the variables it gives any app that uses Drivine:
+The host gives the studio the database to open in the launch's `database` (`type`, `host`, `port`, `user`,
+`password`, `name`, `graph` and `label`), or, started by hand, in the variables it gives any app that uses Drivine:
 
 - `DATABASE_TYPE`: one of `NEO4J`, `MEMGRAPH`, `FALKORDB`, `NEPTUNE`, `POSTGRES`, `ORACLE` or `SQLITE`.
 - `DATABASE_HOST` and `DATABASE_PORT`; for SQLite, no host, and the file's whole path in `DATABASE_NAME`.

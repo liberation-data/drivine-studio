@@ -1,4 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { settings } from './launch'
 
 /*
  * Hosted mode: the studio as one workspace of a Desk host, which starts it and signs the person in.
@@ -37,7 +38,7 @@ export const ORIGIN = 'DESK_ORIGIN'
  * The host's settings, or undefined where the studio runs on its own. Throws HostedMisconfigured where only some are
  * set, or one is malformed, without saying what the secret is.
  */
-export function hostedMode(env: Env = process.env): Hosted | undefined {
+export function hostedMode(env: Env = settings()): Hosted | undefined {
   const set = [SECRET, WORKSPACE, ORIGIN].filter(name => (env[name] ?? '') !== '')
   if (set.length === 0) return undefined
   if (set.length < 3) {
@@ -169,7 +170,7 @@ export const sessionCookie = (value: string): string => `${SESSION_COOKIE}=${val
  * Why the server can't be started hosted, or undefined where it can: the host must have it listen on 127.0.0.1 and
  * the registered origin's port. Next's standalone server binds $HOSTNAME (all interfaces where unset) and $PORT.
  */
-export function listeningRefused(hosted: Hosted, env: Env = process.env): string | undefined {
+export function listeningRefused(hosted: Hosted, env: Env = settings()): string | undefined {
   if (env.HOSTNAME !== '127.0.0.1') return `Hosted, the studio listens on 127.0.0.1 only: HOSTNAME is ${env.HOSTNAME ?? 'not set'}.`
   if (env.PORT !== hosted.port) return `Hosted, the studio listens on ${ORIGIN}'s port ${hosted.port}: PORT is ${env.PORT ?? 'not set'}.`
   return undefined
@@ -195,7 +196,7 @@ export interface Refusal {
  * sent, must be the registered origin; and every /api route needs the session cookie. The page, and /desk/session,
  * which gives the cookie, need none. Hosted mode half set up refuses everything.
  */
-export function gate(request: Arriving, env: Env = process.env): Refusal | undefined {
+export function gate(request: Arriving, env: Env = settings()): Refusal | undefined {
   let hosted: Hosted | undefined
   try {
     hosted = hostedMode(env)
