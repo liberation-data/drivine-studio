@@ -183,6 +183,16 @@ jobs:
           tar -czf dist/drivine-studio-page.tgz --format=ustar -C dist-page --owner=0 --group=0 --numeric-owner .
           ls -l dist/drivine-studio-page.tgz
 
+      # A Desk host runs the packaged app's desk-server.cjs with its own Node, not Electron's: the Node Worlds pins
+      # (26.11.1). Last, so the steps above keep the Node they build with.
+      - name: Use the Node a Desk host runs the studio with
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.11.1
+
+      - name: Start it as a Desk host does
+        run: node scripts/check-desk-server.mjs "dist/linux-unpacked/resources/app/.next/standalone"
+
       - name: Upload the packages
         uses: actions/upload-artifact@v4
         with:

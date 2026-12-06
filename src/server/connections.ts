@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path'
 import { DATABASE_TYPES } from '../studio/database'
 import type { DatabaseType } from '../studio/database'
 import { readHomeFile, serially, writeHomeFile } from './home'
+import { settings } from './launch'
 
 /** A connection as the studio keeps it, password and all. Never sent to the browser: see toPublic. */
 export interface Connection {
@@ -65,7 +66,7 @@ async function writeStored(connections: Connection[]): Promise<void> {
  * The connection Drivine's own environment variables describe (DATABASE_TYPE, DATABASE_HOST and the rest), as an
  * application using Drivine reads them, when DATABASE_TYPE is set: so a container needs no file.
  */
-export function fromEnvironment(env: Env = process.env): Connection | undefined {
+export function fromEnvironment(env: Env = settings()): Connection | undefined {
   const type = env.DATABASE_TYPE
   if (!type) return undefined
   const port = env.DATABASE_PORT ? Number(env.DATABASE_PORT) : undefined
@@ -91,7 +92,7 @@ export function fromEnvironment(env: Env = process.env): Connection | undefined 
  * host missing or a port that is not one. Never the password. Whether the database answers is not asked: a host may
  * start the studio before its database is up.
  */
-export function environmentProblem(env: Env = process.env): string | undefined {
+export function environmentProblem(env: Env = settings()): string | undefined {
   const type = env.DATABASE_TYPE
   if (!type) return undefined
   if (!(DATABASE_TYPES as readonly string[]).includes(type)) {
