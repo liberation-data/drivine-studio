@@ -7,7 +7,10 @@
 // - hosted: /api needs the session the host's token gives;
 // - attested (desk's README, "A hosted app's backend"): a challenged request's response carries exactly the answer,
 //   and Cache-Control: no-store, whether it is the page, a 404, a static asset or /api's 401; an unchallenged or
-//   wrongly challenged one carries none, and a request to another Host is refused;
+//   wrongly challenged one carries none, and a request to another Host is refused; under the spec's test vector's
+//   secret, its challenge gets exactly its answer, and the answer offered as a challenge, two challenge headers, the
+//   Host localhost:<port> or 127.0.0.1:<another port>, and a foreign Origin on POST, PUT, PATCH or DELETE each go
+//   unanswered, the last two refused with 403;
 // - an unknown schema exits 2, before anything listens;
 // - stdin's end, and SIGTERM, each stop it within the host's 4 seconds, and stdin's end before it is ready too;
 // - the secret and the world's password are in none of its output.
@@ -58,9 +61,9 @@ function start(launch) {
   return { child, exited, output: () => output }
 }
 
-const launchFor = port => ({
+const launchFor = (port, secret = SECRET) => ({
   schema: 1,
-  deskSession: { secret: SECRET, workspace: 'drivine-studio', origin: `http://127.0.0.1:${port}` },
+  deskSession: { secret, workspace: 'drivine-studio', origin: `http://127.0.0.1:${port}` },
   listen: { host: '127.0.0.1', port },
   database: { type: 'NEO4J', host: 'bolt://127.0.0.1', port: 7687, user: 'neo4j', password: PASSWORD, label: 'Check' },
 })
@@ -77,9 +80,9 @@ async function ready(port, exited) {
   return (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) })).ok
 }
 
-/** A challenge as the host sends one, under SECRET with a fresh nonce, and the answer it takes. */
-function challenge() {
-  const key = Buffer.from(SECRET, 'base64url')
+/** A challenge as the host sends one, under `secret` with a fresh nonce, and the answer it takes. */
+function challenge(secret = SECRET) {
+  const key = Buffer.from(secret, 'base64url')
   const nonce = randomBytes(16).toString('base64url')
   return {
     header: `${nonce}.${createHmac('sha256', key).update(`desk-challenge.v1.${nonce}`).digest('base64url')}`,
@@ -87,9 +90,11 @@ function challenge() {
   }
 }
 
-/** Checks the attestation on a challenged request to `path`, which must answer `status`; resolves to its body. */
-async function attested(port, path, status) {
-  const { header, answer } = challenge()
+/**
+ * Checks the attestation on a request to `path` challenged with `sent` (a fresh challenge under SECRET unless given),
+ * which must answer `status`; resolves to its body.
+ */
+async function attested(port, path, status, { header, answer } = challenge()) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'X-Desk-Challenge': header }, redirect: 'manual', signal: AbortSignal.timeout(10_000) })
   const body = await response.text()
   if (response.status !== status) fail(`${path} answered ${response.status} to a challenged request, not ${status}`)
@@ -113,16 +118,55 @@ async function attestation(port) {
   const wrong = await fetch(`http://127.0.0.1:${port}/`, { headers: { 'X-Desk-Challenge': `${randomBytes(16).toString('base64url')}.${'A'.repeat(43)}` }, signal: AbortSignal.timeout(10_000) })
   if (wrong.headers.has('x-desk-attestation')) fail('a request with a wrong challenge was attested')
   // fetch won't set Host: a raw request to another one, as a rebound page's would be.
-  const status = await new Promise(done => {
-    const req = request({ host: '127.0.0.1', port, path: '/', timeout: 10_000, headers: { Host: `attacker.example:${port}`, 'X-Desk-Challenge': challenge().header } }, res => {
+  const status = await raw(port, { host: `attacker.example:${port}`, headers: [['X-Desk-Challenge', challenge().header]] })
+  if (status !== 403) fail(`a request to another Host was answered ${status}, not refused with 403`)
+  if (!failed) console.log('every challenged response is attested')
+}
+
+/**
+ * One request with its headers exactly as given, in order (a name given twice is sent twice), Host included: what
+ * fetch can't send. Resolves to its status, 'attested' where the response carries an X-Desk-Attestation, or 'no
+ * answer'.
+ */
+const raw = (port, { method = 'GET', path = '/', host = `127.0.0.1:${port}`, headers = [], body } = {}) =>
+  new Promise(done => {
+    const sent = ['Host', host, ...headers.flat(), ...(body === undefined ? [] : ['Content-Length', String(Buffer.byteLength(body))])]
+    const req = request({ host: '127.0.0.1', port, method, path, headers: sent, setHost: false, agent: false, timeout: 10_000 }, res => {
       res.resume()
       done(res.headers['x-desk-attestation'] === undefined ? res.statusCode : 'attested')
     })
     req.on('error', () => done('no answer')).on('timeout', () => req.destroy())
-    req.end()
+    req.end(body)
   })
-  if (status !== 403) fail(`a request to another Host was answered ${status}, not refused with 403`)
-  if (!failed) console.log('every challenged response is attested')
+
+/** The spec's test vector (desk's README, "A hosted app's backend"): its secret, a challenge under it, and the answer. */
+const VECTOR = {
+  secret: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc',
+  nonce: 'AAECAwQFBgcICQoLDA0ODw',
+  challenge: 'AAECAwQFBgcICQoLDA0ODw.zQw3csr8rrxwtjPoKo_8-sc6u8YnQhMmfNBtE2saLyQ',
+  answer: 'i9qQf_yXB0RtVttuXfjE1AiDBdYA39vQ2ZnLazHi2pM',
+}
+
+/** The vector's challenge answered, and what goes unanswered, on a studio launched with the vector's secret. */
+async function vectorAttestation(port) {
+  await attested(port, '/', 200, { header: VECTOR.challenge, answer: VECTOR.answer })
+  // Unanswered, and refused with a 403 where `refused`, else served.
+  const unanswered = async (what, request, refused) => {
+    const status = await raw(port, request)
+    if (status === 'attested') fail(`${what} was attested; it must go unanswered`)
+    else if (status !== (refused ? 403 : 200)) fail(`${what} was answered ${status}, not ${refused ? 'refused with 403' : 'served'}`)
+  }
+  const challenged = (...more) => [['X-Desk-Challenge', challenge(VECTOR.secret).header], ...more]
+  await unanswered('the answer offered as a challenge', { headers: [['X-Desk-Challenge', `${VECTOR.nonce}.${VECTOR.answer}`]] }, false)
+  await unanswered('two challenge headers', { headers: [['X-Desk-Challenge', VECTOR.challenge], ['X-Desk-Challenge', VECTOR.challenge]] }, false)
+  for (const host of [`localhost:${port}`, `127.0.0.1:${port === 65535 ? 1 : port + 1}`]) {
+    await unanswered(`a request to Host ${host}`, { host, headers: challenged() }, true)
+  }
+  for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+    const headers = challenged(['Origin', 'https://attacker.example'], ['Content-Type', 'application/json'])
+    await unanswered(`a ${method} from a foreign Origin`, { method, path: '/api/connections', headers, body: '{}' }, true)
+  }
+  if (!failed) console.log("the spec's test vector is answered, and what must go unanswered is")
 }
 
 const within = (promise, ms) => Promise.race([promise, new Promise(done => setTimeout(() => done(null), ms))])
@@ -159,6 +203,15 @@ for (const stopBy of ['eof', 'SIGTERM']) {
     if (exit.code !== 0) fail(`exited ${exit.code ?? exit.signal} on ${stopBy}, not 0`)
   }
   for (const secret of [SECRET, PASSWORD]) if (run.output().includes(secret)) fail('a secret is in the output')
+}
+
+{
+  const port = await freePort()
+  const run = start(launchFor(port, VECTOR.secret))
+  if (!(await ready(port, run.exited))) fail(`not ready on 127.0.0.1:${port} within 30 s, under the vector's secret:\n${run.output()}`)
+  else await vectorAttestation(port)
+  run.child.stdin.end()
+  if (!(await within(run.exited, 4000))) run.child.kill('SIGKILL')
 }
 
 {
