@@ -34,6 +34,15 @@ describe('hostedMode', () => {
     expect(() => hostedMode({ ...ENV, DESK_WORKSPACE_ID: '' })).toThrow('only DESK_SESSION_SECRET, DESK_ORIGIN are set')
   })
 
+  it("takes any secret the launch takes: 43 base64url characters, the 32 bytes desk's backend reads them as", async () => {
+    // Its last character's two spare bits set: not how Node would write those bytes, but desk-launch.cjs and desk's
+    // backend take it, so hosted mode does too, rather than refuse every request of a launch that started.
+    const secret = `${'A'.repeat(42)}B`
+    const taken = hostedMode({ ...ENV, DESK_SESSION_SECRET: secret }) as Hosted
+    expect(taken.secret).toEqual(Buffer.from(secret, 'base64url'))
+    expect(await tokenRefused(token({}, secret), taken, FROM, new Nonces(), NOW)).toBeUndefined()
+  })
+
   it.each([
     ['too short', randomBytes(16).toString('base64url')],
     ['too long', randomBytes(33).toString('base64url')],
@@ -54,7 +63,7 @@ describe('hostedMode', () => {
   )
 })
 
-describe('tokenRefused', async () => {
+describe('tokenRefused', () => {
   it('takes a token the host made, for this workspace and origin', async () => {
     expect(await tokenRefused(token(), hosted, FROM, new Nonces(), NOW)).toBeUndefined()
   })

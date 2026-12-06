@@ -49,8 +49,8 @@ export function hostedMode(env: Env = settings()): Hosted | undefined {
   }
   const encoded = env[SECRET] as string
   const secret = BASE64URL.test(encoded) ? Buffer.from(encoded, 'base64url') : Buffer.alloc(0)
-  // Exactly 32, as desk's backend takes no other (and the launch gives no other).
-  if (secret.length !== 32 || secret.toString('base64url') !== encoded) {
+  // Exactly 32 (43 characters), as desk's backend and the launch (desk-launch.cjs) take no other, and no fewer.
+  if (secret.length !== 32) {
     throw new HostedMisconfigured(`${SECRET} must be 32 bytes, base64url without padding.`)
   }
   let url: URL
