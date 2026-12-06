@@ -65,7 +65,7 @@
     "esbuild": "^0.28.2",
     "testcontainers": "^11.14.0",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.7"
+    "vitest": "^4.1.12"
   },
   "build": {
     "appId": "org.drivine.studio",
