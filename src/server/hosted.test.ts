@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { HOST_HOST, HOST_ORIGIN, hostedEachTest, hostedEnv, hostToken, newSecret } from './fixtures/hosted'
 import {
-  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
+  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, sessionCookies, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
   underApi,
 } from './hosted'
 import type { Hosted } from './hosted'
@@ -157,6 +157,19 @@ describe('the session cookie', () => {
 
   it('is HttpOnly and SameSite=Strict, under its own name', () => {
     expect(sessionCookie('v')).toBe('drivine-studio-session=v; Path=/; HttpOnly; SameSite=Strict')
+  })
+
+  it('is read from a Cookie header in every copy, and under its own name only', () => {
+    expect(sessionCookies(null)).toEqual([])
+    expect(sessionCookies('')).toEqual([])
+    expect(sessionCookies('drivine-studio-session=a.b;drivine-studio-session=c.d;  drivine-studio-session = e.f ')).toEqual(['a.b', 'c.d', 'e.f'])
+    // A name that only ends, or starts, in the cookie's, or differs in case, is another cookie; a pair without a
+    // name, or without a value, is none.
+    const others = 'xdrivine-studio-session=a; drivine-studio-session2=b; Drivine-Studio-Session=c; =d; drivine-studio-session'
+    expect(sessionCookies(others)).toEqual([])
+    // Everything after the first =, as sent: quotes and all, never unquoted or decoded into a session.
+    expect(sessionCookies('drivine-studio-session=a=b; drivine-studio-session="c.d"; drivine-studio-session=e%2Ef')).toEqual(['a=b', '"c.d"', 'e%2Ef'])
+    expect(sessionCookies(Array.from({ length: 300 }, (_, i) => `drivine-studio-session=${i}`).join('; '))).toHaveLength(300)
   })
 })
 
