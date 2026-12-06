@@ -147,8 +147,9 @@ and a relationship with its type and ends, and draws them as it draws a graph en
 expression, as `head(collect(p))`, comes back as its properties: name it first, as in `WITH p LIMIT 1 RETURN p`. A path is refused there: return `nodes(p)` and
 `relationships(p)` in its place. A graph kept in an earlier Drivine's store layout is refused too, and left as it is.
 The studio never brings a graph's tables up to date either, even as a user who could: on Postgres, until the graph's
-owner, or another user with DDL rights, opens it once with an application on Drivine 10 or later, `toString()` of a
-list the graph holds fails (of one the statement makes, it does not), saying that the graph needs ensuring (see
+owner, or another user with DDL rights, opens it once with an application on Drivine 10 or later, a statement that
+takes `toString()` of a value that could be a list of mixed items fails, whatever the value turns out to be: of a
+property the graph holds, as `toString(p.name)`, or of a list such as `[1, 'a']`. It says that the graph needs ensuring (see
 [store layout drivine:17](https://drivine.org/store-layout/17/)). A
 statement that writes (`CREATE`, `MERGE`, `SET`, `REMOVE`, `DELETE`, `FOREACH`, in a `CALL { … }` too) is
 not sent; the rest runs in a transaction made read-only before anything runs in it, which the studio rolls back all
