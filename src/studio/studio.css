@@ -323,8 +323,8 @@ html, body, #root { height: 100%; margin: 0; }
   background: linear-gradient(180deg, color-mix(in srgb, var(--bench-colour, var(--desk-accent)) 16%, transparent), transparent 70%);
 }
 .studio-bench-score[data-leader] { box-shadow: 0 0 0 1px var(--bench-colour), 0 6px 24px color-mix(in srgb, var(--bench-colour) 35%, transparent); }
-.studio-bench-score-number { font-size: 34px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.studio-bench-score-of { font-size: 18px; color: var(--desk-muted); font-weight: 500; }
+.studio-bench-score-number { font-size: calc(var(--desk-text-hero) * 1.2); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.studio-bench-score-of { font-size: var(--desk-text-title); color: var(--desk-muted); font-weight: 500; }
 .studio-bench-score-agree { --bench-colour: var(--desk-ok); }
 
 /* A bar under each figure, the engine's colour, its length within the row. */
@@ -349,7 +349,7 @@ html, body, #root { height: 100%; margin: 0; }
 .studio-bench-chart figcaption { font-size: var(--desk-text-small); margin-bottom: 4px; min-height: 2.6em; }
 .studio-bench-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .studio-bench-grid { stroke: var(--desk-rule); stroke-width: 1; }
-.studio-bench-tick { fill: var(--desk-muted); font-size: 9px; }
+.studio-bench-tick { fill: var(--desk-muted); font-size: calc(var(--desk-text-caption) * 0.82); }
 .studio-bench-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
 /* A 2px ring of the surface keeps a marker apart where lines cross. */
 .studio-bench-point { fill: currentColor; stroke: var(--desk-surface); stroke-width: 2; }
@@ -414,7 +414,7 @@ html, body, #root { height: 100%; margin: 0; }
 }
 /* three-forcegraph's hover tip, in the desk's type and colours. */
 .studio-graph .scene-tooltip { font-family: var(--desk-font); }
-.studio-graph3d-tip { padding: 3px 6px; border-radius: 6px; background: var(--desk-surface); color: var(--desk-ink); border: 1px solid var(--desk-rule); font-size: 11px; }
+.studio-graph3d-tip { padding: 3px 6px; border-radius: 6px; background: var(--desk-surface); color: var(--desk-ink); border: 1px solid var(--desk-rule); font-size: var(--desk-text-caption); }
 .studio-graph3d-tip span { color: var(--desk-muted); }
 /* Shown once its layout has settled and the view is set: no nodes flying in. */
 .studio-graph3d { opacity: 0; transition: opacity 0.4s ease; }
