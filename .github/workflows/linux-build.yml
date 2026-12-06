@@ -40,6 +40,11 @@ on:
       - desk-attest.cjs
       - scripts/check-desk-server.mjs
       - src/server/launch.ts
+      # Hosted, the gate before every route (the check's /api 401) and the
+      # sign-in: both import desk's backend, which the packaged app must hold.
+      - src/proxy.ts
+      - src/server/hosted.ts
+      - src/app/desk/session/**
       - build/**
       - scripts/check-native-modules.cjs
       - scripts/check-native-modules.test.mjs

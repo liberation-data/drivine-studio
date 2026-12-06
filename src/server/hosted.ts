@@ -66,7 +66,7 @@ export function hostedMode(env: Env = settings()): Hosted | undefined {
   return { secret, workspace: env[WORKSPACE] as string, origin: url.origin, host: url.host, port: url.port }
 }
 
-/** base64url without padding, as every part of a token and the secret are. */
+/** base64url without padding, as the secret and both parts of a session are. */
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
 /** The longest token taken: anything longer is refused before any of it is read. Desk's. */
