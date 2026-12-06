@@ -338,6 +338,21 @@ describe('the layer', () => {
     expect(await attest.answerChallenge('short', 'not a challenge')).toBeUndefined()
   })
 
+  it('reads req.headers where a request has no headersDistinct', async () => {
+    const gate = await attest.layer(launchFor(5190))
+    const headers = new Map<string, unknown>()
+    const res = {
+      statusCode: 200,
+      setHeader: (name: string, value: unknown) => headers.set(name.toLowerCase(), value),
+      removeHeader: (name: string) => headers.delete(name.toLowerCase()),
+      end: () => undefined,
+    } as unknown as ServerResponse
+    const req = (host: string) => ({ method: 'GET', headers: { host, 'x-desk-challenge': VECTOR.challenge } }) as unknown as IncomingMessage
+    expect(await gate(req('127.0.0.1:5190'), res)).toBe(true)
+    expect(headers.get('x-desk-attestation')).toBe(VECTOR.answer)
+    expect(await gate(req('evil.example'), res)).toBe(false)
+  })
+
   it("names its headers as desk's backend does", () => {
     expect(attest.CHALLENGE_HEADER).toBe('X-Desk-Challenge')
     expect(attest.ATTESTATION_HEADER).toBe('X-Desk-Attestation')
