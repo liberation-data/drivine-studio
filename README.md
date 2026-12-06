@@ -269,6 +269,11 @@ The server refuses to start where only some of these are set, or where it would 
   against the secret.
 - **Every `/api` route needs that cookie.** Every request's Host must be the registered origin's, port included,
   and an Origin, where one is sent, must be that origin.
+- **Every response is attested** (desk's README, "A hosted app's backend"): a request whose Host isn't the studio's
+  own, or that has a foreign Origin and isn't a GET, HEAD or OPTIONS, is refused with a 403; otherwise, where it
+  carries one good `X-Desk-Challenge` made with the launch's secret, its response carries the answer in
+  `X-Desk-Attestation`, with `Cache-Control: no-store`, whatever Next writes after (`desk-attest.cjs`). Once desk
+  ships `@liberation-data/desk/backend`, the studio takes its checks from there.
 - **Suspended,** the studio cancels the reads under way, closes its connections, and answers within a second whether
   the host may stop it (`/api/desk/lifecycle`). A write under way is never cancelled: until it ends, the host may not.
 - **The host's frame:** where the page has a Desk host's bridge (`globalThis.deskHost`, from desk 0.44), the host
