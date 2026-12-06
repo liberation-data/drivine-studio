@@ -277,6 +277,9 @@ describe('the DESK_* environment, read by default', () => {
     expect(listeningRefused(hostedMode() as Hosted)).toBeUndefined()
     process.env.HOSTNAME = '0.0.0.0'
     expect(listeningRefused(hostedMode() as Hosted)).toContain('HOSTNAME is 0.0.0.0')
+    process.env.HOSTNAME = '127.0.0.1'
+    process.env.PORT = '54211'
+    expect(listeningRefused(hostedMode() as Hosted)).toContain('PORT is 54211')
   })
 
   it('refuses everything, half set up, rather than run as if on its own', () => {

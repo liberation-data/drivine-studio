@@ -224,11 +224,12 @@ describe.skipIf(!BUILT)('the built server.js, hosted by DESK_* set wrong', () =>
   const secret = newSecret()
 
   it.each([
-    ['listening on every interface', { HOSTNAME: '0.0.0.0' }],
-    ['half set up', { HOSTNAME: '127.0.0.1', DESK_WORKSPACE_ID: '' }],
-  ])('refuses to start %s, saying why but not the secret', async (_, change) => {
+    ['listening on every interface', { HOSTNAME: '0.0.0.0' }, 0],
+    ['on a port other than the origin\'s', { HOSTNAME: '127.0.0.1' }, 1],
+    ['half set up', { HOSTNAME: '127.0.0.1', DESK_WORKSPACE_ID: '' }, 0],
+  ])('refuses to start %s, saying why but not the secret', async (_, change, offset) => {
     const port = await freePort()
-    const server = await start({ DESK_SESSION_SECRET: secret, DESK_WORKSPACE_ID: WORKSPACE, DESK_ORIGIN: `http://127.0.0.1:${port}`, ...change }, port)
+    const server = await start({ DESK_SESSION_SECRET: secret, DESK_WORKSPACE_ID: WORKSPACE, DESK_ORIGIN: `http://127.0.0.1:${port + offset}`, ...change }, port)
     try {
       const exit = await Promise.race([server.exited, new Promise<null>(done => setTimeout(() => done(null), 30_000))])
       expect(exit?.code).toBe(1)
