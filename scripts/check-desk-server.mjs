@@ -8,9 +8,10 @@
 // - attested (desk's README, "A hosted app's backend"): a challenged request's response carries exactly the answer,
 //   and Cache-Control: no-store, whether it is the page, a 404, a static asset or /api's 401; an unchallenged or
 //   wrongly challenged one carries none, and a request to another Host is refused; under the spec's test vector's
-//   secret, its challenge gets exactly its answer, and the answer offered as a challenge, two challenge headers, the
-//   Host localhost:<port> or 127.0.0.1:<another port>, and a foreign Origin on POST, PUT, PATCH or DELETE each go
-//   unanswered, the last two refused with 403;
+//   secret, its challenge gets exactly its answer, and its challenge with a wrong mac, the answer offered as a
+//   challenge, two challenge headers, the Host localhost:<port> or 127.0.0.1:<another port>, and a foreign Origin on
+//   POST, PUT, PATCH or DELETE each go unanswered, the last two refused with 403, while the studio's own Host, its own
+//   Origin on those four, and a foreign one on GET, HEAD or OPTIONS are answered;
 // - an unknown schema exits 2, before anything listens;
 // - stdin's end, and SIGTERM, each stop it within the host's 4 seconds, and stdin's end before it is ready too;
 // - the secret and the world's password are in none of its output.
@@ -91,8 +92,8 @@ function challenge(secret = SECRET) {
 }
 
 /**
- * Checks the attestation on a request to `path` challenged with `sent` (a fresh challenge under SECRET unless given),
- * which must answer `status`; resolves to its body.
+ * Checks the attestation on a request to `path` challenged with `{ header, answer }` (a fresh challenge under SECRET
+ * unless given), which must answer `status`; resolves to its body.
  */
 async function attested(port, path, status, { header, answer } = challenge()) {
   const response = await fetch(`http://127.0.0.1:${port}${path}`, { headers: { 'X-Desk-Challenge': header }, redirect: 'manual', signal: AbortSignal.timeout(10_000) })
@@ -147,7 +148,11 @@ const VECTOR = {
   answer: 'i9qQf_yXB0RtVttuXfjE1AiDBdYA39vQ2ZnLazHi2pM',
 }
 
-/** The vector's challenge answered, and what goes unanswered, on a studio launched with the vector's secret. */
+/**
+ * The vector's challenge answered, and what goes unanswered, on a studio launched with the vector's secret. Each
+ * refusal is checked beside its control, the same request the rules let through, answered: a 403 alone could be a
+ * refusal of every Host, or of every POST, or a challenge the check got wrong.
+ */
 async function vectorAttestation(port) {
   await attested(port, '/', 200, { header: VECTOR.challenge, answer: VECTOR.answer })
   // Unanswered, and refused with a 403 where `refused`, else served.
@@ -156,15 +161,27 @@ async function vectorAttestation(port) {
     if (status === 'attested') fail(`${what} was attested; it must go unanswered`)
     else if (status !== (refused ? 403 : 200)) fail(`${what} was answered ${status}, not ${refused ? 'refused with 403' : 'served'}`)
   }
+  // Answered, whatever its status: a refusal carries no answer.
+  const answered = async (what, request) => {
+    const status = await raw(port, request)
+    if (status !== 'attested') fail(`${what} was ${status === 403 ? 'refused' : `answered ${status}`}, not attested`)
+  }
   const challenged = (...more) => [['X-Desk-Challenge', challenge(VECTOR.secret).header], ...more]
+  const wrongMac = `${VECTOR.challenge.slice(0, -1)}${VECTOR.challenge.endsWith('A') ? 'B' : 'A'}`
+  await unanswered("the vector's challenge with a wrong mac", { headers: [['X-Desk-Challenge', wrongMac]] }, false)
   await unanswered('the answer offered as a challenge', { headers: [['X-Desk-Challenge', `${VECTOR.nonce}.${VECTOR.answer}`]] }, false)
-  await unanswered('two challenge headers', { headers: [['X-Desk-Challenge', VECTOR.challenge], ['X-Desk-Challenge', VECTOR.challenge]] }, false)
+  await unanswered('a request with two challenge headers', { headers: [['X-Desk-Challenge', VECTOR.challenge], ['X-Desk-Challenge', VECTOR.challenge]] }, false)
+  await answered(`a request to Host 127.0.0.1:${port}`, { headers: challenged() })
   for (const host of [`localhost:${port}`, `127.0.0.1:${port === 65535 ? 1 : port + 1}`]) {
     await unanswered(`a request to Host ${host}`, { host, headers: challenged() }, true)
   }
+  const api = (method, origin) => ({ method, path: '/api/connections', headers: challenged(['Origin', origin], ['Content-Type', 'application/json']), body: '{}' })
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-    const headers = challenged(['Origin', 'https://attacker.example'], ['Content-Type', 'application/json'])
-    await unanswered(`a ${method} from a foreign Origin`, { method, path: '/api/connections', headers, body: '{}' }, true)
+    await unanswered(`a ${method} from a foreign Origin`, api(method, 'https://attacker.example'), true)
+    await answered(`a ${method} from the studio's own Origin`, api(method, `http://127.0.0.1:${port}`))
+  }
+  for (const method of ['GET', 'HEAD', 'OPTIONS']) {
+    await answered(`${method === 'OPTIONS' ? 'an' : 'a'} ${method} from a foreign Origin`, { ...api(method, 'https://attacker.example'), body: undefined })
   }
   if (!failed) console.log("the spec's test vector is answered, and what must go unanswered is")
 }
@@ -209,7 +226,7 @@ for (const stopBy of ['eof', 'SIGTERM']) {
   const port = await freePort()
   const run = start(launchFor(port, VECTOR.secret))
   if (!(await ready(port, run.exited))) fail(`not ready on 127.0.0.1:${port} within 30 s, under the vector's secret:\n${run.output()}`)
-  else await vectorAttestation(port)
+  else await vectorAttestation(port).catch(e => fail(`the test vector's checks stopped: ${e.message}`))
   run.child.stdin.end()
   if (!(await within(run.exited, 4000))) run.child.kill('SIGKILL')
 }
