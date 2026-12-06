@@ -8,7 +8,7 @@ import { applyEdges, edgeElement, redrawOf } from './connect'
 import { IconPicker, Swatch } from './IconPicker'
 import { useLabelIcons } from './icons'
 import { onThemeChange } from './appearance'
-import { onTextSizeChange, textPx } from './textSize'
+import { onTextSizeChange, textPx } from './canvasText'
 
 /** A relationship's type, beside a node's caption: 9px at Desk's default caption of 11px, as it was drawn before #149. */
 const RELATIONSHIP_LABEL = 9 / 11

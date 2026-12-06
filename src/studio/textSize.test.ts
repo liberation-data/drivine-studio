@@ -1,17 +1,17 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { pxOf } from './textSize'
 
-describe('pxOf', () => {
-  it('reads a length in px as its pixels', () => {
-    expect(pxOf('11px', 9)).toBe(11)
-    expect(pxOf(' 12.5px ', 9)).toBe(12.5)
-  })
-
-  it('gives the fallback for what is no length in px', () => {
-    // A token written as a calc() of Desk's text scale, as getComputedStyle gives a custom property back.
-    expect(pxOf('calc(11px * var(--desk-text-scale))', 9)).toBe(9)
-    expect(pxOf('', 9)).toBe(9)
-    expect(pxOf('1em', 9)).toBe(9)
-    expect(pxOf('0px', 9)).toBe(9)
+// Desk's one text scale (Settings -> Appearance, Text size) sizes every text through its tokens (--desk-text-*), so a
+// font size written in px stays the size it was (#142). A size relative to its parent (em, %) follows the parent's.
+describe("Studio's text", () => {
+  it('is sized through Desk\'s text tokens, never in fixed px', () => {
+    const dir = join(__dirname)
+    const fixed = readdirSync(dir)
+      .filter(file => file.endsWith('.css'))
+      .flatMap(file => readFileSync(join(dir, file), 'utf8').split('\n').map((line, i) => ({ where: `${file}:${i + 1}`, line })))
+      .filter(({ line }) => /font-size:\s*[\d.]+px/.test(line) || /\bfont:[^;]*\b[\d.]+px/.test(line))
+      .map(({ where, line }) => `${where}: ${line.trim()}`)
+    expect(fixed).toEqual([])
   })
 })
