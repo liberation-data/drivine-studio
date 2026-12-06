@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from 'node:crypto'
-import { afterEach, describe, expect, it } from 'vitest'
-import { HOST_HOST, HOST_ORIGIN, hostedEnv, hostToken, newSecret } from './fixtures/hosted'
+import { describe, expect, it } from 'vitest'
+import { HOST_HOST, HOST_ORIGIN, hostedEachTest, hostedEnv, hostToken, newSecret } from './fixtures/hosted'
 import {
   gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
   underApi,
@@ -246,34 +246,29 @@ describe('underApi', () => {
  * changes where the defaults read must keep these. standaloneServer.built.test.ts checks the same on the built server.
  */
 describe('the DESK_* environment, read by default', () => {
-  const saved = { ...process.env }
-  afterEach(() => {
-    process.env = { ...saved }
-  })
-  const standalone = () => {
-    for (const name of ['DESK_SESSION_SECRET', 'DESK_WORKSPACE_ID', 'DESK_ORIGIN', 'HOSTNAME', 'PORT']) delete process.env[name]
+  const settings = hostedEachTest()
+  const clear = (...names: string[]) => {
+    for (const name of names) delete process.env[name]
   }
   const at = (path: string, cookie?: string) => ({ path, host: HOST_HOST, origin: null, cookie })
 
   it('is off with none of them set, and the gate lets everything through', () => {
-    standalone()
+    clear('DESK_SESSION_SECRET', 'DESK_WORKSPACE_ID', 'DESK_ORIGIN')
     expect(hostedMode()).toBeUndefined()
     expect(gate(at('/api/connections'))).toBeUndefined()
     expect(gate({ path: '/api/connections', host: 'localhost:5187', origin: 'http://localhost:5187', cookie: undefined })).toBeUndefined()
   })
 
   it('is on with all three set, as the host gave them', () => {
-    standalone()
-    Object.assign(process.env, ENV)
     expect(hostedMode()).toMatchObject({ workspace: 'drivine-studio', origin: ORIGIN, port: '54210' })
+    expect(hostedMode()?.secret).toEqual(Buffer.from(settings().DESK_SESSION_SECRET, 'base64url'))
     expect(gate(at('/api/connections'))).toMatchObject({ status: 401 })
     expect(gate(at('/api/connections', newSession(hostedMode() as Hosted)))).toBeUndefined()
     expect(gate({ ...at('/'), host: 'localhost:54210' })).toMatchObject({ status: 403 })
   })
 
   it('takes HOSTNAME and PORT from the environment for where it listens', () => {
-    standalone()
-    Object.assign(process.env, ENV, { HOSTNAME: '127.0.0.1', PORT: '54210' })
+    Object.assign(process.env, { HOSTNAME: '127.0.0.1', PORT: '54210' })
     expect(listeningRefused(hostedMode() as Hosted)).toBeUndefined()
     process.env.HOSTNAME = '0.0.0.0'
     expect(listeningRefused(hostedMode() as Hosted)).toContain('HOSTNAME is 0.0.0.0')
@@ -283,8 +278,7 @@ describe('the DESK_* environment, read by default', () => {
   })
 
   it('refuses everything, half set up, rather than run as if on its own', () => {
-    standalone()
-    process.env.DESK_ORIGIN = ORIGIN
+    clear('DESK_SESSION_SECRET', 'DESK_WORKSPACE_ID')
     expect(() => hostedMode()).toThrow(HostedMisconfigured)
     expect(gate(at('/'))).toMatchObject({ status: 500 })
   })

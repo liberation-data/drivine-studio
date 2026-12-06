@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { request } from 'node:http'
 import type { IncomingHttpHeaders } from 'node:http'
 import { createServer } from 'node:net'
@@ -78,17 +79,19 @@ async function start(env: Record<string, string>, port?: number): Promise<Server
   }
 }
 
-/** Waits until server.js answers on 127.0.0.1, as main.cjs does (server-start.cjs), failing as soon as it exits. */
+/** Waits until server.js answers on 127.0.0.1, as main.cjs does, failing as soon as it exits. */
+const { waitForServer } = createRequire(import.meta.url)('../../server-start.cjs') as {
+  waitForServer(url: string, options: { stopped(): string | null }): Promise<void>
+}
+
 async function ready(server: Server): Promise<void> {
-  let gone = false
-  void server.exited.then(() => (gone = true))
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline) {
-    if (gone) throw new Error(`server.js exited before it answered:\n${server.output()}`)
-    if ((await ask('127.0.0.1', server.port)).status !== undefined) return
-    await new Promise(done => setTimeout(done, 250))
+  let gone: string | null = null
+  void server.exited.then(({ code, signal }) => (gone = `server.js exited ${code ?? signal} before it answered`))
+  try {
+    await waitForServer(`http://127.0.0.1:${server.port}/`, { stopped: () => gone })
+  } catch (e) {
+    throw new Error(`${(e as Error).message}:\n${server.output()}`)
   }
-  throw new Error(`server.js did not answer within 30 s:\n${server.output()}`)
 }
 
 interface Answer {
