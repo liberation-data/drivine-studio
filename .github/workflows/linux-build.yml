@@ -34,6 +34,12 @@ on:
       - server-start.cjs
       - native-menus.cjs
       - about.cjs
+      # The entry a Desk host starts, and the check that starts it as one.
+      - desk-server.cjs
+      - desk-launch.cjs
+      - desk-attest.cjs
+      - scripts/check-desk-server.mjs
+      - src/server/launch.ts
       - build/**
       - scripts/check-native-modules.cjs
       - scripts/check-native-modules.test.mjs

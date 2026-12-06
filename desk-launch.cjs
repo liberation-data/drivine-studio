@@ -14,7 +14,8 @@ class LaunchRefused extends Error {
   }
 }
 
-const BASE64URL = /^[A-Za-z0-9_-]+$/
+/** 32 bytes as unpadded base64url. */
+const SECRET = /^[A-Za-z0-9_-]{43}$/
 
 /**
  * Reads the launch's one line from `stream`, then leaves the stream flowing, so its end (the lease) is still heard.
@@ -80,8 +81,10 @@ function checkLaunch(launch) {
   }
   if (!isObject(deskSession)) throw new LaunchRefused('The launch has no deskSession.')
   const { secret, workspace, origin } = deskSession
-  if (typeof secret !== 'string' || !BASE64URL.test(secret) || Buffer.from(secret, 'base64url').length < 32) {
-    throw new LaunchRefused("The launch's session secret must be at least 32 bytes, base64url without padding.")
+  // Exactly 32 bytes, as the host makes it (43 base64url characters): what the attestation layer takes, so a launch it
+  // would refuse is refused here, exit 2, before anything starts.
+  if (typeof secret !== 'string' || !SECRET.test(secret)) {
+    throw new LaunchRefused("The launch's session secret must be 32 bytes, base64url without padding (43 characters).")
   }
   if (typeof workspace !== 'string' || workspace === '') throw new LaunchRefused("The launch's session names no workspace.")
   if (origin !== `http://127.0.0.1:${listen.port}`) {
@@ -89,11 +92,10 @@ function checkLaunch(launch) {
   }
   if (dataDir !== undefined && (typeof dataDir !== 'string' || dataDir === '')) throw new LaunchRefused("The launch's dataDir is not a path.")
   if (database !== undefined && database !== null) {
-    if (!isObject(database) || typeof database.type !== 'string' || typeof database.host !== 'string') {
-      throw new LaunchRefused("The launch's database must give at least its type and host.")
-    }
+    // No host is a launch understood: SQLite has none, and a server's missing is said as the connection's problem.
+    if (!isObject(database) || typeof database.type !== 'string') throw new LaunchRefused("The launch's database must give at least its type.")
     if (database.port !== undefined && !isPort(database.port)) throw new LaunchRefused("The launch's database port is not a port.")
-    for (const key of ['user', 'password', 'name', 'graph', 'label']) {
+    for (const key of ['host', 'user', 'password', 'name', 'graph', 'label']) {
       if (database[key] !== undefined && typeof database[key] !== 'string') throw new LaunchRefused(`The launch's database ${key} is not text.`)
     }
   }
@@ -106,4 +108,14 @@ function checkLaunch(launch) {
   }
 }
 
-module.exports = { LAUNCH_MAX, LaunchRefused, checkLaunch, readLaunch }
+/**
+ * Calls gone() when `stream`, the lease, ends or fails: also where it ended before this was called, as it can between
+ * readLaunch resolving and its caller's next turn, when the host closes stdin right after the line.
+ */
+function onLeaseEnd(stream, gone) {
+  if (stream.readableEnded || stream.destroyed) return gone()
+  stream.on('end', gone)
+  stream.on('error', gone)
+}
+
+module.exports = { LAUNCH_MAX, LaunchRefused, checkLaunch, onLeaseEnd, readLaunch }

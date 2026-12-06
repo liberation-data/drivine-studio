@@ -16,7 +16,7 @@
 
 const http = require('node:http')
 const path = require('node:path')
-const { readLaunch } = require('./desk-launch.cjs')
+const { onLeaseEnd, readLaunch } = require('./desk-launch.cjs')
 
 const LAUNCH = Symbol.for('drivine-studio.desk-launch')
 
@@ -48,8 +48,7 @@ async function main() {
     say(`can't start hosted: ${e.message}`)
     process.exit(e.exitCode ?? 2)
   }
-  process.stdin.on('end', () => stop('the host closed stdin'))
-  process.stdin.on('error', () => stop('the host closed stdin'))
+  onLeaseEnd(process.stdin, () => stop('the host closed stdin'))
   process.on('SIGTERM', () => stop('SIGTERM'))
   process.on('SIGINT', () => stop('SIGINT'))
 
@@ -80,7 +79,15 @@ async function main() {
         if (!res.headersSent) res.statusCode = 500
         res.end()
       }
-      attest(req, res).then(serve => (serve ? handle(req, res) : undefined)).catch(failed)
+      // The layer may answer at once or later (desk's backend is async): either is taken, and always awaited. Never
+      // `if (!attest(req, res))`: a promise is truthy, and the gate would open for every request.
+      let asked
+      try {
+        asked = Promise.resolve(attest(req, res))
+      } catch (e) {
+        return failed(e)
+      }
+      asked.then(serve => (serve ? handle(req, res) : undefined)).catch(failed)
     },
   )
   server.on('error', e => {
