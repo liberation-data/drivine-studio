@@ -102,6 +102,24 @@ jobs:
           # Electron's own Node, as the packaged server runs under it.
           ELECTRON_RUN_AS_NODE=1 "$root/drivine-studio" scripts/check-native-modules.cjs "$modules" node_modules
 
+      # The launcher's icon: each package puts the icon in the hicolor theme at the
+      # sizes a desktop looks for, under the name its .desktop file gives. A
+      # 1024px icon alone, which is what a single build/icon.png gives, is found
+      # by no launcher or taskbar (#133).
+      - name: Check the launcher icon in the packages
+        run: |
+          set -euo pipefail
+          deb=$(dpkg-deb -c dist/*.deb)
+          rpm=$(rpm -qlp dist/*.rpm 2>/dev/null)
+          icon=$(dpkg-deb --fsys-tarfile dist/*.deb | tar -xO ./usr/share/applications/drivine-studio.desktop | sed -n 's/^Icon=//p')
+          [ -n "$icon" ] || { echo "::error::the .desktop file names no Icon"; exit 1; }
+          for size in 16 32 48 64 128 256 512; do
+            path="usr/share/icons/hicolor/${size}x${size}/apps/${icon}.png"
+            grep -q "$path" <<< "$deb" || { echo "::error::the .deb has no $path"; exit 1; }
+            grep -q "$path" <<< "$rpm" || { echo "::error::the .rpm has no $path"; exit 1; }
+          done
+          echo "Both packages install $icon at 16 to 512 px."
+
       # Start the packaged app under a virtual display and wait for the studio's
       # server to answer. We run the unpacked build — the same binary that goes
       # into the .deb and .rpm — with --no-sandbox, because Chromium's SUID

@@ -99,6 +99,7 @@
         "rpm"
       ],
       "category": "Development",
+      "icon": "build/icons",
       "artifactName": "drivine-studio-linux-${arch}.${ext}",
       "maintainer": "Jasper Blues <jasper@liberation-data.com>"
     },
