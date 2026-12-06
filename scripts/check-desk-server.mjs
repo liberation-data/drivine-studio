@@ -123,9 +123,9 @@ async function attestation(port) {
 }
 
 /**
- * One request with its headers exactly as given, in order (a name given twice is sent twice), Host included: what
- * fetch can't send, Host included or left out. Resolves to its status, 'attested' where the response carries an X-Desk-Attestation, or 'no
- * answer'.
+ * One request with its headers exactly as given, in order (a name given twice is sent twice), Host included or left
+ * out: what fetch can't send. Resolves to its status, 'attested' where the response carries an X-Desk-Attestation, or
+ * 'no answer'.
  */
 const raw = (port, { method = 'GET', path = '/', host = `127.0.0.1:${port}`, headers = [], body } = {}) =>
   new Promise(done => {
