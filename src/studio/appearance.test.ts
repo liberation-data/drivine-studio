@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DESK_PROTOCOL, findDeskHost, THEME_CHANGE } from '@liberation-data/desk'
 import { APPEARANCE_KEY, appearance, applyAppearance, EARLY_APPEARANCE, onAppearanceChange, onThemeChange, setAppearance } from './appearance'
 
 // No DOM here: a root, a store and the system's scheme, as small as appearance.ts needs them.
@@ -21,14 +22,20 @@ let root: ReturnType<typeof rootOf>
 let stored: Map<string, string>
 let scheme: Set<() => void>
 let told: string[]
+let events: Map<string, Set<() => void>>
 
 beforeEach(() => {
   root = rootOf()
   stored = new Map()
   scheme = new Set()
   told = []
+  events = new Map()
   const element = { ...root, style: root.style_ }
-  vi.stubGlobal('document', { documentElement: element })
+  vi.stubGlobal('document', {
+    documentElement: element,
+    addEventListener: (name: string, f: () => void) => events.set(name, (events.get(name) ?? new Set()).add(f)),
+    removeEventListener: (name: string, f: () => void) => events.get(name)?.delete(f),
+  })
   vi.stubGlobal('window', {
     localStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => stored.set(key, value) },
     matchMedia: () => ({ addEventListener: (_: string, f: () => void) => scheme.add(f), removeEventListener: (_: string, f: () => void) => scheme.delete(f) }),
@@ -95,6 +102,15 @@ describe('appearance', () => {
     expect(heard).toHaveBeenCalledTimes(2)
   })
 
+  it("tells a theme listener of a Desk host's theme worn, as desk's theme change says, until it stops", () => {
+    const heard = vi.fn()
+    const stop = onThemeChange(heard)
+    for (const f of events.get(THEME_CHANGE) ?? []) f()
+    expect(heard).toHaveBeenCalledTimes(1)
+    stop()
+    expect(events.get(THEME_CHANGE)?.size).toBe(0)
+  })
+
   it("sets the head's early script to what applyAppearance would, and leaves System alone", () => {
     const run = new Function('localStorage', 'document', EARLY_APPEARANCE) as (s: unknown, d: unknown) => void
     const element = { ...root, style: root.style_ }
@@ -106,5 +122,27 @@ describe('appearance', () => {
     expect(plain.attributes.size).toBe(0)
     run({ getItem: () => { throw new Error('denied') } }, { documentElement: { ...plain, style: plain.style_ } })
     expect(plain.attributes.size).toBe(0)
+  })
+
+  it("puts no light or dark of the studio's own on a page a Desk host runs, which wears the host's theme", () => {
+    const bridge = { version: DESK_PROTOCOL, send: () => undefined, onMessage: () => () => undefined }
+    vi.stubGlobal('window', { deskHost: bridge })
+    vi.stubGlobal('deskHost', bridge)
+    expect(findDeskHost()).not.toBeNull()
+    const run = new Function('localStorage', 'document', EARLY_APPEARANCE) as (s: unknown, d: unknown) => void
+    run({ getItem: () => 'dark' }, { documentElement: { ...root, style: root.style_ } })
+    expect(root.attributes.size).toBe(0)
+  })
+
+  it("puts the studio's own on a page whose deskHost is no bridge desk would speak to, as desk counts it unhosted", () => {
+    const run = new Function('localStorage', 'document', EARLY_APPEARANCE) as (s: unknown, d: unknown) => void
+    for (const notABridge of [{}, { token: async () => null }, { version: DESK_PROTOCOL + 1, send: () => undefined, onMessage: () => undefined }, 'host']) {
+      vi.stubGlobal('window', { deskHost: notABridge })
+      vi.stubGlobal('deskHost', notABridge)
+      expect(findDeskHost()).toBeNull()
+      const plain = rootOf()
+      run({ getItem: () => 'dark' }, { documentElement: { ...plain, style: plain.style_ } })
+      expect(plain.attributes.get('data-theme')).toBe('dark')
+    }
   })
 })

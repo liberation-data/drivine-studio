@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { remembered } from './Settings'
+import { remembered, sectionsOf } from './Settings'
 
 const keeping = (kept: string | null) =>
   vi.stubGlobal('window', { localStorage: { getItem: (key: string) => (key === 'drivine-studio.settings.section' ? kept : null) } })
@@ -22,5 +22,12 @@ describe('remembered', () => {
   it('opens on Appearance when the store cannot be read', () => {
     vi.stubGlobal('window', { localStorage: { getItem: () => { throw new Error('denied') } } })
     expect(remembered()).toBe('appearance')
+  })
+
+  it('hosted, where there is no Appearance, opens on Icons though Appearance was used last', () => {
+    keeping('appearance')
+    expect(remembered(sectionsOf(true))).toBe('icons')
+    keeping('icons')
+    expect(remembered(sectionsOf(true))).toBe('icons')
   })
 })

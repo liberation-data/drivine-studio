@@ -245,6 +245,12 @@ The server refuses to start where only some of these are set, or where it would 
   and an Origin, where one is sent, must be that origin.
 - **Suspended,** the studio cancels the reads under way, closes its connections, and answers within a second whether
   the host may stop it (`/api/desk/lifecycle`). A write under way is never cancelled: until it ends, the host may not.
+- **The host's frame:** where the page has a Desk host's bridge (`globalThis.deskHost`, from desk 0.44), the host
+  draws the one menu bar, dock, Settings and About. The studio declares itself to it: its name, version, links and
+  the versions its About lists, and its Settings section (Icons), which opens the studio's own Settings window. It
+  wears the host's theme, so it has no Appearance of its own there. Its dock goes with each icon drawn as a PNG in the
+  theme's ink, drawn again when the theme changes, and its menu without About and Settings…, which the host's frame
+  has.
 
 With none of these set, the studio is as it always was.
 
