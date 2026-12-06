@@ -187,7 +187,8 @@ Cypher window.
 
 `npm run build && npm start` serves the standalone build on the same port. `npm test` runs the tests, SQLite's among
 them, since it needs no database running, and `npm run test:db` the ones against Neo4j, FalkorDB, Postgres and Oracle, in Docker, the sample domain's loads among
-them.
+them. `npm run build && npm run test:standalone` starts the built server, run on its own and hosted by the `DESK_*`
+variables, and checks it serves as it always has.
 
 ## Desktop app
 
