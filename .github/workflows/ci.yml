@@ -32,6 +32,22 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # The built standalone server, run on its own and hosted by DESK_* in its environment, as npm start, the desktop app
+  # and a host that sets DESK_* start it: unchanged by the launch pipe (desk-server.cjs), whatever that adds.
+  standalone:
+    name: The standalone server, on its own and hosted by DESK_*
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test:standalone
+
   # The studio in the browser (#78), built and loaded as a person's browser loads it: what is drawn is looked at, as a page
   # whose words are all there can still be drawn wrong.
   page:

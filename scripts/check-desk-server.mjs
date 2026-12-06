@@ -9,13 +9,16 @@
 //   and Cache-Control: no-store, whether it is the page, a 404, a static asset or /api's 401; an unchallenged or
 //   wrongly challenged one carries none, and a request to another Host is refused;
 // - an unknown schema exits 2, before anything listens;
-// - stdin's end, and SIGTERM, each stop it within the host's 4 seconds;
+// - stdin's end, and SIGTERM, each stop it within the host's 4 seconds, and stdin's end before it is ready too;
 // - the secret and the world's password are in none of its output.
 import { spawn } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
 import { request } from 'node:http'
+import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { resolve } from 'node:path'
+
+const { waitForServer } = createRequire(import.meta.url)('../server-start.cjs')
 
 const dir = process.argv[2]
 if (!dir) {
@@ -62,19 +65,16 @@ const launchFor = port => ({
   database: { type: 'NEO4J', host: 'bolt://127.0.0.1', port: 7687, user: 'neo4j', password: PASSWORD, label: 'Check' },
 })
 
+/** Up within 30 s, waited for as the desktop app waits for its own server, and then answering GET / with 200. */
 async function ready(port, exited) {
   let gone = null
   exited.then(it => (gone = it))
-  const deadline = Date.now() + 30_000
-  while (Date.now() < deadline && !gone) {
-    try {
-      if ((await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) })).ok) return true
-    } catch {
-      // Not listening yet.
-    }
-    await new Promise(done => setTimeout(done, 250))
+  try {
+    await waitForServer(`http://127.0.0.1:${port}/`, { stopped: () => gone && `exited ${gone.code ?? gone.signal}` })
+  } catch {
+    return false
   }
-  return false
+  return (await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(2000) })).ok
 }
 
 /** A challenge as the host sends one, under SECRET with a fresh nonce, and the answer it takes. */
@@ -169,6 +169,17 @@ for (const stopBy of ['eof', 'SIGTERM']) {
   else console.log('an unknown schema exits 2')
   if (!exit) run.child.kill('SIGKILL')
   if (run.output().includes(SECRET)) fail('a secret is in the output')
+}
+
+{
+  // A host gone right after the line: the lease has ended before the studio is ready, and it stops all the same.
+  const port = await freePort()
+  const run = start(launchFor(port))
+  run.child.stdin.end()
+  const exit = await within(run.exited, 10_000)
+  if (exit?.code !== 0) fail(`stdin closed right after the launch exited ${exit ? exit.code ?? exit.signal : 'not at all'}, not 0`)
+  else console.log('stdin closed right after the launch stops it')
+  if (!exit) run.child.kill('SIGKILL')
 }
 
 if (failed) process.exit(1)

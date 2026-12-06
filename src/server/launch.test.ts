@@ -48,6 +48,16 @@ describe('settings', () => {
   })
 })
 
+describe('a SQLite world', () => {
+  it('has no host in the launch, and gives a connection the studio can use', () => {
+    launched({ ...LAUNCHED, database: { type: 'SQLITE', name: '/data/world.db', graph: 'world', label: 'My world' } })
+    expect(settings({})).not.toHaveProperty('DATABASE_HOST')
+    const connection = fromEnvironment()
+    expect(connection).toMatchObject({ type: 'SQLITE', host: '', database: '/data/world.db', graph: 'world' })
+    expect(connection).not.toHaveProperty('problem')
+  })
+})
+
 describe('the launch, read where it is kept', () => {
   it('is what desk-server.cjs put on the global', () => {
     expect(deskLaunch()).toBeUndefined()
@@ -63,5 +73,7 @@ describe('the launch, read where it is kept', () => {
   it("gives the world's connection, password and all, kept on the server, without any DATABASE_* in the environment", () => {
     launched(LAUNCHED)
     expect(fromEnvironment()).toMatchObject({ id: 'environment', name: 'My world', type: 'NEO4J', host: 'bolt://127.0.0.1', port: 7687, password: 'world-password' })
+    // Read-only, as the world's connection always is: nothing in the launch turns writes on.
+    expect(fromEnvironment()).not.toHaveProperty('allowWrites')
   })
 })

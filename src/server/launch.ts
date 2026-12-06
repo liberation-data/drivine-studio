@@ -13,7 +13,8 @@ export const LAUNCH = Symbol.for('drivine-studio.desk-launch')
 /** The world's database, in Drivine's own terms, as the host describes it. */
 export interface LaunchDatabase {
   readonly type: string
-  readonly host: string
+  /** None for SQLite. */
+  readonly host?: string
   readonly port?: number
   readonly user?: string
   readonly password?: string
@@ -55,7 +56,7 @@ export function settings(env: Env = process.env, launch: DeskLaunch | undefined 
     ...(database
       ? {
           DATABASE_TYPE: database.type,
-          DATABASE_HOST: database.host,
+          ...(database.host !== undefined ? { DATABASE_HOST: database.host } : {}),
           ...(database.port !== undefined ? { DATABASE_PORT: String(database.port) } : {}),
           ...(database.user !== undefined ? { DATABASE_USER: database.user } : {}),
           ...(database.password !== undefined ? { DATABASE_PASSWORD: database.password } : {}),
