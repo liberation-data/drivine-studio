@@ -16,7 +16,7 @@ export async function POST(request: Request): Promise<Response> {
   if (hosted === undefined) return refuse(404, 'The studio is not hosted.')
   const given = await body(request)
   const token = typeof given === 'object' && given !== null ? (given as { token?: unknown }).token : undefined
-  const refused = tokenRefused(token, hosted, { origin: request.headers.get('origin'), host: request.headers.get('host') }, nonces)
+  const refused = await tokenRefused(token, hosted, { origin: request.headers.get('origin'), host: request.headers.get('host') }, nonces)
   if (refused !== undefined) return refuse(403, SIGN_IN_REFUSED)
   return new Response(null, { status: 204, headers: { 'set-cookie': sessionCookie(newSession(hosted)), 'cache-control': 'no-store' } })
 }
