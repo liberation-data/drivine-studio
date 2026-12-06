@@ -176,6 +176,17 @@ describe('the layer', () => {
     expect(served).toEqual([false, false, true])
   })
 
+  it('refuses an unsafe request with two Origin lines, even where one or both are its own', async () => {
+    const port = await studio()
+    const own = `http://127.0.0.1:${port}`
+    for (const origins of [[own, 'http://evil.example'], ['http://evil.example', own], [own, own]]) {
+      const answer = await send(port, { method: 'POST', headers: { Origin: origins, 'X-Desk-Challenge': VECTOR.challenge } })
+      expect(answer.status, origins.join(' + ')).toBe(403)
+      expect(answer.attestations, origins.join(' + ')).toEqual([])
+    }
+    expect(served).toEqual([false, false, false])
+  })
+
   it("serves the studio's own Origin, any method, and answers it", async () => {
     const port = await studio()
     const { challenge, answer } = challengeFor(VECTOR.secret)
