@@ -4,7 +4,7 @@ import type { IncomingMessage, OutgoingHttpHeaders, Server, ServerResponse } fro
 import { connect } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { createRequire } from 'node:module'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 /*
  * desk-attest.cjs, the attestation layer desk-server.cjs puts in front of Next, against desk's README ("A hosted app's
@@ -29,7 +29,6 @@ interface DeskAttest {
 }
 
 const attest = require('../../desk-attest.cjs') as DeskAttest
-const nodeCrypto = require('node:crypto') as typeof import('node:crypto')
 
 // desk's README, "Test vector".
 const VECTOR = {
@@ -164,9 +163,10 @@ describe('the layer', () => {
   it('refuses a request with no Host header, or two', async () => {
     const port = await studio()
     // Written by hand, as Node's client sends neither. Node's server keeps only the first of two Host lines in
-    // req.headers; the layer reads every one.
+    // req.headers; the layer reads every one. Written, not ended: as a host's client, it waits for the answer, which
+    // the server closes. Ended at once, Node's server drops a response still awaiting desk's Web Crypto MAC.
     const raw = (head: string) => new Promise<string>((done, failed) => {
-      const socket = connect(port, '127.0.0.1', () => socket.end(`GET / HTTP/1.1\r\n${head}Connection: close\r\n\r\n`))
+      const socket = connect(port, '127.0.0.1', () => socket.write(`GET / HTTP/1.1\r\n${head}Connection: close\r\n\r\n`))
       let text = ''
       socket.setEncoding('utf8').on('data', chunk => (text += chunk)).on('end', () => done(text)).on('error', failed)
     })
@@ -295,14 +295,12 @@ describe('the layer', () => {
     expect(got.headers['x-kept-too']).toBe('b')
   })
 
-  it('compares the mac in constant time', async () => {
-    const spy = vi.spyOn(nodeCrypto, 'timingSafeEqual')
-    try {
-      expect(await attest.answerChallenge(VECTOR.secret, VECTOR.challenge)).toBe(VECTOR.answer)
-      expect(await attest.answerChallenge(VECTOR.secret, `${VECTOR.nonce}.${'A'.repeat(43)}`)).toBeUndefined()
-      expect(spy).toHaveBeenCalledTimes(2)
-    } finally {
-      spy.mockRestore()
+  it("answers as desk's backend does, which it takes its checks from", async () => {
+    const desk = await import('@liberation-data/desk/backend')
+    const other = randomBytes(32).toString('base64url')
+    const { challenge } = challengeFor(other)
+    for (const [secret, given] of [[VECTOR.secret, VECTOR.challenge], [other, challenge], [other, VECTOR.challenge], [VECTOR.secret, `${VECTOR.nonce}.${'A'.repeat(43)}`]] as const) {
+      expect(await attest.answerChallenge(secret, given)).toBe(await desk.answerChallenge(secret, given))
     }
   })
 
