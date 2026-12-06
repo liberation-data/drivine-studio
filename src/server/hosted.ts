@@ -156,6 +156,17 @@ export function isSession(value: string | undefined, hosted: Hosted): boolean {
 export const sessionCookie = (value: string): string => `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict`
 
 /**
+ * Every copy of the session cookie a Cookie header carries, in its order. Desk's README ("Signing in") has a request
+ * taken if any copy is good, and a parser that keeps one value per name (Next's keeps the last) would refuse a good
+ * session for a stale copy beside it.
+ */
+export const sessionCookies = (header: string | null): string[] =>
+  (header ?? '').split(/;\s*/).flatMap(pair => {
+    const at = pair.indexOf('=')
+    return at > 0 && pair.slice(0, at).trim() === SESSION_COOKIE ? [pair.slice(at + 1).trim()] : []
+  })
+
+/**
  * Why the server can't be started hosted, or undefined where it can: the host must have it listen on 127.0.0.1 and
  * the registered origin's port. Next's standalone server binds $HOSTNAME (all interfaces where unset) and $PORT.
  */
@@ -170,7 +181,8 @@ export interface Arriving {
   readonly path: string
   readonly host: string | null
   readonly origin: string | null
-  readonly cookie: string | undefined
+  /** The session cookie's value, or every copy of it the request carries (sessionCookies). */
+  readonly cookie: string | readonly string[] | undefined
 }
 
 /** A request the gate refuses: its status and why. */
@@ -182,8 +194,8 @@ export interface Refusal {
 /**
  * What the studio does with each request before any route sees it (proxy.ts): nothing, run on its own. Hosted, the
  * Host must be the registered origin's `host:port`, against DNS rebinding and other ports; an Origin, where one is
- * sent, must be the registered origin; and every /api route needs the session cookie. The page, and /desk/session,
- * which gives the cookie, need none. Hosted mode half set up refuses everything.
+ * sent, must be the registered origin; and every /api route needs the session cookie, any copy of it good. The page,
+ * and /desk/session, which gives the cookie, need none. Hosted mode half set up refuses everything.
  */
 export function gate(request: Arriving, env: Env = settings()): Refusal | undefined {
   let hosted: Hosted | undefined
@@ -198,7 +210,8 @@ export function gate(request: Arriving, env: Env = settings()): Refusal | undefi
   if (request.host !== hosted.host) return { status: 403, error: signIn ? SIGN_IN_REFUSED : `The studio answers to ${hosted.host} only.` }
   if (request.origin !== null && request.origin !== hosted.origin) return { status: 403, error: signIn ? SIGN_IN_REFUSED : 'The studio answers only its own pages.' }
   const api = underApi(request.path)
-  if (api && !isSession(request.cookie, hosted)) return { status: 401, error: 'Sign in through the host: this session is not one the studio gave.' }
+  const copies = typeof request.cookie === 'string' ? [request.cookie] : (request.cookie ?? [])
+  if (api && !copies.some(copy => isSession(copy, hosted))) return { status: 401, error: 'Sign in through the host: this session is not one the studio gave.' }
   return undefined
 }
 

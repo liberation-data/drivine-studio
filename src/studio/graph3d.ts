@@ -105,7 +105,7 @@ const ZOOM_STEP = 0.85
 
 /**
  * What a key pressed on the view does, or null for one it leaves alone. With ⌘, Ctrl or ⌥ held a key is the app's or
- * the browser's, not the view's: ⌘0, ⌘+ and ⌘− zoom the page, and ⌘← goes back.
+ * the browser's, not the view's: ⌘0, ⌘+ and ⌘− set Desk's text size, and ⌘← goes back.
  */
 export function keyAction(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'metaKey' | 'ctrlKey' | 'altKey'>): KeyAction | null {
   if (event.metaKey || event.ctrlKey || event.altKey) return null

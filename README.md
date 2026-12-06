@@ -273,8 +273,8 @@ The server refuses to start where only some of these are set, or where it would 
 - **Sign-in:** the host's preload gives the page a one-time token (`window.deskHost.token()`), which the page posts
   to `/desk/session` for a cookie of the studio's own, `drivine-studio-session`. The server checks the token itself,
   against the secret.
-- **Every `/api` route needs that cookie.** Every request's Host must be the registered origin's, port included,
-  and an Origin, where one is sent, must be that origin.
+- **Every `/api` route needs that cookie** (any copy of it, where a request carries more than one). Every request's
+  Host must be the registered origin's, port included, and an Origin, where one is sent, must be that origin.
 - **Every response is attested** (desk's README, "A hosted app's backend"): a request whose Host isn't the studio's
   own, or that has a foreign Origin and isn't a GET, HEAD or OPTIONS, is refused with a 403; otherwise, where it
   carries one good `X-Desk-Challenge` made with the launch's secret, its response carries the answer in
