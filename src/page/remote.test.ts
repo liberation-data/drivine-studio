@@ -286,6 +286,14 @@ describe('a graph in a Worker', () => {
       for (const it of [two, three]) await expect(it).rejects.toThrow(/not run: the studio’s database stopped working, and the graph is back as it started/)
       expect(workers).toHaveLength(1)
     })
+
+    it('tells what waited, too, to reload the page, where the Worker fails', async () => {
+      const store = remoteStore(spawn)
+      const [one, two] = [store.schema(), store.run('RETURN 1 AS one')]
+      for (const it of [one, two]) it.catch(() => undefined)
+      last().onerror!({ message: 'worker.js could not be loaded' })
+      for (const it of [one, two]) await expect(it).rejects.toThrow(/reload the page/)
+    })
   })
 
   it('ends none for a signal aborted once it has answered', async () => {

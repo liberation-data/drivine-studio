@@ -46,7 +46,7 @@
     "cytoscape-cola": "^2.5.1",
     "lucide-static": "^1.61.0",
     "neo4j-driver": "^5.28.3",
-    "next": "^16.4.3",
+    "next": "^16.4.6",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "three": "^0.187.0"

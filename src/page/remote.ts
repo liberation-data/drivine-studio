@@ -50,7 +50,8 @@ const FAILED = 'The studio’s database stopped working, and the graph is back a
 /** What is said to what waited for the graph that went back: it was asked of a graph that is no more. */
 const UNSENT = {
   [ENDED]: 'The statement was not run: another statement was stopped, and the graph is back as it started.',
-  [FAILED]: 'The statement was not run: the studio’s database stopped working, and the graph is back as it started.',
+  // As FAILED says it: where the database can't start at all, the reload is what helps, whichever statement hears of it.
+  [FAILED]: 'The statement was not run: the studio’s database stopped working, and the graph is back as it started. If it goes on, reload the page.',
 }
 
 type Ask = { [K in Asked['do']]: Omit<Extract<Asked, { do: K }>, 'id'> }[Asked['do']]
