@@ -1,7 +1,7 @@
 {
   "name": "drivine-studio",
   "productName": "Drivine Studio",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "main": "main.cjs",
   "deskHost": {
     "protocol": 1
@@ -43,8 +43,8 @@
     "@huggingface/transformers": "^4.3.1",
     "@lezer/highlight": "^1.2.5",
     "@liberation-data/desk": "^0.49.0",
-    "@liberation-data/drivine": "^9.0.0",
-    "@liberation-data/drivine-cypher-compiler": "0.54.4",
+    "@liberation-data/drivine": "^10.0.0",
+    "@liberation-data/drivine-cypher-compiler": "0.58.0",
     "3d-force-graph": "^1.80.1",
     "cytoscape": "^3.30.0",
     "cytoscape-cola": "^2.5.1",
