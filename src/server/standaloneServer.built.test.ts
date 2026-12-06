@@ -17,13 +17,15 @@ import { hostToken, newSecret, WORKSPACE } from './fixtures/hosted'
  *
  *   npm run build && npm run test:standalone
  *
- * Not in `npm test`, as it needs the build; it skips where there is none. CI runs it after `npm run build`.
+ * Not in `npm test`, as it needs the build; it skips where there is none, but fails in CI (CI set), which builds first,
+ * so that a build that made no server.js is a failure there and not a run of nothing.
  */
 
 const STANDALONE = resolve(__dirname, '../../.next/standalone')
 const BUILT = existsSync(join(STANDALONE, 'server.js'))
 const SLOW = 60_000
 
+if (!BUILT && process.env.CI) throw new Error(`standaloneServer: ${STANDALONE}/server.js is not there: did npm run build fail?`)
 if (!BUILT) console.warn(`standaloneServer: skipped, ${STANDALONE}/server.js is not there: npm run build first`)
 
 const freePort = (): Promise<number> =>
