@@ -10,8 +10,9 @@
 //   wrongly challenged one carries none, and a request to another Host is refused; under the spec's test vector's
 //   secret, its challenge gets exactly its answer, and its challenge with a wrong mac, the answer offered as a
 //   challenge, two challenge headers, the Host localhost:<port> or 127.0.0.1:<another port>, and a foreign Origin on
-//   POST, PUT, PATCH or DELETE each go unanswered, the last two refused with 403, while the studio's own Host, its own
-//   Origin on those four, and a foreign one on GET, HEAD or OPTIONS are answered;
+//   POST, PUT, PATCH or DELETE (another site's, or another port's) each go unanswered, the last two refused with
+//   403, while the studio's own Host, its own Origin on those four, and a foreign one on GET, HEAD or OPTIONS are
+//   answered;
 // - an unknown schema exits 2, before anything listens;
 // - stdin's end, and SIGTERM, each stop it within the host's 4 seconds, and stdin's end before it is ready too;
 // - the secret and the world's password are in none of its output.
@@ -172,12 +173,16 @@ async function vectorAttestation(port) {
   await unanswered('the answer offered as a challenge', { headers: [['X-Desk-Challenge', `${VECTOR.nonce}.${VECTOR.answer}`]] }, false)
   await unanswered('a request with two challenge headers', { headers: [['X-Desk-Challenge', VECTOR.challenge], ['X-Desk-Challenge', VECTOR.challenge]] }, false)
   await answered(`a request to Host 127.0.0.1:${port}`, { headers: challenged() })
-  for (const host of [`localhost:${port}`, `127.0.0.1:${port === 65535 ? 1 : port + 1}`]) {
+  const otherPort = port === 65535 ? 1 : port + 1
+  for (const host of [`localhost:${port}`, `127.0.0.1:${otherPort}`]) {
     await unanswered(`a request to Host ${host}`, { host, headers: challenged() }, true)
   }
   const api = (method, origin) => ({ method, path: '/api/connections', headers: challenged(['Origin', origin], ['Content-Type', 'application/json']), body: '{}' })
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-    await unanswered(`a ${method} from a foreign Origin`, api(method, 'https://attacker.example'), true)
+    // Another port of the studio's own address is foreign too: an origin is its scheme, host and port.
+    for (const origin of ['https://attacker.example', `http://127.0.0.1:${otherPort}`]) {
+      await unanswered(`a ${method} from the foreign Origin ${origin}`, api(method, origin), true)
+    }
     await answered(`a ${method} from the studio's own Origin`, api(method, `http://127.0.0.1:${port}`))
   }
   for (const method of ['GET', 'HEAD', 'OPTIONS']) {
