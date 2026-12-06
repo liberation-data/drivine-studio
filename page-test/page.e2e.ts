@@ -233,6 +233,9 @@ test('shows beside the editor the SQL what is typed compiles to, before it is ru
   await page.keyboard.insertText(' ORDER BY')
   await expect(typed.getByText('Not compiled to SQL for SQLite')).toBeVisible()
   await expect(typed.getByRole('region', { name: 'SQL on SQLite' })).toHaveCount(0)
+  // Shown, never read out at each pause in typing: no live region in the pane says it.
+  const announced = typed.locator('[role="status"], [role="alert"], [aria-live]:not([aria-live="off"])')
+  await expect(announced.filter({ hasText: /\S/ })).toHaveCount(0)
   // Parameters that are not JSON say so.
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.insertText('MATCH (c:Cat {name: $name}) RETURN c')
@@ -240,6 +243,7 @@ test('shows beside the editor the SQL what is typed compiles to, before it is ru
   await editor(page).click()
   await page.keyboard.insertText('{"name": ')
   await expect(typed.getByText(/^The parameters are not JSON/)).toBeVisible()
+  await expect(announced.filter({ hasText: /\S/ })).toHaveCount(0)
   await page.keyboard.insertText('"Tom"}')
   await expect(typed.getByRole('region', { name: 'Parameters bound by name' })).toContainText('Tom')
   // Off, it is gone, and stays off.
