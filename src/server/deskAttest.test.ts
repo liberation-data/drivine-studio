@@ -211,6 +211,18 @@ describe('the layer', () => {
     expect(answer.status).toBe(200)
   })
 
+  it("takes localhost:<port>'s Origin as its own for an unsafe request only where told the studio serves that name", async () => {
+    const port = await studio(undefined, { localhost: true })
+    const posted = await send(port, { method: 'POST', headers: { Origin: `http://localhost:${port}`, 'X-Desk-Challenge': VECTOR.challenge } })
+    expect(posted.status).toBe(200)
+    expect(posted.attestations).toEqual([VECTOR.answer])
+    server!.closeAllConnections()
+    await new Promise(done => server!.close(done))
+    const plain = await studio()
+    const refused = await send(plain, { method: 'POST', headers: { Origin: `http://localhost:${plain}`, 'X-Desk-Challenge': VECTOR.challenge } })
+    expect(refused.status).toBe(403)
+  })
+
   it('sets Cache-Control: no-store on an attested response, and leaves an unchallenged one to Next', async () => {
     const port = await studio((_, res) => {
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
@@ -312,6 +324,18 @@ describe('the layer', () => {
     const elsewhere = { ...launchFor(5190), deskSession: { ...launchFor(5190).deskSession, origin: 'http://127.0.0.1:5191' } }
     await expect(attest.layer(elsewhere)).rejects.toThrow(/origin/)
     await expect(attest.layer(elsewhere)).rejects.not.toThrow(VECTOR.secret)
+  })
+
+  it('refuses a launch whose listen port is not a TCP port, even where the origin names it', async () => {
+    for (const port of [0, 65536, -1, 5190.5, '5190' as unknown as number]) {
+      const launch = { ...launchFor(5190), deskSession: { ...launchFor(5190).deskSession, origin: `http://127.0.0.1:${port}` }, listen: { host: '127.0.0.1', port } }
+      await expect(attest.layer(launch), String(port)).rejects.toThrow(/origin/)
+    }
+  })
+
+  it('rejects a malformed secret with a TypeError once the challenge is well formed, and not before', async () => {
+    await expect(attest.answerChallenge('short', VECTOR.challenge)).rejects.toThrow(TypeError)
+    expect(await attest.answerChallenge('short', 'not a challenge')).toBeUndefined()
   })
 
   it("names its headers as desk's backend does", () => {
