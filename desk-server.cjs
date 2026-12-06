@@ -68,19 +68,19 @@ async function main() {
   await app.prepare()
   if (stopping) return
   const handle = app.getRequestHandler()
-  const attest = require('./desk-attest.cjs').layer(launch)
+  const attest = await require('./desk-attest.cjs').layer(launch)
 
   server = http.createServer(
     // Requests the server would refuse before the studio's code runs go unanswered, and the host cancels them: keep
     // that set small (desk's README), so the attestation layer refuses them itself, answered.
     { maxHeaderSize: 64 * 1024, requireHostHeader: false },
     (req, res) => {
-      if (!attest(req, res)) return
-      handle(req, res).catch(e => {
+      const failed = e => {
         say(`a request failed: ${e instanceof Error ? e.message : String(e)}`)
         if (!res.headersSent) res.statusCode = 500
         res.end()
-      })
+      }
+      attest(req, res).then(serve => (serve ? handle(req, res) : undefined)).catch(failed)
     },
   )
   server.on('error', e => {
