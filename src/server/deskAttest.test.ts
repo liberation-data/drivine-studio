@@ -209,6 +209,10 @@ describe('the layer', () => {
     const port = await studio(undefined, { localhost: true })
     const answer = await send(port, { headers: { Host: `localhost:${port}`, 'X-Desk-Challenge': VECTOR.challenge } })
     expect(answer.status).toBe(200)
+    // A host name's case is not significant (RFC 9110), and some clients keep what the user typed.
+    const shouted = await send(port, { headers: { Host: `LocalHost:${port}`, 'X-Desk-Challenge': VECTOR.challenge } })
+    expect(shouted.status).toBe(200)
+    expect(shouted.attestations).toEqual([VECTOR.answer])
   })
 
   it("takes localhost:<port>'s Origin as its own for an unsafe request only where told the studio serves that name", async () => {
