@@ -8,6 +8,10 @@ import { applyEdges, edgeElement, redrawOf } from './connect'
 import { IconPicker, Swatch } from './IconPicker'
 import { useLabelIcons } from './icons'
 import { onThemeChange } from './appearance'
+import { onTextSizeChange, textPx } from './textSize'
+
+/** A relationship's type, beside a node's caption: 9px at Desk's default caption of 11px, as it was drawn before #149. */
+const RELATIONSHIP_LABEL = 9 / 11
 
 // One colour per fragment, in the order the catalogue lists them. Every node is also named, and the
 // legend says which is which, so colour is never the only thing telling two apart.
@@ -254,11 +258,13 @@ export function GraphView({ graph, live, fragments, onSelect }: Props) {
       const muted = token('--desk-muted', '#8a8a8e')
       const surface = token('--desk-surface', '#ffffff')
       const accent = token('--desk-accent', '#0a84ff')
+      // A canvas draws its labels in pixels, so Desk's caption size is measured, as Desk's text scale sets it (#149).
+      const caption = textPx(element, '--desk-text-caption', 11)
       core.style([
         {
           selector: 'node',
           style: {
-            'background-color': 'data(colour)', label: 'data(caption)', color: ink, 'font-size': 11,
+            'background-color': 'data(colour)', label: 'data(caption)', color: ink, 'font-size': caption,
             'text-valign': 'bottom', 'text-margin-y': 5, 'text-background-color': surface,
             'text-background-opacity': 0.85, 'text-background-padding': '2px', 'text-background-shape': 'roundrectangle',
             width: 30, height: 30, 'border-width': 0, 'border-color': ink,
@@ -275,7 +281,7 @@ export function GraphView({ graph, live, fragments, onSelect }: Props) {
           selector: 'edge',
           style: {
             width: 1.5, 'line-color': muted, 'target-arrow-color': muted, 'curve-style': 'bezier',
-            label: 'data(type)', 'font-size': 9, color: muted, 'text-rotation': 'autorotate',
+            label: 'data(type)', 'font-size': caption * RELATIONSHIP_LABEL, color: muted, 'text-rotation': 'autorotate',
             // A label stands on its line in the graph's own colour, so the line stops either side of it, as in Neo4j
             // Browser, rather than running through the words.
             'text-background-color': surface, 'text-background-opacity': 1, 'text-background-padding': '2px',
@@ -298,11 +304,13 @@ export function GraphView({ graph, live, fragments, onSelect }: Props) {
     }
     paint()
     const unthemed = onThemeChange(paint)
+    const unsized = onTextSizeChange(() => textPx(element, '--desk-text-caption', 11), paint)
     const resized = new ResizeObserver(() => core.resize())
     resized.observe(element)
     return () => {
       stop()
       unthemed()
+      unsized()
       resized.disconnect()
       core.destroy()
       cy.current = null
