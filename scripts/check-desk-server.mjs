@@ -6,13 +6,13 @@
 // - ready, with GET / answering, within 30 seconds, listening on 127.0.0.1 alone;
 // - hosted: /api needs the session the host's token gives;
 // - attested (desk's README, "A hosted app's backend"): a challenged request's response carries exactly the answer,
-//   and Cache-Control: no-store, whether it is the page, a 404, a static asset or /api's 401; an unchallenged or
-//   wrongly challenged one carries none, and a request to another Host is refused; under the spec's test vector's
-//   secret, its challenge gets exactly its answer, and its challenge with a wrong mac, the answer offered as a
-//   challenge, two challenge headers, the Host localhost:<port> or 127.0.0.1:<another port>, and a foreign Origin on
-//   POST, PUT, PATCH or DELETE (another site's, or another port's) each go unanswered, the last two refused with
-//   403, while the studio's own Host, its own Origin on those four, and a foreign one on GET, HEAD or OPTIONS are
-//   answered;
+//   and Cache-Control: no-store, whether it is the page, a 404, a static asset or /api's 401, and an unchallenged
+//   one carries none; under the spec's test vector's secret, its challenge gets exactly its answer, and its challenge
+//   with a wrong mac, the answer offered as a challenge, two challenge headers, the Host localhost:<port>,
+//   127.0.0.1:<another port> or another site's, two Host lines or none, a foreign Origin on POST, PUT, PATCH or
+//   DELETE (another site's, another port's, localhost:<port> or null), and two Origin lines on POST each go
+//   unanswered, all but the first three refused with 403, while the studio's own Host, its own Origin on those four,
+//   and a foreign one on GET, HEAD or OPTIONS are answered;
 // - an unknown schema exits 2, before anything listens;
 // - stdin's end, and SIGTERM, each stop it within the host's 4 seconds, and stdin's end before it is ready too;
 // - the secret and the world's password are in none of its output.
@@ -117,22 +117,20 @@ async function attestation(port) {
   await attested(port, '/api/connections', 401)
   const unchallenged = await fetch(`http://127.0.0.1:${port}/`, { signal: AbortSignal.timeout(10_000) })
   if (unchallenged.headers.has('x-desk-attestation')) fail('an unchallenged request was attested')
-  const wrong = await fetch(`http://127.0.0.1:${port}/`, { headers: { 'X-Desk-Challenge': `${randomBytes(16).toString('base64url')}.${'A'.repeat(43)}` }, signal: AbortSignal.timeout(10_000) })
-  if (wrong.headers.has('x-desk-attestation')) fail('a request with a wrong challenge was attested')
-  // fetch won't set Host: a raw request to another one, as a rebound page's would be.
-  const status = await raw(port, { host: `attacker.example:${port}`, headers: [['X-Desk-Challenge', challenge().header]] })
-  if (status !== 403) fail(`a request to another Host was answered ${status}, not refused with 403`)
+  // A wrong challenge, and a request to another Host, are checked in vectorAttestation, each beside its control: a
+  // wrong mac does not depend on which secret the studio holds, and a refusal of another Host doesn't either.
   if (!failed) console.log('every challenged response is attested')
 }
 
 /**
  * One request with its headers exactly as given, in order (a name given twice is sent twice), Host included: what
- * fetch can't send. Resolves to its status, 'attested' where the response carries an X-Desk-Attestation, or 'no
+ * fetch can't send, Host included or left out. Resolves to its status, 'attested' where the response carries an X-Desk-Attestation, or 'no
  * answer'.
  */
 const raw = (port, { method = 'GET', path = '/', host = `127.0.0.1:${port}`, headers = [], body } = {}) =>
   new Promise(done => {
-    const sent = ['Host', host, ...headers.flat(), ...(body === undefined ? [] : ['Content-Length', String(Buffer.byteLength(body))])]
+    // A host of null sends none.
+    const sent = [...(host === null ? [] : ['Host', host]), ...headers.flat(), ...(body === undefined ? [] : ['Content-Length', String(Buffer.byteLength(body))])]
     const req = request({ host: '127.0.0.1', port, method, path, headers: sent, setHost: false, agent: false, timeout: 10_000 }, res => {
       res.resume()
       done(res.headers['x-desk-attestation'] === undefined ? res.statusCode : 'attested')
@@ -174,17 +172,28 @@ async function vectorAttestation(port) {
   await unanswered('a request with two challenge headers', { headers: [['X-Desk-Challenge', VECTOR.challenge], ['X-Desk-Challenge', VECTOR.challenge]] }, false)
   await answered(`a request to Host 127.0.0.1:${port}`, { headers: challenged() })
   const otherPort = port === 65535 ? 1 : port + 1
-  for (const host of [`localhost:${port}`, `127.0.0.1:${otherPort}`]) {
+  // Another site's Host is what a rebound page sends.
+  for (const host of [`localhost:${port}`, `127.0.0.1:${otherPort}`, `attacker.example:${port}`]) {
     await unanswered(`a request to Host ${host}`, { host, headers: challenged() }, true)
   }
+  // Node passes both of these to the layer as they are (desk-server.cjs sets requireHostHeader: false, and Node
+  // keeps both Host lines, in headersDistinct), so the 403 is the layer's: were Node to refuse them itself it would
+  // answer 400. Their control is the request to Host 127.0.0.1:<port> above.
+  await unanswered("a request with two Host lines (both the studio's)", { headers: [['Host', `127.0.0.1:${port}`], ...challenged()] }, true)
+  await unanswered('a request with no Host', { host: null, headers: challenged() }, true)
   const api = (method, origin) => ({ method, path: '/api/connections', headers: challenged(['Origin', origin], ['Content-Type', 'application/json']), body: '{}' })
   for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
-    // Another port of the studio's own address is foreign too: an origin is its scheme, host and port.
-    for (const origin of ['https://attacker.example', `http://127.0.0.1:${otherPort}`]) {
+    // Another port of the studio's own address is foreign too: an origin is its scheme, host and port. localhost names
+    // the studio's own socket but is no authority of its backend's, which serves 127.0.0.1:<port> alone; null is a
+    // sandboxed frame's, or a file's.
+    for (const origin of ['https://attacker.example', `http://127.0.0.1:${otherPort}`, `http://localhost:${port}`, 'null']) {
       await unanswered(`a ${method} from the foreign Origin ${origin}`, api(method, origin), true)
     }
     await answered(`a ${method} from the studio's own Origin`, api(method, `http://127.0.0.1:${port}`))
   }
+  // Two Origin lines, both the studio's own, are no origin of its own; the control is the POST from its own above.
+  const own = api('POST', `http://127.0.0.1:${port}`)
+  await unanswered("a POST with two Origin lines (both the studio's own)", { ...own, headers: [...own.headers, ['Origin', `http://127.0.0.1:${port}`]] }, true)
   for (const method of ['GET', 'HEAD', 'OPTIONS']) {
     await answered(`${method === 'OPTIONS' ? 'an' : 'a'} ${method} from a foreign Origin`, { ...api(method, 'https://attacker.example'), body: undefined })
   }
