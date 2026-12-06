@@ -35,8 +35,12 @@ export function CompiledSqlView({ connection, statement, parameters }: {
   return <CompiledSqlBody compiled={shown.compiled} />
 }
 
-/** What a statement compiles to, as given: shown by the results' SQL tab, and beside the editor as it is typed. */
-export function CompiledSqlBody({ compiled }: { compiled: CompiledSql }) {
+/**
+ * What a statement compiles to, as given: shown by the results' SQL tab, and beside the editor as it is typed. A refusal
+ * is announced to a screen reader, as the answer to a run that was asked for; `quiet`, beside the editor, it is not, as
+ * it changes at every pause in typing.
+ */
+export function CompiledSqlBody({ compiled, quiet = false }: { compiled: CompiledSql; quiet?: boolean }) {
   if ('native' in compiled) {
     const name = DATABASE_NAMES[compiled.native] ?? compiled.native
     return (
@@ -51,7 +55,7 @@ export function CompiledSqlBody({ compiled }: { compiled: CompiledSql }) {
     return (
       <div className="studio-hint">
         <h2>Not compiled to SQL for {store}</h2>
-        <p role="status">{compiled.refusal}</p>
+        <p role={quiet ? undefined : 'status'}>{compiled.refusal}</p>
       </div>
     )
   }

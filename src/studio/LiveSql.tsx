@@ -34,15 +34,16 @@ export function LiveSql({ live, store, compare, onCompare }: {
         // Words, not a spinner: what is typed is compiled at each pause, and a spinner each time would be noise.
         <div className="studio-hint"><p>Compiling…</p></div>
       ) : live.state === 'parameters' ? (
+        // Quiet, as everything here: it changes as the person types, and a screen reader would read out each.
         <div className="studio-hint">
           <h2>Not compiled</h2>
-          <p role="status">{live.problem}</p>
+          <p>{live.problem}</p>
         </div>
       ) : live.state === 'failed' ? (
         // Quiet: a request that fails here fails a run too, which says so where the results are.
         <div className="studio-hint"><p>Not compiled: {live.message}</p></div>
       ) : (
-        'stores' in live.compiled ? <StoreCompare comparison={live.compiled} /> : <CompiledSqlBody compiled={live.compiled} />
+        'stores' in live.compiled ? <StoreCompare comparison={live.compiled} /> : <CompiledSqlBody compiled={live.compiled} quiet />
       )}
     </section>
   )
