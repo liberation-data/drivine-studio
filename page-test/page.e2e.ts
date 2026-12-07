@@ -585,4 +585,21 @@ test('says what it is in About, with the Drivine cow, the studio’s version and
   await expect(facts).toContainText('Drivine Studio')
   await expect(facts).toContainText('Drivine')
   await info.attach('about', { body: await page.getByRole('region', { name: 'About', exact: true }).screenshot(), contentType: 'image/png' })
+  // The Window menu names it as its title bar does.
+  await page.getByText('Window', { exact: true }).first().click()
+  expect((await page.locator('[role^="menuitem"]').allInnerTexts()).map(it => it.replace('✓', '').trim())).toContain('About')
+})
+
+test('opens its own Settings, with Appearance, from Desk’s Settings… and from ⌘, (#156)', async ({ studio: page }) => {
+  const settings = page.getByRole('region', { name: 'Settings', exact: true })
+  await page.getByText('Drivine Studio', { exact: true }).first().click()
+  // One Settings… in the app menu: Desk's, which opens the studio's window.
+  await expect(page.getByRole('menuitem', { name: /^Settings…/ })).toHaveCount(1)
+  await page.getByRole('menuitem', { name: /^Settings…/ }).click()
+  await expect(settings.getByText('Appearance', { exact: true }).first()).toBeVisible()
+  await page.getByRole('button', { name: 'Close', exact: true }).first().click()
+  await expect(settings).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+Comma')
+  await expect(settings).toHaveCount(1)
+  await expect(settings.getByText('Appearance', { exact: true }).first()).toBeVisible()
 })

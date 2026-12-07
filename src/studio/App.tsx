@@ -125,7 +125,8 @@ export function infoOf(id: string, connection: StudioConnection | null, hosted: 
   return null
 }
 
-const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', bench: 'Bench', connections: 'Connections', settings: 'Settings' }
+// About is Desk's panel, which its title bar names 'About' (appWindowTitle); the Window menu names it the same.
+const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', bench: 'Bench', connections: 'Connections', settings: 'Settings', about: 'About' }
 const title = (id: string) => TITLES[id] ?? id
 
 /** A saved query as the Cypher window knows the one it holds. */
