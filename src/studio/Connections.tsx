@@ -9,7 +9,7 @@ import { dockerCommand, fillFor, foundName, listed, sameKind } from './docker'
 import type { DockerStatus } from './docker'
 import { addConnection, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
 import type { ConnectionInput, DatabaseType, StudioConnection } from './database'
-import { down, nameOf } from './connectionMenu'
+import { down, lampOf, nameOf } from './connectionMenu'
 import { filePicker } from './nativeMenu'
 import { deskHost } from './hosted'
 import { useOnline } from './online'
@@ -343,7 +343,7 @@ function ConnectionEntry({ connection: c, chosen, inUse, test, online, onChoose,
         {...target}
       >
         <span className="studio-entry-name">
-          <Led color={online === undefined ? 'off' : online ? 'green' : 'red'} label={online === undefined ? undefined : online ? 'Up' : down(c.type, c.problem).replace(/^./, first => first.toUpperCase())} />
+          <Led color={lampOf(online)} label={online === undefined ? undefined : online ? 'Up' : down(c.type, c.problem).replace(/^./, first => first.toUpperCase())} />
           {c.name}
           {test && test.state !== 'testing' && (
             <span className={test.state === 'passed' ? 'studio-test-passed' : 'studio-bad'} aria-label={test.state === 'passed' ? 'Connected' : 'Failed'}>

@@ -385,6 +385,53 @@ test('opens its other windows, each drawn', async ({ studio: page }) => {
   expect((await drawn(page, page)).colours).toBeGreaterThan(60)
 })
 
+test('shows the connection in use as a widget on the desk, which the Window menu can keep in front', async ({ studio: page }) => {
+  const widget = page.locator('.studio-connection-widget')
+  await expect(widget).toBeVisible()
+  await expect(widget).toContainText(/\S/)
+  // The page has no Connections window to open, so the widget only shows.
+  await expect(page.getByRole('button').filter({ has: widget })).toHaveCount(0)
+  await page.getByText('Window', { exact: true }).first().click()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Connection' })).toBeVisible()
+  await page.keyboard.press('Escape')
+})
+
+test('cuts a long connection name short in the widget, with its lamp and database still shown', async ({ studio: page }) => {
+  const widget = page.locator('.studio-connection-widget')
+  await expect(widget).toBeVisible()
+  await widget.locator('.studio-connection-widget-name').evaluate(name => (name.textContent = 'A connection named at length, '.repeat(6)))
+  const fits = await widget.evaluate(w => {
+    const outer = w.closest('.desk-widget')!.getBoundingClientRect()
+    const name = w.querySelector('.studio-connection-widget-name')!
+    const detail = w.querySelector('.studio-connection-widget-detail')!.getBoundingClientRect()
+    const box = name.getBoundingClientRect()
+    return { name: box.right <= outer.right, detail: detail.right <= outer.right, cut: name.scrollWidth > name.clientWidth }
+  })
+  expect(fits).toEqual({ name: true, detail: true, cut: true })
+})
+
+test('ticks the connection widget in the Mac’s own Window menu once it is kept in front, as the app draws the menus', async ({ page }) => {
+  // The desktop app's bridge on a Mac, as preload.cjs lends it: the menus it is given, and a way to choose an item.
+  await page.addInitScript(() => {
+    const w = window as unknown as { sent: unknown[]; choose?: (id: string) => void; studioNative: unknown }
+    w.sent = []
+    w.studioNative = { platform: 'darwin', setMenus: (menus: unknown) => w.sent.push(menus), onMenu: (handler: (id: string) => void) => ((w.choose = handler), () => {}) }
+  })
+  await page.goto('./')
+  type Item = { id?: string; label: string; checked?: boolean }
+  const widgetItem = () => page.evaluate(() => {
+    const menus = (window as unknown as { sent: { label: string; items: Item[] }[][] }).sent.at(-1) ?? []
+    return menus.find(m => m.label === 'Window')?.items.find(i => i.label === 'Connection')
+  })
+  // Once the connection's lamp has settled, so nothing else has the menus sent again.
+  await expect(page.locator('.studio-connection-widget .desk-led')).not.toHaveAttribute('data-color', 'off')
+  await page.waitForTimeout(500)
+  await expect.poll(widgetItem).toMatchObject({ checked: false })
+  await page.evaluate(id => (window as unknown as { choose: (id: string) => void }).choose(id), (await widgetItem())!.id!)
+  await expect(page.locator('.desk-widget[data-front]')).toHaveCount(1)
+  await expect.poll(widgetItem).toMatchObject({ checked: true })
+})
+
 test.describe('at a phone’s width', () => {
   test.use({ viewport: { width: 390, height: 780 } })
   test('fills the window, without a scroll sideways, and runs a statement', async ({ studio: page }) => {
@@ -525,6 +572,11 @@ test.describe('hosted by a Desk host', () => {
     expect(studioMenu?.items.map(i => i.label)).not.toContain('Settings…')
     expect(studioMenu?.items[0]?.label).toBe('Reset Sample Graph')
     await expect(page.locator('[aria-label="Studio dock"]')).toHaveCount(0)
+  })
+
+  test('keeps the connection widget on its own desk, as the host draws only the bar and dock', async ({ page }) => {
+    await hosted(page)
+    await expect(page.locator('.studio-connection-widget')).toBeVisible({ timeout: 20_000 })
   })
 
   test("draws the dock's pictures again in the ink of the system's new scheme", async ({ page }) => {

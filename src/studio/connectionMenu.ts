@@ -1,3 +1,4 @@
+import type { LedColor } from '@liberation-data/desk/react'
 import { DATABASE_NAMES } from './database'
 import type { DatabaseType, StudioConnection } from './database'
 
@@ -28,6 +29,13 @@ export const nameOf = (type: DatabaseType): string => DATABASE_NAMES[type] ?? ty
  */
 export const down = (type: DatabaseType, problem?: string): string =>
   problem ? 'can’t be used as set' : type === 'SQLITE' ? 'can’t be read' : 'not running'
+
+/**
+ * A connection's lamp, as Connections, Bench and the connection widget draw it: off while it is first tried, then green
+ * or red. One with a problem is red at once: it can't be used as set, whether it answers or not.
+ */
+export const lampOf = (up: boolean | undefined, problem?: string): LedColor =>
+  problem ? 'red' : up === undefined ? 'off' : up ? 'green' : 'red'
 
 /** Why a connection can't be chosen now, as Bench's pickers say it, or undefined when it can. */
 export const notNow = (up: boolean | undefined, type: DatabaseType, problem?: string): string | undefined =>
