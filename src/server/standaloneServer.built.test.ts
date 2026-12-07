@@ -260,7 +260,7 @@ describe.skipIf(!BUILT)('the built server.js, as packaged', () => {
   const walk = (dir: string): string[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]))
   const external = (config.serverExternalPackages ?? []).map(name => name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')
-  const alias = new RegExp(`(${external})-[0-9a-f]{16}(?=["'\`/])`)
+  const alias = new RegExp(`(${external})-[0-9a-f]{16}(?![\\w-])`)
 
   it('holds no symlinks, and names none of the aliases it had', () => {
     const files = walk(STANDALONE)

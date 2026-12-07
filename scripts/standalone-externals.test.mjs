@@ -41,7 +41,9 @@ function standalone({ target = name => `node_modules/${name}` } = {}) {
     `exports.driver = require("${ALIASES['neo4j-driver']}")\n` +
       `exports.drivine = () => import('${ALIASES['@liberation-data/drivine']}')\n` +
       `exports.sub = "${ALIASES['neo4j-driver']}/lib/index.js"\n` +
-      `exports.other = "${ALIASES['neo4j-driver']}x"\n`,
+      `exports.other = "${ALIASES['neo4j-driver']}x"\n` +
+      // As JSON inside a string, a quote and a slash escaped.
+      `exports.json = "{\\"external\\":\\"${ALIASES['neo4j-driver']}\\",\\"sub\\":\\"${ALIASES['neo4j-driver']}\\/lib\\"}"\n`,
   )
   return { chunk }
 }
@@ -62,6 +64,7 @@ describe('standalone-externals', () => {
     expect(text).toContain('require("neo4j-driver")')
     expect(text).toContain("import('@liberation-data/drivine')")
     expect(text).toContain('"neo4j-driver/lib/index.js"')
+    expect(text).toContain('{\\"external\\":\\"neo4j-driver\\",\\"sub\\":\\"neo4j-driver\\/lib\\"}')
     // A longer name that merely starts with an alias is not one.
     expect(text).toContain(`"${ALIASES['neo4j-driver']}x"`)
     expect(existsSync(join(dir, '.next', 'node_modules'))).toBe(false)

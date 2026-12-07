@@ -56,8 +56,9 @@ const escaped = text => text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
 function unalias(standalone) {
   const root = path.resolve(standalone)
   const aliases = aliasesIn(root)
-  // Each alias as the chunks spell it, followed by its quote or a subpath's slash, never part of a longer name.
-  const replacements = aliases.map(a => ({ ...a, pattern: new RegExp(`${escaped(a.alias)}(?=["'\`/])`, 'g') }))
+  // Each alias wherever it is spelled, in a quote of any kind, escaped or not, or before a subpath's slash, but never as
+  // part of a longer name. The same pattern finds any left after.
+  const replacements = aliases.map(a => ({ ...a, pattern: new RegExp(`${escaped(a.alias)}(?![\\w-])`, 'g') }))
   const named = text => replacements.some(({ pattern }) => new RegExp(pattern.source).test(text))
   // The build's own files, never a package's: node_modules holds no name Turbopack made up.
   const files = () => [...walk(root)].filter(file => TEXT.test(file) && !path.relative(root, file).split(path.sep).includes('node_modules'))
