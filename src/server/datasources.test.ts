@@ -618,8 +618,11 @@ function writing(connection: string): { finish: () => void } {
   }
 }
 
-/** A write that fails, as one on a host that isn't there does once it tries to connect. */
-const failedWrite = (connection: Connection) => readRows(connection, 'CREATE (:Cat)', {}, 1, value => value, { writes: true })
+/** A write that fails at once, as one does when nothing listens on its port (1, on this machine). */
+const failedWrite = (id: string) => {
+  const connection: Connection = { id, name: id, type: 'POSTGRES', host: '127.0.0.1', port: 1, user: 'u', password: 'p', database: 'db', source: 'studio' }
+  return readRows(connection, 'CREATE (:Cat)', {}, 1, value => value, { writes: true })
+}
 
 describe('suspend', () => {
   const connection = (id: string): Connection =>
@@ -696,7 +699,7 @@ describe('suspend', () => {
   })
 
   it('counts a write that failed as ended', async () => {
-    await expect(failedWrite(connection('suspend-failed'))).rejects.toThrow()
+    await expect(failedWrite('suspend-failed')).rejects.toThrow(/ECONNREFUSED/)
     await forget('suspend-failed')
     expect(await suspend({ untilWritten: true, grace: 10 })).toEqual({ stoppable: true })
   })
@@ -709,7 +712,7 @@ describe('a read suspend() cancelled', () => {
     const reading = readSql(connection, 'SELECT 1')
     await suspend({ grace: 10 })
     await expect(reading).rejects.toThrow('The studio was suspended')
-    await expect(failedWrite(connection)).rejects.not.toThrow('The studio was suspended')
+    await expect(failedWrite('suspend-read')).rejects.toThrow(/ECONNREFUSED/)
   }, 30_000)
 })
 
