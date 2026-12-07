@@ -189,6 +189,14 @@ describe('the environment\'s connection', () => {
     })
   })
 
+  it('is the World graph by default where a Desk host started the studio, and keeps the protocol Drivine connects with', () => {
+    const memgraph = { DATABASE_TYPE: 'MEMGRAPH', DATABASE_HOST: 'graph' }
+    expect(fromEnvironment({ ...memgraph, DESK_WORKSPACE_ID: 'drivine-studio' })).toMatchObject({ name: 'World graph' })
+    expect(fromEnvironment({ ...memgraph, DESK_WORKSPACE_ID: 'drivine-studio', DRIVINE_STUDIO_CONNECTION_NAME: 'Acme' })).toMatchObject({ name: 'Acme' })
+    expect(fromEnvironment({ ...memgraph, DATABASE_PROTOCOL: 'neo4j+s' })).toMatchObject({ protocol: 'neo4j+s' })
+    expect(fromEnvironment(memgraph)).not.toHaveProperty('protocol')
+  })
+
   it('never allows writes, whatever else the environment sets, nor can it be changed to', async () => {
     const world = { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PASSWORD: 'p' }
     const asking = Object.fromEntries(

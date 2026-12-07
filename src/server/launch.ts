@@ -10,20 +10,36 @@
 /** Where desk-server.cjs keeps the launch. A registered symbol, as Next's bundles each have their own module scope. */
 export const LAUNCH = Symbol.for('drivine-studio.desk-launch')
 
-/** The world's database, in Drivine's own terms, as the host describes it. */
+/**
+ * The world's database, in Drivine's own terms, as the host describes it. Read once, from the launch on stdin, and never
+ * logged: the password, or a short-lived token in its place, is never in the environment or argv. Fields the studio
+ * doesn't know are left alone, so a host may send more than this release reads.
+ */
 export interface LaunchDatabase {
+  /** Drivine's database type, in any case: `neo4j` and `NEO4J` alike. */
   readonly type: string
+  /**
+   * Where it is, as one address in place of `host` and `port`: `bolt://world:7687`, `neo4j+s://…`, or
+   * `postgres://world:5432/name`. Its scheme is the protocol Drivine connects with; `host` and `port`, where given too,
+   * are taken over it. Its user and password, if any, are not read: give them as `user` and `password`.
+   */
+  readonly uri?: string
   /** None for SQLite. */
   readonly host?: string
   readonly port?: number
   readonly user?: string
+  /** Or a token, as the store takes one in a password's place. */
   readonly password?: string
   /** Neo4j's database, Postgres's and Oracle's service, SQLite's file. */
   readonly name?: string
+  /** The same as `name`, under the name a host may give it: `name` is taken where both are. */
+  readonly database?: string
   /** The graph on Postgres, Oracle and SQLite. */
   readonly graph?: string
   /** What the connection is called in the studio: the world's name, say. */
   readonly label?: string
+  /** Whether the host means the studio only to read it. Taken, and not yet acted on: see #165. */
+  readonly readOnly?: boolean
 }
 
 /** What a Desk host hands the studio at launch (schema 1). */
@@ -47,6 +63,8 @@ type Env = Record<string, string | undefined>
 export function settings(env: Env = process.env, launch: DeskLaunch | undefined = deskLaunch()): Env {
   if (!launch) return env
   const { deskSession, listen, database } = launch
+  const at = database ? where(database) : {}
+  const name = database?.name ?? database?.database ?? at.name
   return {
     DESK_SESSION_SECRET: deskSession.secret,
     DESK_WORKSPACE_ID: deskSession.workspace,
@@ -55,15 +73,37 @@ export function settings(env: Env = process.env, launch: DeskLaunch | undefined 
     PORT: String(listen.port),
     ...(database
       ? {
-          DATABASE_TYPE: database.type,
-          ...(database.host !== undefined ? { DATABASE_HOST: database.host } : {}),
-          ...(database.port !== undefined ? { DATABASE_PORT: String(database.port) } : {}),
+          DATABASE_TYPE: database.type.toUpperCase(),
+          ...(at.protocol !== undefined ? { DATABASE_PROTOCOL: at.protocol } : {}),
+          ...((database.host ?? at.host) !== undefined ? { DATABASE_HOST: database.host ?? at.host } : {}),
+          ...((database.port ?? at.port) !== undefined ? { DATABASE_PORT: String(database.port ?? at.port) } : {}),
           ...(database.user !== undefined ? { DATABASE_USER: database.user } : {}),
           ...(database.password !== undefined ? { DATABASE_PASSWORD: database.password } : {}),
-          ...(database.name !== undefined ? { DATABASE_NAME: database.name } : {}),
+          ...(name !== undefined ? { DATABASE_NAME: name } : {}),
           ...(database.graph !== undefined ? { DATABASE_DEFAULT_GRAPH_PATH: database.graph } : {}),
           ...(database.label !== undefined ? { DRIVINE_STUDIO_CONNECTION_NAME: database.label } : {}),
         }
       : {}),
+  }
+}
+
+/**
+ * What a database's `uri` says of where it is: its scheme as Drivine's protocol, its host and port, and, for a SQL store,
+ * the name in its path. Nothing where there is no `uri`, or it is not one: the connection then says what it lacks.
+ */
+function where(database: LaunchDatabase): { protocol?: string; host?: string; port?: number; name?: string } {
+  if (database.uri === undefined) return {}
+  let url: URL
+  try {
+    url = new URL(database.uri)
+  } catch {
+    return {}
+  }
+  const path = decodeURIComponent(url.pathname.replace(/^\//, ''))
+  return {
+    protocol: url.protocol.replace(/:$/, ''),
+    ...(url.hostname ? { host: url.hostname.replace(/^\[|\]$/g, '') } : {}),
+    ...(url.port ? { port: Number(url.port) } : {}),
+    ...(path ? { name: path } : {}),
   }
 }

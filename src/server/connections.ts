@@ -29,6 +29,8 @@ export interface Connection {
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: see environmentProblem. */
   problem?: string
+  /** The protocol Drivine connects with, as `bolt` or `neo4j+s`: only the environment's says (DATABASE_PROTOCOL). */
+  protocol?: string
 }
 
 /** A connection as the browser sees it: whether it has a password, never the password. */
@@ -73,7 +75,8 @@ export function fromEnvironment(env: Env = settings()): Connection | undefined {
   const problem = environmentProblem(env)
   return {
     id: 'environment',
-    name: env.DRIVINE_STUDIO_CONNECTION_NAME ?? 'From the environment',
+    // Hosted, it is the world's graph, as the host calls it or by that name; else it is the environment's.
+    name: env.DRIVINE_STUDIO_CONNECTION_NAME ?? (env.DESK_WORKSPACE_ID ? 'World graph' : 'From the environment'),
     type: type as DatabaseType,
     host: env.DATABASE_HOST ?? '',
     ...(port !== undefined ? { port } : {}),
@@ -81,6 +84,7 @@ export function fromEnvironment(env: Env = settings()): Connection | undefined {
     ...(env.DATABASE_PASSWORD ? { password: env.DATABASE_PASSWORD } : {}),
     ...(env.DATABASE_NAME ? { database: env.DATABASE_NAME } : {}),
     ...(env.DATABASE_DEFAULT_GRAPH_PATH ? { graph: env.DATABASE_DEFAULT_GRAPH_PATH } : {}),
+    ...(env.DATABASE_PROTOCOL ? { protocol: env.DATABASE_PROTOCOL } : {}),
     source: 'environment',
     ...(problem ? { problem } : {}),
   }
