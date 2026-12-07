@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { HOST_HOST, HOST_ORIGIN, hostedEachTest, hostedEnv, hostToken, newSecret } from './fixtures/hosted'
 import {
-  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
+  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, sessionCookies, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
   underApi,
 } from './hosted'
 import type { Hosted } from './hosted'
@@ -34,12 +34,22 @@ describe('hostedMode', () => {
     expect(() => hostedMode({ ...ENV, DESK_WORKSPACE_ID: '' })).toThrow('only DESK_SESSION_SECRET, DESK_ORIGIN are set')
   })
 
+  it("takes any secret the launch takes: 43 base64url characters, the 32 bytes desk's backend reads them as", async () => {
+    // Its last character's two spare bits set: not how Node would write those bytes, but desk-launch.cjs and desk's
+    // backend take it, so hosted mode does too, rather than refuse every request of a launch that started.
+    const secret = `${'A'.repeat(42)}B`
+    const taken = hostedMode({ ...ENV, DESK_SESSION_SECRET: secret }) as Hosted
+    expect(taken.secret).toEqual(Buffer.from(secret, 'base64url'))
+    expect(await tokenRefused(token({}, secret), taken, FROM, new Nonces(), NOW)).toBeUndefined()
+  })
+
   it.each([
     ['too short', randomBytes(16).toString('base64url')],
+    ['too long', randomBytes(33).toString('base64url')],
     ['padded', `${randomBytes(32).toString('base64')}=`],
     ['not base64url', 'not a secret, at all, not even close to one!'],
   ])('refuses a secret %s, without saying what it is', (_, secret) => {
-    expect(() => hostedMode({ ...ENV, DESK_SESSION_SECRET: secret })).toThrow('DESK_SESSION_SECRET must be at least 32 bytes')
+    expect(() => hostedMode({ ...ENV, DESK_SESSION_SECRET: secret })).toThrow('DESK_SESSION_SECRET must be 32 bytes')
     try {
       hostedMode({ ...ENV, DESK_SESSION_SECRET: secret })
     } catch (e) {
@@ -54,47 +64,47 @@ describe('hostedMode', () => {
 })
 
 describe('tokenRefused', () => {
-  it('takes a token the host made, for this workspace and origin', () => {
-    expect(tokenRefused(token(), hosted, FROM, new Nonces(), NOW)).toBeUndefined()
+  it('takes a token the host made, for this workspace and origin', async () => {
+    expect(await tokenRefused(token(), hosted, FROM, new Nonces(), NOW)).toBeUndefined()
   })
 
-  it('takes a token only once', () => {
+  it('takes a token only once', async () => {
     const nonces = new Nonces()
     const given = token()
-    expect(tokenRefused(given, hosted, FROM, nonces, NOW)).toBeUndefined()
-    expect(tokenRefused(given, hosted, FROM, nonces, NOW + 1)).toBe('The token was used already.')
+    expect(await tokenRefused(given, hosted, FROM, nonces, NOW)).toBeUndefined()
+    expect(await tokenRefused(given, hosted, FROM, nonces, NOW + 1)).toBe('The token was used already.')
   })
 
-  it('forgets a nonce once its token has expired', () => {
+  it('forgets a nonce once its token has expired', async () => {
     const nonces = new Nonces()
-    expect(tokenRefused(token({ e: NOW + 1_000 }), hosted, FROM, nonces, NOW)).toBeUndefined()
+    expect(await tokenRefused(token({ e: NOW + 1_000 }), hosted, FROM, nonces, NOW)).toBeUndefined()
     expect(nonces.size).toBe(1)
-    expect(tokenRefused(token(), hosted, FROM, nonces, NOW + 2_000)).toBeUndefined()
+    expect(await tokenRefused(token(), hosted, FROM, nonces, NOW + 2_000)).toBeUndefined()
     expect(nonces.size).toBe(1)
   })
 
-  it('refuses a token over 1 KiB before reading any of it', () => {
+  it('refuses a token over 1 KiB before reading any of it', async () => {
     const long = token({ pad: 'x'.repeat(TOKEN_MAX) })
     expect(long.length).toBeGreaterThan(TOKEN_MAX)
-    expect(tokenRefused(long, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
+    expect(await tokenRefused(long, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
   })
 
-  it('refuses a token signed with another secret, and records nothing of it', () => {
+  it('refuses a token signed with another secret, and records nothing of it', async () => {
     const nonces = new Nonces()
-    expect(tokenRefused(token({}, newSecret()), hosted, FROM, nonces, NOW)).toBe('The token is not signed by the host.')
+    expect(await tokenRefused(token({}, newSecret()), hosted, FROM, nonces, NOW)).toBe('The token is not signed by the host.')
     expect(nonces.size).toBe(0)
   })
 
-  it('checks the MAC over the payload as sent, before parsing it', () => {
+  it('checks the MAC over the payload as sent, before parsing it', async () => {
     const [v, payload, mac] = token().split('.')
     // The same claims, encoded with padding: another string, so its MAC is not this one.
-    expect(tokenRefused(`${v}.${payload}=.${mac}`, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
+    expect(await tokenRefused(`${v}.${payload}=.${mac}`, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
     const other = Buffer.from(JSON.stringify({ w: 'drivine-studio', o: ORIGIN, e: NOW + 60_000, n: 'abc' })).toString('base64url')
-    expect(tokenRefused(`${v}.${other}.${mac}`, hosted, FROM, new Nonces(), NOW)).toBe('The token is not signed by the host.')
+    expect(await tokenRefused(`${v}.${other}.${mac}`, hosted, FROM, new Nonces(), NOW)).toBe('The token is not signed by the host.')
     // A payload that is not JSON at all, signed: refused for what it is, not thrown.
     const garbage = Buffer.from('not json').toString('base64url')
     const signed = createHmac('sha256', hosted.secret).update(`v1.${garbage}`).digest('base64url')
-    expect(tokenRefused(`v1.${garbage}.${signed}`, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
+    expect(await tokenRefused(`v1.${garbage}.${signed}`, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
   })
 
   it.each([
@@ -102,12 +112,12 @@ describe('tokenRefused', () => {
     ['another version', (t: string) => `v2${t.slice(2)}`],
     ['a fourth part', (t: string) => `${t}.x`],
     ['a padded MAC', (t: string) => `${t}=`],
-  ])('refuses a token with %s', (_, change) => {
-    expect(tokenRefused(change(token()), hosted, FROM, new Nonces(), NOW)).toMatch(/^The token is not/)
+  ])('refuses a token with %s', async (_, change) => {
+    expect(await tokenRefused(change(token()), hosted, FROM, new Nonces(), NOW)).toMatch(/^The token is not/)
   })
 
-  it.each([undefined, null, 42, {}])('refuses %s as a token', given => {
-    expect(tokenRefused(given, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
+  it.each([undefined, null, 42, {}])('refuses %s as a token', async given => {
+    expect(await tokenRefused(given, hosted, FROM, new Nonces(), NOW)).toBe('The token is not one the host gives.')
   })
 
   it.each([
@@ -120,10 +130,9 @@ describe('tokenRefused', () => {
     ['an expired token', { e: NOW }, FROM, 'The token has expired.'],
     ['a token valid too long', { e: NOW + 60_001 }, FROM, 'The token has expired.'],
     ['claims of the wrong kinds', { e: String(NOW + 1000) }, FROM, 'The token is not one the host gives.'],
-    ['a nonce not base64url', { n: 'a b' }, FROM, 'The token is not one the host gives.'],
-  ] as const)('refuses %s', (_, claims, from, why) => {
+  ] as const)('refuses %s', async (_, claims, from, why) => {
     const nonces = new Nonces()
-    expect(tokenRefused(token(claims), hosted, from, nonces, NOW)).toBe(why)
+    expect(await tokenRefused(token(claims), hosted, from, nonces, NOW)).toBe(why)
     expect(nonces.size).toBe(0)
   })
 })
@@ -148,6 +157,19 @@ describe('the session cookie', () => {
 
   it('is HttpOnly and SameSite=Strict, under its own name', () => {
     expect(sessionCookie('v')).toBe('drivine-studio-session=v; Path=/; HttpOnly; SameSite=Strict')
+  })
+
+  it('is read from a Cookie header in every copy, and under its own name only', () => {
+    expect(sessionCookies(null)).toEqual([])
+    expect(sessionCookies('')).toEqual([])
+    expect(sessionCookies('drivine-studio-session=a.b;drivine-studio-session=c.d;  drivine-studio-session = e.f ')).toEqual(['a.b', 'c.d', 'e.f'])
+    // A name that only ends, or starts, in the cookie's, or differs in case, is another cookie; a pair without a
+    // name, or without a value, is none.
+    const others = 'xdrivine-studio-session=a; drivine-studio-session2=b; Drivine-Studio-Session=c; =d; drivine-studio-session'
+    expect(sessionCookies(others)).toEqual([])
+    // Everything after the first =, as sent: quotes and all, never unquoted or decoded into a session.
+    expect(sessionCookies('drivine-studio-session=a=b; drivine-studio-session="c.d"; drivine-studio-session=e%2Ef')).toEqual(['a=b', '"c.d"', 'e%2Ef'])
+    expect(sessionCookies(Array.from({ length: 300 }, (_, i) => `drivine-studio-session=${i}`).join('; '))).toHaveLength(300)
   })
 })
 

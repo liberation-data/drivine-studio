@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
-import { gate, SESSION_COOKIE } from './server/hosted'
+import { gate, sessionCookies } from './server/hosted'
 
 /**
  * Every request, before its route: hosted, the studio checks where it came from and, on /api, the session cookie
@@ -11,7 +11,7 @@ export function proxy(request: NextRequest): NextResponse {
     path: request.nextUrl.pathname,
     host: request.headers.get('host'),
     origin: request.headers.get('origin'),
-    cookie: request.cookies.get(SESSION_COOKIE)?.value,
+    cookie: sessionCookies(request.headers.get('cookie')),
   })
   return refused === undefined ? NextResponse.next() : NextResponse.json({ error: refused.error }, { status: refused.status })
 }

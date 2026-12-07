@@ -26,7 +26,12 @@ const config: NextConfig = {
   // the platform and architecture building, as each is tens of megabytes and the app is packaged on the one it's for.
   outputFileTracingIncludes: {
     // Drivine requires its compiler by a name tracing can't follow: its CommonJS entry is left out without this.
-    '/api/**': ['./node_modules/@liberation-data/drivine-cypher-compiler/**', './node_modules/@js-joda/core/dist/**', './node_modules/@js-joda/core/package.json'],
+    //
+    // And desk's backend, which desk-attest.cjs imports beside the app, not from it: tracing never sees that file.
+    '/api/**': [
+      './node_modules/@liberation-data/drivine-cypher-compiler/**', './node_modules/@js-joda/core/dist/**', './node_modules/@js-joda/core/package.json',
+      './node_modules/@liberation-data/desk/package.json', './node_modules/@liberation-data/desk/dist/backend/**',
+    ],
     '/api/icons/**': [
       './src/server/icons/icon-vectors.*', './node_modules/lucide-static/icons/*.svg', './node_modules/lucide-static/tags.json',
       './node_modules/onnxruntime-node/package.json', './node_modules/onnxruntime-node/dist/*.js',

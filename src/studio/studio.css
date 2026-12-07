@@ -376,7 +376,7 @@ html, body, #root { height: 100%; margin: 0; }
 }
 /* At the top, a glow: this one is big. */
 .studio-bench-size[data-heat='5'] { box-shadow: 0 0 18px color-mix(in srgb, var(--heat) 35%, transparent); }
-.studio-bench-size h4 { margin: 0; font-size: var(--desk-text-size-body, 14px); }
+.studio-bench-size h4 { margin: 0; font-size: var(--desk-text-body); }
 .studio-bench-size p { margin: 0; }
 .studio-bench-size-stops { display: flex; justify-content: space-between; margin-top: -4px; }
 .studio-bench-size-stops [data-on] { color: var(--desk-ink); font-weight: 600; }

@@ -43,6 +43,16 @@ describe('proxy', () => {
     expect(passed(proxy(request(`${ORIGIN}/`)))).toBe(true)
   })
 
+  // Desk's README, "Signing in": a request is taken if any copy of the cookie is good. Next's cookies keep the last.
+  it('passes a hosted /api request on where any copy of the session cookie is good', () => {
+    Object.assign(process.env, HOSTED)
+    const good = `${SESSION_COOKIE}=${newSession(hostedMode() as Hosted)}`
+    for (const cookie of [`${good}; ${SESSION_COOKIE}=stale.value`, `${SESSION_COOKIE}=stale.value; ${good}`]) {
+      expect(passed(proxy(request(`${ORIGIN}/api/connections`, { cookie, origin: ORIGIN })))).toBe(true)
+    }
+    expect(proxy(request(`${ORIGIN}/api/connections`, { cookie: `${SESSION_COOKIE}=a.b; ${SESSION_COOKIE}=c.d` })).status).toBe(401)
+  })
+
   it('refuses a hosted /api request without the cookie, and one to another host or from another origin', async () => {
     Object.assign(process.env, HOSTED)
     const cookie = `${SESSION_COOKIE}=${newSession(hostedMode() as Hosted)}`
