@@ -110,6 +110,8 @@
   background: url('/desk/ocean.jpg') center 38% / cover;
   box-shadow: 0 1px 2px rgb(0 0 0 / 18%), 0 6px 18px rgb(2 28 38 / 22%);
 }
+/* Desk frames the icon at 96px; it is widened to the tile, so the tile stays centred and clear of the name beneath. */
+.desk-about-icon:has(> .studio-about-cow) { width: 112px; height: 112px; }
 /* The cow in white over the water, as the app's icon has it. */
 .studio-about-cow::after {
   content: ''; position: absolute; inset: 14px; background: #fff;

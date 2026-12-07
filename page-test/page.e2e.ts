@@ -630,6 +630,8 @@ test('says what it is in About, with the Drivine cow, the studio’s version and
   const cow = about.locator('.studio-about-cow')
   await expect(cow).toBeVisible()
   expect(await cow.boundingBox()).toMatchObject({ width: 112, height: 112 })
+  // Desk's frame for the icon holds the whole tile, so it sits centred over the name, not spilling past the frame.
+  expect(await about.locator('.desk-about-icon').boundingBox()).toEqual(await cow.boundingBox())
   // The white cow over the water, as the app's icon has it: each found under the page's own path.
   const after = (property: string) => cow.evaluate((e, p) => getComputedStyle(e, '::after').getPropertyValue(p), property)
   expect((await after('mask-image')) || (await after('-webkit-mask-image'))).toMatch(/cow[^/]*\.png/)
