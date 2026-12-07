@@ -19,9 +19,12 @@ import { createElement, useEffect, useState } from 'react'
 import { findDeskHost, THEME_CHANGE } from '@liberation-data/desk'
 import { dockSettings } from '@liberation-data/desk/react'
 import type { AboutSection, DeskApp, DockEntry, Menu } from '@liberation-data/desk/react'
-import { DRIVINE_VERSION, STUDIO_VERSION } from './About'
 import { sectionsOf } from './Settings'
 import type { SettingsSection as StudioSection } from './Settings'
+
+/** The versions the build was made with, which next.config.ts reads from the packages themselves. */
+export const STUDIO_VERSION = process.env.NEXT_PUBLIC_STUDIO_VERSION
+export const DRIVINE_VERSION = process.env.NEXT_PUBLIC_DRIVINE_VERSION
 
 /** Whether a desk host runs this page. Read once: a host's bridge is there before the page's first script. */
 export const hostedByDesk = (): boolean => findDeskHost() !== null
