@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { check, connect, forget, makeGraph, NoGraphError, readRows, readSql, run, StatementError, toWrite } from './datasources'
+import { check, connect, forget, makeGraph, NoGraphError, providerFor, readRows, readSql, run, StatementError, suspend, toWrite } from './datasources'
 import { readSchema } from './schema'
 import * as sqlCypherModule from './sqlCypher'
 
@@ -421,6 +421,41 @@ describe('run, on SQLite', () => {
     const file = join(dir, 'nowhere.db')
     await expect(makeGraph(on(file))).rejects.toThrow(`There is no SQLite file at ${file}.`)
     expect(existsSync(file)).toBe(false)
+  })
+
+  it('makes no graph on a connection that only reads, as the world\'s graph hosted', async () => {
+    const file = otherFile()
+    await expect(makeGraph(on(file, { readOnly: true }))).rejects.toThrow('SQLite only reads: the studio makes no graph in its database.')
+    expect(tablesIn(file)).toEqual(['notes'])
+  })
+
+  it('leaves a graph that is there already as it is, without Drivine\'s first connection, which may bring it up to date', async () => {
+    const connection = on(await graphFile())
+    const first = vi.spyOn(await providerFor(connection), 'connect')
+    await expect(makeGraph(connection)).resolves.toEqual({ graph: 'drivine' })
+    expect(first).not.toHaveBeenCalled()
+  })
+
+  it('is a write of the studio\'s own while it makes the graph, so that suspending neither closes it nor lets the studio stop', async () => {
+    const file = otherFile()
+    const connection = on(file)
+    const provider = await providerFor(connection)
+    const connecting = provider.connect.bind(provider)
+    let go!: () => void
+    const gate = new Promise<void>(resolve => (go = resolve))
+    let asked!: () => void
+    const reached = new Promise<void>(resolve => (asked = resolve))
+    vi.spyOn(provider, 'connect').mockImplementation(async () => {
+      asked()
+      await gate
+      return connecting()
+    })
+    const making = makeGraph(connection)
+    await reached
+    expect(await suspend({ grace: 50 })).toEqual({ stoppable: false })
+    go()
+    await expect(making).resolves.toEqual({ graph: 'drivine' })
+    expect(tablesIn(file)).toEqual(expect.arrayContaining(['drivine_node', 'drivine_edge']))
   })
 
   it('reads the graph the connection names, and says where it is another the file holds', async () => {

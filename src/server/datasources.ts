@@ -72,9 +72,9 @@ export async function providerFor(connection: Connection): Promise<ConnectionPro
  * The providers of databases New in Docker made: scratch ones the studio runs itself, where it makes the empty Drivine
  * graph a connection needs, with Drivine's own `connect()`, once each, before the first session, and only while the
  * studio's own container is running on its port (see runsInOwnContainer). Never a database the person points the studio
- * at: there, a graph that isn't there is said so (NoGraphError), and left to an application. Drivine's `connect()` gives
- * an empty graph kept in an earlier layout, as a container made before may hold, the current one, and refuses one that
- * holds anything, as a statement would.
+ * at: there, a graph that isn't there is said so (NoGraphError), and left to an application, or to the person asking
+ * for it (makeGraph). Drivine's `connect()` gives an empty graph kept in an earlier layout, as a container made before
+ * may hold, the current one, and refuses one that holds anything, as a statement would.
  */
 // Shared with the providers: the route that runs a statement may not be the one that built its provider.
 const madeInDocker = (cache.madeInDocker ??= new WeakMap())
@@ -130,7 +130,7 @@ function ensureMadeInDocker(provider: ConnectionProvider): Promise<void> {
 /**
  * Makes the connection's graph in the database it points at, as the person asked to (Create the Graph): with Drivine's
  * own first connection, which runs the graph's ensuring block, as an application's does, so the tables are those of the
- * store layout the Drivine libraries share, and nothing is made where they are there already. It is a schema write,
+ * store layout the Drivine libraries share. A graph there already is left as it is. It is a schema write,
  * apart from whether the connection allows writes, which is of the statements run on it. Where the user may not make
  * tables, or the database is only read (Drivine's `ddlWillNotMake`), Drivine's first connection may only warn, and not
  * try again: so the graph is looked for afterwards too, and where it wasn't made that is said, and the provider closed,
@@ -139,26 +139,34 @@ function ensureMadeInDocker(provider: ConnectionProvider): Promise<void> {
 export async function makeGraph(connection: Connection): Promise<{ graph: string }> {
   const type = connection.type as SqlStore
   if (!SQL_STORES.includes(type)) throw new StatementError(`The studio makes a graph only in Postgres, Oracle or SQLite, not ${DATABASE_NAMES[connection.type]}.`)
-  const provider = await providerFor(connection)
-  const graph = provider.graphName ?? 'drivine'
-  if (type === 'SQLITE') sqliteFile(provider)
-  const refusal = async (why?: unknown) => {
-    await forget(connection.id)
-    return new StatementError(
-      `${DATABASE_NAMES[type]} did not make the graph ${graph}: the user may not make tables in this database, or the database may only be read. ` +
-        `Ask for a user that may, or have an application using Drivine make it, then try again.${why instanceof Error ? ` (${why.message})` : ''}`,
-    )
-  }
-  try {
-    await (await provider.connect()).release()
-  } catch (e) {
-    // Where Drivine says so rather than only warning, as SQLite's provider does for a file it may only read.
-    if (ddlWillNotMake(e)) throw await refusal(e)
-    throw e
-  }
-  if (!(await graphThere(type, provider))) throw await refusal()
-  await readable(provider, type === 'ORACLE')
-  return { graph }
+  // The environment's that only reads (hosted, the world's graph) is never written, its schema neither.
+  if (connection.readOnly) throw new StatementError(`${connection.name} only reads: the studio makes no graph in its database.`)
+  // A write of the studio's own: suspend() neither closes its provider meanwhile nor says the studio may be stopped.
+  return aloft(connection.id, true, async () => {
+    const provider = await providerFor(connection)
+    const graph = provider.graphName ?? 'drivine'
+    if (type === 'SQLITE') sqliteFile(provider)
+    // A graph there already is left as it is: Drivine's first connection may bring its tables up to date, which the
+    // studio never does.
+    if (await graphThere(type, provider)) return { graph }
+    const refusal = async (why?: unknown) => {
+      await forget(connection.id)
+      return new StatementError(
+        `${DATABASE_NAMES[type]} did not make the graph ${graph}: the user may not make tables in this database, or the database may only be read. ` +
+          `Ask for a user that may, or have an application using Drivine make it, then try again.${why instanceof Error ? ` (${why.message})` : ''}`,
+      )
+    }
+    try {
+      await (await provider.connect()).release()
+    } catch (e) {
+      // Where Drivine says so rather than only warning, as SQLite's provider does for a file it may only read.
+      if (ddlWillNotMake(e)) throw await refusal(e)
+      throw e
+    }
+    if (!(await graphThere(type, provider))) throw await refusal()
+    await readable(provider, type === 'ORACLE')
+    return { graph }
+  })
 }
 
 /** Whether the provider's graph has its tables, asked with a session that makes nothing. */
