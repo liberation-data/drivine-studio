@@ -95,6 +95,31 @@ describe('the connections endpoints', () => {
     expect(await bolt.json()).toEqual({ error: 'The studio makes a graph only in Postgres, Oracle or SQLite, not Neo4j.' })
   })
 
+  it('never make a graph in the environment\'s database, even where it is set to allow writes (DATABASE_READ_ONLY false)', async () => {
+    const { DatabaseSync } = await import('node:sqlite')
+    const file = join(home, 'world.db')
+    const db = new DatabaseSync(file)
+    db.exec('CREATE TABLE notes (body TEXT)')
+    db.close()
+    const tables = () => {
+      const read = new DatabaseSync(file, { readOnly: true })
+      try {
+        return read.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map(row => String(row.name))
+      } finally {
+        read.close()
+      }
+    }
+    for (const readOnly of ['false', 'true']) {
+      Object.assign(process.env, { DATABASE_TYPE: 'SQLITE', DATABASE_NAME: file, DATABASE_READ_ONLY: readOnly })
+      const made = await MAKE_GRAPH(request('POST', '/environment/graph'), context('environment'))
+      expect(made.status).toBe(400)
+      expect(((await made.json()) as { error: string }).error).toMatch(/the studio makes no graph in its database\.$/)
+      // Asked from another site, it is refused before anything else.
+      expect((await MAKE_GRAPH(request('POST', '/environment/graph', undefined, { origin: 'https://example.com' }), context('environment'))).status).toBe(403)
+      expect(tables()).toEqual(['notes'])
+    }
+  })
+
   it('refuse a page of another site', async () => {
     const foreign = { origin: 'https://example.com' }
     expect((await GET(request('GET', '', undefined, foreign))).status).toBe(403)
