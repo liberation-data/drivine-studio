@@ -37,12 +37,15 @@ const KEPT = {
   propertyKeys: 'CALL db.propertyKeys() YIELD propertyKey RETURN propertyKey',
 }
 
-const SAMPLED = {
+/** The sample Memgraph and Neptune always read, and Neo4j and FalkorDB fall back to: exported for the stores' tests. */
+export const SAMPLED = {
   labels: `MATCH (n) WITH n LIMIT ${SAMPLE_ROWS} UNWIND labels(n) AS label RETURN DISTINCT label`,
   relationshipTypes: `MATCH ()-[r]->() WITH r LIMIT ${SAMPLE_ROWS} RETURN DISTINCT type(r) AS relationshipType`,
+  // Each branch of the UNION names its own variable, returned as `key`: an engine stricter than Neo4j refuses one name
+  // bound in both (Neo.ClientError.Statement.SyntaxError, 42001).
   propertyKeys:
-    `CALL { MATCH (n) WITH n LIMIT ${SAMPLE_ROWS} UNWIND keys(n) AS key RETURN key ` +
-    `UNION MATCH ()-[r]->() WITH r LIMIT ${SAMPLE_ROWS} UNWIND keys(r) AS key RETURN key } RETURN DISTINCT key`,
+    `CALL { MATCH (n) WITH n LIMIT ${SAMPLE_ROWS} UNWIND keys(n) AS nodeKey RETURN nodeKey AS key ` +
+    `UNION MATCH ()-[r]->() WITH r LIMIT ${SAMPLE_ROWS} UNWIND keys(r) AS relationshipKey RETURN relationshipKey AS key } RETURN DISTINCT key`,
 }
 
 async function listed(connection: Connection, statements: typeof KEPT): Promise<GraphSchema> {
