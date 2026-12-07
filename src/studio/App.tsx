@@ -25,7 +25,7 @@ import { connectionChoices, connectionInUse } from './connectionMenu'
 import { ALLOWS_WRITES, listConnections } from './database'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
-import { nativeMenus, useNativeMenus } from './nativeMenu'
+import { nativeMenus, onMac, useNativeMenus } from './nativeMenu'
 import { useOnline } from './online'
 import type { Subject } from './model'
 
@@ -327,7 +327,7 @@ export function App() {
     // The app's own menu: what is about the studio and how it is set up, as a Mac app keeps its Settings there.
     { id: 'studio', label: 'Drivine Studio', emphasis: true, items: [
         // The desktop app on a Mac has an About of its own, above these.
-        ...(native ? [] : [menuAction('About Drivine Studio', () => desk.open('about')), menuSeparator()]),
+        ...(onMac(native) ? [] : [menuAction('About Drivine Studio', () => desk.open('about')), menuSeparator()]),
         menuCommand('Settings…', StudioCommands.settings, { shortcut: 'mod+,' }),
         ...(offers('connections') ? [
           menuCommand('Connections…', StudioCommands.connections),
@@ -480,7 +480,7 @@ export function App() {
         <div className="studio">
           {!native && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
-          {native && <div className="studio-window-bar" aria-hidden="true" />}
+          {onMac(native) && <div className="studio-window-bar" aria-hidden="true" />}
           {/* There before what it says, as a screen reader reads out only what changes in one it knows. */}
           {page() && (
             <div className={notice ? 'studio-notice' : undefined} role="status">

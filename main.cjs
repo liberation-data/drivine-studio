@@ -186,8 +186,21 @@ function setMenu(win = null, studioMenus = []) {
   const studioWindow = studioMenus.find(menu => !menu.app && !menu.status && menu.label === 'Window');
   const fileMenu = studioMenus.find(menu => !menu.app && !menu.status && menu.label === 'File');
   const others = studioMenus.filter(menu => menu !== appMenu && menu !== studioWindow && menu !== fileMenu && !menu.status);
-  if (isMac) setTray(win, studioMenus.find(menu => menu.status));
+  const status = studioMenus.find(menu => menu.status);
+  // A Mac shows the status menu (the connection in use) as a menu bar extra; Linux's GNOME has no tray to show one in,
+  // so elsewhere it is the menu bar's last menu, titled with its label.
+  if (isMac) setTray(win, status);
   const template = [
+    // Elsewhere, the app's own menu leads too, named for the app, as the page drew it before (#134).
+    ...(!isMac ? [{
+      label: app.getName(),
+      submenu: [
+        ...(appMenu ? [...studioItems(win, appMenu.items), { type: 'separator' }] : []),
+        { label: 'Open Log File', click: () => shell.showItemInFolder(logPath) },
+        { type: 'separator' },
+        { role: 'quit' },
+      ],
+    }] : []),
     ...(isMac ? [{
       label: app.getName(),
       submenu: [
@@ -247,20 +260,36 @@ function setMenu(win = null, studioMenus = []) {
           : [{ role: 'close' }]),
       ],
     },
+    ...(!isMac && status ? [{ label: String(status.label), submenu: studioItems(win, status.items) }] : []),
   ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  if (isMac) Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  else bar.set(template);
 }
 
-// Only from the studio's own page, and only on a Mac, where the page draws no menu bar of its own.
-// The menu bar is built again only when its own menus change, not when only the status menu does: that changes every
-// time a connection goes up or down, and rebuilding the menu bar then would close a menu open in it.
+/*
+ * Elsewhere the status menu is in the menu bar, and changes as connections go up and down: the bar is drawn again only
+ * while none of its menus is open, so one isn't swapped from under the person reading it (native-menus.cjs).
+ */
+const bar = whileClosed(template => {
+  const built = Menu.buildFromTemplate(template);
+  for (const item of built.items) {
+    item.submenu?.on('menu-will-show', () => bar.opened());
+    item.submenu?.on('menu-will-close', () => bar.closed());
+  }
+  Menu.setApplicationMenu(built);
+});
+
+// Only from the studio's own page, which draws no menu bar of its own in the desktop app (#134).
+// On a Mac the menu bar is built again only when its own menus change, not when only the status menu does: that changes
+// every time a connection goes up or down, and rebuilding the menu bar then would close a menu open in it. Elsewhere the
+// status menu is in the menu bar, so the bar is built again when it changes too.
 let drawn = { win: null, bar: null, status: null };
 ipcMain.on('studio:menus', (event, menus) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (process.platform !== 'darwin' || !win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
+  if (!win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
   const status = menus.find(menu => menu?.status);
   const next = { win, bar: JSON.stringify(menus.filter(menu => menu !== status)), status: JSON.stringify(status ?? null) };
-  if (next.win === drawn.win && next.bar === drawn.bar) {
+  if (next.win === drawn.win && next.bar === drawn.bar && (process.platform === 'darwin' || next.status === drawn.status)) {
     if (next.status !== drawn.status) setTray(win, status);
   } else {
     setMenu(win, menus);
