@@ -34,7 +34,7 @@ const answers = pageAnswers(graph, kept(), {
 setBackend({
   ...answers,
   page: {
-    windows: ['cypher', 'files', 'settings', 'about'],
+    windows: ['cypher', 'files', 'settings'],
     reset: graph.reset,
     onRestart: listener => {
       listeners.add(listener)
