@@ -382,7 +382,6 @@ test('opens its other windows, each drawn', async ({ studio: page }) => {
   }
   await menu(page, 'Drivine Studio', 'About Drivine Studio')
   await expect(page.getByText(/^Version \d+\.\d+\.\d+$/)).toBeVisible()
-  await expect(page.getByText(/^Drivine \d+\.\d+\.\d+$/)).toBeVisible()
   expect((await drawn(page, page)).colours).toBeGreaterThan(60)
 })
 
@@ -581,9 +580,10 @@ test('says what it is in About, with the Drivine cow, the studio’s version and
   expect(await cow.boundingBox()).toMatchObject({ width: 96, height: 96 })
   // Drawn: its mask, the cow, was found under the page's own path.
   expect(await cow.evaluate(e => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).toMatch(/cow[^/]*\.png/)
+  // The studio's version, then Drivine's, each as the build read it.
   const facts = about.getByRole('region', { name: 'Facts' })
-  await expect(facts).toContainText('Drivine Studio')
-  await expect(facts).toContainText('Drivine')
+  await expect(facts.getByRole('term')).toHaveText(['Drivine Studio', 'Drivine'])
+  await expect(facts.getByRole('definition')).toHaveText([/^\d+\.\d+\.\d+/, /^\d+\.\d+\.\d+/])
   await info.attach('about', { body: await page.getByRole('region', { name: 'About', exact: true }).screenshot(), contentType: 'image/png' })
   // The Window menu names it as its title bar does.
   await page.getByText('Window', { exact: true }).first().click()
