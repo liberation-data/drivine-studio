@@ -18,11 +18,11 @@ export type NativeItem =
 
 export interface NativeMenu {
   readonly label: string
-  /** The app's own menu, whose items join the one the Mac names for the app. */
+  /** The app's own menu, whose items join the one the app names for itself, first in the menu bar. */
   readonly app: boolean
   /**
    * A status menu, at the trailing end of the page's menu bar: on a Mac, a menu bar extra, at the right of the menu
-   * bar as the page has it, titled with its label.
+   * bar as the page has it, titled with its label; on Linux and Windows, the menu bar's last menu (#134).
    */
   readonly status?: boolean
   readonly items: readonly NativeItem[]
