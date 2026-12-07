@@ -40,6 +40,10 @@ export interface StudioNative {
   pickFile?(): Promise<string | null>
   /** The appearance chosen in Settings, for the app's own menus and dialogs to follow. */
   setTheme?(theme: Appearance): void
+  /** Off a Mac, where the page draws the menu bar (#162): the app's log, shown in the system's file manager. */
+  showLog?(): void
+  /** Off a Mac, where the page draws the menu bar (#162): quits the app. */
+  quit?(): void
 }
 
 /** The desktop app's folder picker, on any system, when the page is in the desktop app. */
@@ -60,11 +64,15 @@ declare global {
   }
 }
 
-/**
- * The app's bridge, when the page is in the desktop app: its menus are the app's one menu bar, at the top of the screen
- * on a Mac and of the window elsewhere, and the page draws none of its own, or there would be two (#134).
- */
+/** The app's bridge, when the page is in the desktop app, on any system: its pickers, its appearance, its menus. */
 export const nativeMenus = (): StudioNative | undefined => (typeof window === 'undefined' ? undefined : window.studioNative)
+
+/**
+ * The app's bridge where its menus are the app's menu bar: on a Mac, at the top of the screen, where the page draws none
+ * of its own, or there would be two (#134). Off a Mac the page draws Desk's menu bar, as in a browser, with the
+ * connection in use as its top-right item, and the app has none (#162).
+ */
+export const nativeMenuBar = (native: StudioNative | undefined): StudioNative | undefined => (onMac(native) ? native : undefined)
 
 /** Whether the desktop app runs on a Mac, which keeps an About of its own and lays the window's traffic lights over the page. */
 export const onMac = (native: StudioNative | undefined): boolean => native?.platform === 'darwin'

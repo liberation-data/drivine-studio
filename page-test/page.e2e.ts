@@ -660,3 +660,42 @@ test('opens its own Settings, with Appearance, from Desk’s Settings… and fro
   await expect(settings).toHaveCount(1)
   await expect(settings.getByText('Appearance', { exact: true }).first()).toBeVisible()
 })
+
+/*
+ * The desktop app off a Mac (#162): the page draws Desk's menu bar, as in a browser, with the connection in use as its top
+ * right item, and the app has none of its own. What the app's own menu had, the page's app menu has. A Mac's bridge
+ * draws the app's menu bar instead, and the page none (nativeMenu.test.ts).
+ */
+test('in the desktop app off a Mac, draws the menu bar, the connection at its top right, with the log and Quit (#162)', async ({ page }) => {
+  await page.addInitScript(() => {
+    const called: string[] = []
+    Object.assign(window, {
+      called,
+      studioNative: { platform: 'linux', setMenus: () => called.push('setMenus'), onMenu: () => () => {}, showLog: () => called.push('showLog'), quit: () => called.push('quit') },
+    })
+  })
+  await page.goto('./')
+  const bar = page.getByRole('menubar', { name: 'Menu bar' })
+  await expect(bar).toBeVisible()
+  const titles = bar.getByRole('menuitem')
+  await expect(titles).toHaveText(['Drivine Studio', 'File', 'Window', 'Sample graph'])
+  // The connection in use, at the bar's trailing end: the top right of the window.
+  const connection = (await titles.last().boundingBox())!
+  const window = page.viewportSize()!
+  expect(connection.x + connection.width).toBeGreaterThan(window.width - 40)
+  expect(connection.y).toBeLessThan(40)
+  await titles.last().click()
+  await expect(page.getByRole('menuitem', { name: /^Connection|^Sample graph/ }).first()).toBeVisible()
+  await page.keyboard.press('Escape')
+  await menu(page, 'Drivine Studio', 'Open Log File')
+  await menu(page, 'Drivine Studio', 'Quit Drivine Studio')
+  // The page sent the app none of its menus: off a Mac it has no menu bar to draw them in.
+  expect(await page.evaluate(() => (window as unknown as { called: string[] }).called)).toEqual(['showLog', 'quit'])
+})
+
+test('in a browser, offers no log or Quit: those are the desktop app\'s', async ({ studio: page }) => {
+  await page.getByText('Drivine Studio', { exact: true }).first().click()
+  await expect(page.getByRole('menuitem', { name: /^Open Log File/ })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: /^Quit/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+})

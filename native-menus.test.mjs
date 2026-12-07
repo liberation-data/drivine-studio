@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { menuTemplate, rebuildsBar, showsSublabels, studioItems, whileClosed } from './native-menus.cjs'
+import { menuTemplate, offMacKey, rebuildsBar, showsSublabels, studioItems, whileClosed } from './native-menus.cjs'
 
 describe('showsSublabels', () => {
   it('is true on a Mac from macOS 14.4, where Electron draws a sublabel', () => {
@@ -160,5 +160,30 @@ describe('whileClosed', () => {
     menu.set('new')
     later.shift()()
     expect(apply.mock.calls).toEqual([['new']])
+  })
+})
+
+describe('offMacKey', () => {
+  const key = (k, mods = {}) => ({ type: 'keyDown', key: k, control: false, shift: false, alt: false, meta: false, ...mods })
+
+  it('answers the keys the native bar answered, with no menu bar off a Mac (#162)', () => {
+    expect(offMacKey(key('q', { control: true }))).toBe('quit')
+    expect(offMacKey(key('r', { control: true }))).toBe('reload')
+    expect(offMacKey(key('R', { control: true, shift: true }))).toBe('forceReload')
+    expect(offMacKey(key('I', { control: true, shift: true }))).toBe('toggleDevTools')
+    expect(offMacKey(key('0', { control: true }))).toBe('resetZoom')
+    expect(offMacKey(key('=', { control: true }))).toBe('zoomIn')
+    expect(offMacKey(key('+', { control: true, shift: true }))).toBe('zoomIn')
+    expect(offMacKey(key('-', { control: true }))).toBe('zoomOut')
+    expect(offMacKey(key('F11'))).toBe('togglefullscreen')
+  })
+
+  it('leaves the page every other key: its own shortcuts, typing, and a key let go', () => {
+    for (const k of [key('q'), key('i', { control: true }), key(',', { control: true }), key('s', { control: true }), key('o', { control: true }),
+      key('q', { control: true, shift: true }), key('q', { control: true, alt: true }), key('r', { meta: true }), key('F11', { control: true }),
+      { ...key('q', { control: true }), type: 'keyUp' }]) {
+      expect(offMacKey(k)).toBeNull()
+    }
+    expect(offMacKey(undefined)).toBeNull()
   })
 })

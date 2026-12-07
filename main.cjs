@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { answers, waitForServer } = require('./server-start.cjs');
-const { menuTemplate, rebuildsBar, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
+const { menuTemplate, offMacKey, rebuildsBar, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
 const PORT = process.env.PORT ?? '5187';
 const URL = `http://localhost:${PORT}`;
@@ -124,6 +124,16 @@ function createWindow() {
     return { action: 'deny' };
   });
 
+  // Off a Mac the page draws the menu bar (#162): the keys the native bar's roles answered are answered here.
+  if (process.platform !== 'darwin') {
+    win.webContents.on('before-input-event', (event, input) => {
+      const action = offMacKey(input);
+      if (!action) return;
+      event.preventDefault();
+      runKey(win, action);
+    });
+  }
+
   win.maximize();
   win.show();
   log('[Electron] Loading URL:', URL);
@@ -177,7 +187,29 @@ function setTray(win, menu) {
   trayMenu.set(studioItems(win, menu.items));
 }
 
+/** What a key the native bar answered does, off a Mac (offMacKey, native-menus.cjs). */
+function runKey(win, action) {
+  const contents = win.webContents;
+  if (action === 'quit') app.quit();
+  else if (action === 'reload') contents.reload();
+  else if (action === 'forceReload') contents.reloadIgnoringCache();
+  else if (action === 'toggleDevTools') contents.toggleDevTools();
+  else if (action === 'resetZoom') contents.setZoomLevel(0);
+  else if (action === 'zoomIn') contents.setZoomLevel(contents.getZoomLevel() + 0.5);
+  else if (action === 'zoomOut') contents.setZoomLevel(contents.getZoomLevel() - 0.5);
+  else if (action === 'togglefullscreen') win.setFullScreen(!win.isFullScreen());
+}
+
+/*
+ * The app's menu bar: on a Mac, the studio's menus among the app's own, in the menu bar at the top of the screen, and
+ * the connection in use a menu bar extra. Off a Mac, none: the page draws Desk's menu bar, with the connection at its top
+ * right, as the browser page does, and the keys the native bar answered are answered by runKey (#162).
+ */
 function setMenu(win = null, studioMenus = []) {
+  if (process.platform !== 'darwin') {
+    Menu.setApplicationMenu(null);
+    return;
+  }
   const template = menuTemplate({
     platform: process.platform,
     name: app.getName(),
@@ -185,38 +217,29 @@ function setMenu(win = null, studioMenus = []) {
     items: items => studioItems(win, items),
     showLog: () => shell.showItemInFolder(logPath),
   });
-  if (process.platform === 'darwin') {
-    setTray(win, studioMenus.find(menu => menu.status));
-    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-  } else {
-    bar.set(template);
-  }
+  setTray(win, studioMenus.find(menu => menu.status));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-/*
- * Elsewhere the status menu is in the menu bar, and changes as connections go up and down: the bar is drawn again only
- * while none of its menus is open, so one isn't swapped from under the person reading it (native-menus.cjs).
- */
-const bar = whileClosed(template => {
-  const built = Menu.buildFromTemplate(template);
-  for (const item of built.items) {
-    item.submenu?.on('menu-will-show', () => bar.opened());
-    item.submenu?.on('menu-will-close', () => bar.closed());
-  }
-  Menu.setApplicationMenu(built);
-});
-
-// Only from the studio's own page, which draws no menu bar of its own in the desktop app (#134). The menu bar is built
-// again only when it must (rebuildsBar, native-menus.cjs); else, on a Mac, only the status menu is changed.
+// Only from the studio's own page, which on a Mac draws no menu bar of its own (#134, #162). The menu bar is built again
+// only when it must (rebuildsBar, native-menus.cjs); else only the status menu, the menu bar extra, is changed.
 let drawn = { win: null, bar: null, status: null };
 ipcMain.on('studio:menus', (event, menus) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
+  if (process.platform !== 'darwin' || !win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
   const status = menus.find(menu => menu?.status);
   const next = { win, bar: JSON.stringify(menus.filter(menu => menu !== status)), status: JSON.stringify(status ?? null) };
   if (rebuildsBar(drawn, next, process.platform)) setMenu(win, menus);
   else if (next.status !== drawn.status) setTray(win, status);
   drawn = next;
+});
+
+// Off a Mac, the page's drawn app menu has what the native one had: the log, and Quit. Only from the studio's own page.
+ipcMain.on('studio:show-log', event => {
+  if (event.senderFrame?.url.startsWith(URL)) shell.showItemInFolder(logPath);
+});
+ipcMain.on('studio:quit', event => {
+  if (event.senderFrame?.url.startsWith(URL)) app.quit();
 });
 
 // The appearance chosen in the studio's Settings: the app's own menus, dialogs and window follow it, as the page does.

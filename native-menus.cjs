@@ -154,4 +154,24 @@ function menuTemplate({ platform, name, menus, items, showLog }) {
 const rebuildsBar = (drawn, next, platform) =>
   next.win !== drawn.win || next.bar !== drawn.bar || (platform !== 'darwin' && next.status !== drawn.status);
 
-module.exports = { menuTemplate, rebuildsBar, showsSublabels, studioItems, whileClosed };
+/*
+ * Off a Mac the app has no menu bar of its own: the page draws Desk's, whose items bind their own shortcuts (Settings…
+ * Ctrl+, among them), and the connection in use is its top-right item (#162). What the native bar's roles did by key,
+ * the page can't: offMacKey says which a key press was, for main.cjs to do, and null for any other, which the page gets.
+ * Copy, paste, undo and select all are the page's own, in a text field, with no menu.
+ */
+function offMacKey(input) {
+  if (!input || input.type !== 'keyDown' || input.meta) return null;
+  const key = String(input.key ?? '').toLowerCase();
+  if (key === 'f11') return input.control || input.alt || input.shift ? null : 'togglefullscreen';
+  if (!input.control || input.alt) return null;
+  if (key === 'q') return input.shift ? null : 'quit';
+  if (key === 'r') return input.shift ? 'forceReload' : 'reload';
+  if (key === 'i') return input.shift ? 'toggleDevTools' : null;
+  if (key === '0') return input.shift ? null : 'resetZoom';
+  if (key === '=' || key === '+') return 'zoomIn';
+  if (key === '-') return input.shift ? null : 'zoomOut';
+  return null;
+}
+
+module.exports = { menuTemplate, offMacKey, rebuildsBar, showsSublabels, studioItems, whileClosed };
