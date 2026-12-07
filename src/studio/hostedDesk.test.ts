@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { dockItem, dockSeparator, menuAction, menuCommand, menuSeparator } from '@liberation-data/desk/react'
 import type { Menu } from '@liberation-data/desk/react'
 import { remembered, sectionsOf } from './Settings'
-import { dockImages, hostedDock, hostedMenus, iconSvg, studioApp, studioFacts, withImages } from './hostedDesk'
+import { dockImages, dockWithDesksSettings, menusLessAboutAndSettings, iconSvg, studioApp, studioFacts, withImages } from './hostedDesk'
 
 const LABELS = { about: 'About Drivine Studio', settings: 'Settings…' }
 
@@ -29,18 +29,18 @@ describe('studioApp', () => {
   })
 })
 
-describe('hostedMenus', () => {
+describe('menusLessAboutAndSettings', () => {
   const studio = (items: Menu['items']): Menu => ({ id: 'studio', label: 'Drivine Studio', emphasis: true, items })
 
   it("leaves out About and Settings…, which the host's frame has, and the rule they leave at the top", () => {
-    const [menu] = hostedMenus([studio([
+    const [menu] = menusLessAboutAndSettings([studio([
       menuAction(LABELS.about, () => undefined), menuSeparator(), menuCommand(LABELS.settings, 'studio.settings'), menuAction('Reload Connections', () => undefined),
     ])], LABELS)
     expect((menu?.items as readonly { label?: string }[]).map(i => i.label)).toEqual(['Reload Connections'])
   })
 
   it('leaves no rule at the top and no two together, where the removed items were between rules', () => {
-    const [menu] = hostedMenus([studio([
+    const [menu] = menusLessAboutAndSettings([studio([
       menuAction(LABELS.about, () => undefined), menuSeparator(), menuCommand(LABELS.settings, 'studio.settings'), menuSeparator(),
       menuAction('Reset Sample Graph', () => undefined), menuSeparator(), menuAction('Download', () => undefined),
     ])], LABELS)
@@ -49,7 +49,7 @@ describe('hostedMenus', () => {
 
   it('keeps every other menu as it is', () => {
     const other: Menu = { id: 'window', label: 'Window', items: [menuAction(LABELS.settings, () => undefined)] }
-    expect(hostedMenus([other], LABELS)).toEqual([other])
+    expect(menusLessAboutAndSettings([other], LABELS)).toEqual([other])
   })
 })
 
@@ -57,7 +57,7 @@ describe('the dock, hosted', () => {
   const entries = [dockItem({ id: 'cypher', label: 'Cypher', icon: null }), dockSeparator('kept'), dockItem({ id: 'settings', label: 'Settings', icon: null })]
 
   it("gives the studio's Settings item to the host, as desk's place for Settings", () => {
-    const shown = hostedDock(entries)
+    const shown = dockWithDesksSettings(entries)
     expect(shown[0]).toBe(entries[0])
     expect(shown[2]).toMatchObject({ type: 'settings', id: 'settings' })
   })

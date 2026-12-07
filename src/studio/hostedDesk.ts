@@ -13,7 +13,9 @@
  *   each is drawn into a PNG here, in the ink the studio's own dock would give it.
  * - The menus, less About and Settings…, which the host's frame has once for every app.
  *
- * Unhosted, in a browser or the desktop app, none of this applies: the studio keeps its own About and Settings.
+ * Unhosted, the studio declares itself to its own desk all the same (#156): Desk draws About, with the Drivine cow,
+ * and the browser's menu bar and dock place About and Settings… as a host's frame does. Settings keep Appearance and
+ * open the studio's own window. The desktop app's native menu bar keeps the studio's own About and Settings… items.
  */
 import { createElement, useEffect, useState } from 'react'
 import { findDeskHost, THEME_CHANGE } from '@liberation-data/desk'
@@ -70,8 +72,8 @@ export function studioApp({ open, hosted }: { readonly open: (route?: string) =>
   }
 }
 
-/** The dock as a host gets it: the studio's Settings item becomes desk's place for Settings, which is the host's. */
-export function hostedDock(entries: readonly DockEntry[]): DockEntry[] {
+/** The studio's Settings item becomes desk's place for Settings: the gear, which opens the studio's own window or the host's Settings. */
+export function dockWithDesksSettings(entries: readonly DockEntry[]): DockEntry[] {
   return entries.map(entry => (entry.type === 'item' && entry.id === 'settings' ? dockSettings() : entry))
 }
 
@@ -80,8 +82,8 @@ export function withImages(entries: readonly DockEntry[], images: Readonly<Recor
   return entries.map(entry => (entry.type === 'item' && images[entry.id] ? { ...entry, image: images[entry.id] } : entry))
 }
 
-/** The app menu less About and Settings…, which the host's frame has, once for every app. */
-export function hostedMenus(menus: readonly Menu[], labels: { readonly about: string; readonly settings: string }): Menu[] {
+/** The app menu less About and Settings…, which Desk's menu bar places itself, or the host's frame has once for every app. */
+export function menusLessAboutAndSettings(menus: readonly Menu[], labels: { readonly about: string; readonly settings: string }): Menu[] {
   return menus.map(menu => {
     if (!menu.emphasis || typeof menu.items === 'function') return menu
     const kept = menu.items.filter(item => !((item.type === 'action' || item.type === 'command') && (item.label === labels.about || item.label === labels.settings)))

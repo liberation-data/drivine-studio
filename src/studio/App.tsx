@@ -17,7 +17,7 @@ import { Cypher } from './Cypher'
 import { Bench } from './Bench'
 import { Files, QueryIcon } from './Files'
 import { Settings } from './Settings'
-import { hostedByDesk, hostedDock, hostedMenus, studioApp, useDockImages, withImages } from './hostedDesk'
+import { hostedByDesk, dockWithDesksSettings, menusLessAboutAndSettings, studioApp, useDockImages, withImages } from './hostedDesk'
 import { appearance, applyAppearance } from './appearance'
 import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
@@ -324,8 +324,8 @@ export function App() {
   const menus = useMemo(() => [
     // The app's own menu: what is about the studio and how it is set up, as a Mac app keeps its Settings there.
     { id: 'studio', label: 'Drivine Studio', emphasis: true, items: [
-        // Desk's About, with the Drivine cow (#156). Desk's menu bar places its own in a browser (hostedMenus); the
-        // desktop app's menu bar is these menus as they are.
+        // Desk's About, with the Drivine cow (#156). In a browser Desk's menu bar places its own About and Settings…
+        // (menusLessAboutAndSettings); the desktop app's menu bar is these menus as they are.
         menuAction('About Drivine Studio', () => openAbout(desk)),
         menuSeparator(),
         menuCommand('Settings…', StudioCommands.settings, { shortcut: 'mod+,' }),
@@ -445,8 +445,8 @@ export function App() {
   ], [kept, openKept])
   const images = useDockImages(DOCK_ICONS, hosted)
   // Desk's gear stands in the dock for the studio's Settings, on its own as when hosted.
-  const shownDock = useMemo(() => (hosted ? withImages(hostedDock(dock), images) : hostedDock(dock)), [hosted, dock, images])
-  const shownMenus = useMemo(() => hostedMenus(menus, { about: 'About Drivine Studio', settings: 'Settings…' }), [menus])
+  const shownDock = useMemo(() => (hosted ? withImages(dockWithDesksSettings(dock), images) : dockWithDesksSettings(dock)), [hosted, dock, images])
+  const shownMenus = useMemo(() => menusLessAboutAndSettings(menus, { about: 'About Drivine Studio', settings: 'Settings…' }), [menus])
 
   const pins = useMemo(() => ({
     accepts: QUERY_DRAG,
