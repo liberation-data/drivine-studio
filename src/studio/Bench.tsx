@@ -8,7 +8,7 @@ import type { RunJob } from '../server/benchRun'
 import type { Loaded, LoadBatch, LoadJob } from '../server/benchLoad'
 import { Scale, SCALES, SLOW_SCALE } from '../server/benchData'
 import { listConnections } from './database'
-import { nameOf as typeName, notNow } from './connectionMenu'
+import { lampOf, nameOf as typeName, notNow } from './connectionMenu'
 import { useOnline } from './online'
 import type { StudioConnection } from './database'
 import { listQueries } from './savedQueries'
@@ -819,7 +819,7 @@ function DatabasePicker({ legend, writes = false, note, footer, onChosen }: {
       {!connections ? (problem ? <p className="studio-bad desk-text-small" role="alert">{problem}</p> : <Loading label="Reading the connections" />) : listed.map(c => (
         <div key={c.id} className="studio-bench-target">
           <span className="studio-bench-target-name">
-          <Led color={up[c.id] === undefined ? 'off' : up[c.id] ? 'green' : 'red'} />
+          <Led color={lampOf(up[c.id])} />
           <Checkbox
             label={`${c.name} · ${typeName(c.type)}`}
             checked={picked.has(c.id) && usable(c)}
