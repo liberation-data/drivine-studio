@@ -147,7 +147,7 @@ export function useNativeMenus(native: StudioNative | undefined, menus: readonly
     const send = () => {
       cancelAnimationFrame(frame)
       // Once a frame at most, and only when they read differently: the desk changes on every step of a window's drag,
-      // and the app builds its menu bar again when they change, on any system.
+      // and the app builds its menu bar again when they change.
       frame = requestAnimationFrame(() => {
         const described = describeMenus(menus, command => canPerform(desk, command), status)
         chosen.current = described.chosen

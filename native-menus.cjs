@@ -74,14 +74,12 @@ function whileClosed(apply, later = fn => setTimeout(fn, 0)) {
  * The menu bar as an Electron template, with the page's menus (src/studio/nativeMenu.ts) among the app's own; with
  * none, as while the page loads, the app's own are all there. items(menuItems) makes a page menu's items a template.
  * The app's menu joins the one named for the app, File leads Edit and View, a Window menu of the page's leads the app's
- * own Window menu, and the rest stand between. A Mac shows the status menu (the connection in use) as a menu bar extra
- * (main.cjs); Linux's GNOME has no tray to show one in, so elsewhere it is the menu bar's last menu, titled with its
- * label. The page draws no menu bar of its own in the desktop app, on any system (#134).
+ * own Window menu, and the rest stand between. Only a Mac has it (main.cjs): the status menu (the connection in use)
+ * is a menu bar extra there, and the page draws no menu bar of its own (#134). Off a Mac the page draws Desk's, and the
+ * app has none (#162).
  */
-function menuTemplate({ platform, name, menus, items, showLog }) {
-  const isMac = platform === 'darwin';
+function menuTemplate({ name, menus, items, showLog }) {
   const appMenu = menus.find(menu => menu.app);
-  const status = menus.find(menu => menu.status);
   const studioWindow = menus.find(menu => !menu.app && !menu.status && menu.label === 'Window');
   const fileMenu = menus.find(menu => !menu.app && !menu.status && menu.label === 'File');
   const others = menus.filter(menu => menu !== appMenu && menu !== studioWindow && menu !== fileMenu && !menu.status);
@@ -93,9 +91,12 @@ function menuTemplate({ platform, name, menus, items, showLog }) {
         ...(appMenu ? [...items(appMenu.items), { type: 'separator' }] : []),
         { label: 'Open Log File', click: showLog },
         { type: 'separator' },
-        ...(isMac
-          ? [{ role: 'services' }, { type: 'separator' }, { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }]
-          : []),
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
         { role: 'quit' },
       ],
     },
@@ -110,9 +111,9 @@ function menuTemplate({ platform, name, menus, items, showLog }) {
         { role: 'cut' },
         { role: 'copy' },
         { role: 'paste' },
-        ...(isMac
-          ? [{ role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }]
-          : [{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }]),
+        { role: 'pasteAndMatchStyle' },
+        { role: 'delete' },
+        { role: 'selectAll' },
       ],
     },
     {
@@ -136,23 +137,21 @@ function menuTemplate({ platform, name, menus, items, showLog }) {
         ...(studioWindow ? [...items(studioWindow.items), { type: 'separator' }] : []),
         { role: 'minimize' },
         { role: 'zoom' },
-        ...(isMac
-          ? [{ type: 'separator' }, { role: 'front' }, { type: 'separator' }, { role: 'window' }]
-          : [{ role: 'close' }]),
+        { type: 'separator' },
+        { role: 'front' },
+        { type: 'separator' },
+        { role: 'window' },
       ],
     },
-    ...(!isMac && status ? [{ label: plain(status.label), submenu: items(status.items) }] : []),
   ];
 }
 
 /*
- * Whether menus the page sent call for the menu bar to be built again. On a Mac, not when only the status menu changed:
- * it changes every time a connection goes up or down, is a menu bar extra of its own there, and building the menu bar
- * again would close a menu open in it. Elsewhere the status menu is in the menu bar, so it is built again then too.
- * drawn and next are { win, bar, status }: the window, and its menus but the status menu and the status menu as JSON.
+ * Whether menus the page sent call for the Mac's menu bar to be built again: not when only the status menu changed, as
+ * it changes every time a connection goes up or down, is a menu bar extra of its own, and building the menu bar again
+ * would close a menu open in it. drawn and next are { win, bar }: the window, and its menus but the status menu as JSON.
  */
-const rebuildsBar = (drawn, next, platform) =>
-  next.win !== drawn.win || next.bar !== drawn.bar || (platform !== 'darwin' && next.status !== drawn.status);
+const rebuildsBar = (drawn, next) => next.win !== drawn.win || next.bar !== drawn.bar;
 
 /*
  * Off a Mac the app has no menu bar of its own: the page draws Desk's, whose items bind their own shortcuts (Settings…
@@ -174,4 +173,18 @@ function offMacKey(input) {
   return null;
 }
 
-module.exports = { menuTemplate, offMacKey, rebuildsBar, showsSublabels, studioItems, whileClosed };
+/** Does what offMacKey said a key was, to win (a BrowserWindow); quit() quits the app. */
+function runKey(win, action, quit) {
+  const contents = win.webContents;
+  if (action === 'quit') quit();
+  else if (action === 'reload') contents.reload();
+  else if (action === 'forceReload') contents.reloadIgnoringCache();
+  else if (action === 'toggleDevTools') contents.toggleDevTools();
+  // As Electron's zoom roles do: half a level a step.
+  else if (action === 'resetZoom') contents.setZoomLevel(0);
+  else if (action === 'zoomIn') contents.setZoomLevel(contents.getZoomLevel() + 0.5);
+  else if (action === 'zoomOut') contents.setZoomLevel(contents.getZoomLevel() - 0.5);
+  else if (action === 'togglefullscreen') win.setFullScreen(!win.isFullScreen());
+}
+
+module.exports = { menuTemplate, offMacKey, runKey, rebuildsBar, showsSublabels, studioItems, whileClosed };

@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { answers, waitForServer } = require('./server-start.cjs');
-const { menuTemplate, offMacKey, rebuildsBar, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
+const { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
 const PORT = process.env.PORT ?? '5187';
 const URL = `http://localhost:${PORT}`;
@@ -130,7 +130,7 @@ function createWindow() {
       const action = offMacKey(input);
       if (!action) return;
       event.preventDefault();
-      runKey(win, action);
+      runKey(win, action, () => app.quit());
     });
   }
 
@@ -148,8 +148,8 @@ function createWindow() {
 }
 
 /*
- * The studio's own menus, as its page describes them (src/studio/nativeMenu.ts): in the desktop app the page has no
- * menu bar of its own on any system, and these are drawn in the app's (menuTemplate, native-menus.cjs).
+ * The studio's own menus, as its page describes them (src/studio/nativeMenu.ts): in the desktop app on a Mac the page
+ * has no menu bar of its own, and these are drawn in the app's (menuTemplate, native-menus.cjs).
  */
 const sublabels = showsSublabels(process.platform, process.getSystemVersion?.() ?? '');
 function studioItems(win, items) {
@@ -187,23 +187,10 @@ function setTray(win, menu) {
   trayMenu.set(studioItems(win, menu.items));
 }
 
-/** What a key the native bar answered does, off a Mac (offMacKey, native-menus.cjs). */
-function runKey(win, action) {
-  const contents = win.webContents;
-  if (action === 'quit') app.quit();
-  else if (action === 'reload') contents.reload();
-  else if (action === 'forceReload') contents.reloadIgnoringCache();
-  else if (action === 'toggleDevTools') contents.toggleDevTools();
-  else if (action === 'resetZoom') contents.setZoomLevel(0);
-  else if (action === 'zoomIn') contents.setZoomLevel(contents.getZoomLevel() + 0.5);
-  else if (action === 'zoomOut') contents.setZoomLevel(contents.getZoomLevel() - 0.5);
-  else if (action === 'togglefullscreen') win.setFullScreen(!win.isFullScreen());
-}
-
 /*
  * The app's menu bar: on a Mac, the studio's menus among the app's own, in the menu bar at the top of the screen, and
  * the connection in use a menu bar extra. Off a Mac, none: the page draws Desk's menu bar, with the connection at its top
- * right, as the browser page does, and the keys the native bar answered are answered by runKey (#162).
+ * right, as the browser page does, and the keys the native bar answered are answered by runKey (native-menus.cjs, #162).
  */
 function setMenu(win = null, studioMenus = []) {
   if (process.platform !== 'darwin') {
@@ -211,7 +198,6 @@ function setMenu(win = null, studioMenus = []) {
     return;
   }
   const template = menuTemplate({
-    platform: process.platform,
     name: app.getName(),
     menus: studioMenus,
     items: items => studioItems(win, items),
@@ -229,7 +215,7 @@ ipcMain.on('studio:menus', (event, menus) => {
   if (process.platform !== 'darwin' || !win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
   const status = menus.find(menu => menu?.status);
   const next = { win, bar: JSON.stringify(menus.filter(menu => menu !== status)), status: JSON.stringify(status ?? null) };
-  if (rebuildsBar(drawn, next, process.platform)) setMenu(win, menus);
+  if (rebuildsBar(drawn, next)) setMenu(win, menus);
   else if (next.status !== drawn.status) setTray(win, status);
   drawn = next;
 });

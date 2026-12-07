@@ -320,7 +320,8 @@ export function App() {
     // The app's own menu: what is about the studio and how it is set up, as a Mac app keeps its Settings there.
     { id: 'studio', label: 'Drivine Studio', emphasis: true, items: [
         // Desk's About, with the Drivine cow (#156). In a browser Desk's menu bar places its own About and Settings…
-        // (menusLessAboutAndSettings); the desktop app's menu bar is these menus as they are.
+        // (menusLessAboutAndSettings), as it does in the desktop app off a Mac; on a Mac the app's menu bar is these menus
+        // as they are.
         menuAction('About Drivine Studio', () => openAbout(desk)),
         menuSeparator(),
         menuCommand('Settings…', StudioCommands.settings, { shortcut: 'mod+,' }),

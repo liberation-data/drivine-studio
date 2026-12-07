@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { menuTemplate, offMacKey, rebuildsBar, showsSublabels, studioItems, whileClosed } from './native-menus.cjs'
+import { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems, whileClosed } from './native-menus.cjs'
 
 describe('showsSublabels', () => {
   it('is true on a Mac from macOS 14.4, where Electron draws a sublabel', () => {
@@ -62,29 +62,21 @@ describe('menuTemplate', () => {
     { label: 'Window', app: false, items: [item('3:Arrange', 'Arrange')] },
     { label: 'R&D', app: false, status: true, items: [item('4:R&D', 'R&D')] },
   ]
-  const template = platform => menuTemplate({ platform, name: 'Drivine Studio', menus, items: list => list.map(i => ({ label: i.label, id: i.id })), showLog: () => {} })
+  const template = () => menuTemplate({ name: 'Drivine Studio', menus, items: list => list.map(i => ({ label: i.label, id: i.id })), showLog: () => {} })
   const labels = menu => menu.submenu.map(i => i.label ?? i.role ?? i.type)
 
-  it.each(['linux', 'win32'])('on %s leads with the app’s menu, the page’s items in it, and ends with the status menu, as the page drew them (#134)', platform => {
-    const bar = template(platform)
-    expect(bar.map(menu => menu.label)).toEqual(['Drivine Studio', 'File', 'Edit', 'View', 'Query', 'Window', 'R&&D'])
-    expect(labels(bar[0])).toEqual(['About Drivine Studio', 'Settings…', 'separator', 'Open Log File', 'separator', 'quit'])
-    expect(bar.at(-1).submenu).toEqual([{ label: 'R&D', id: '4:R&D' }])
-    expect(labels(bar[5])).toEqual(['Arrange', 'separator', 'minimize', 'zoom', 'close'])
-  })
-
-  it('on a Mac keeps the status menu out of the menu bar, a menu bar extra of its own, and the app menu the Mac’s, with the page’s About for the Mac’s own (#156)', () => {
-    const bar = template('darwin')
+  it('keeps the status menu out of the Mac’s menu bar, a menu bar extra of its own, and the app menu the Mac’s, with the page’s About for the Mac’s own (#156)', () => {
+    const bar = template()
     expect(bar.map(menu => menu.label)).toEqual(['Drivine Studio', 'File', 'Edit', 'View', 'Query', 'Window'])
     expect(labels(bar[0])).toEqual([
       'About Drivine Studio', 'Settings…', 'separator', 'Open Log File', 'separator',
       'services', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
     ])
+    expect(labels(bar[5])).toEqual(['Arrange', 'separator', 'minimize', 'zoom', 'separator', 'front', 'separator', 'window'])
   })
 
   it('has the app’s own menus before the page has sent any', () => {
-    expect(template('linux').length).toBe(7)
-    expect(menuTemplate({ platform: 'linux', name: 'Drivine Studio', menus: [], items: () => [], showLog: () => {} }).map(menu => menu.label))
+    expect(menuTemplate({ name: 'Drivine Studio', menus: [], items: () => [], showLog: () => {} }).map(menu => menu.label))
       .toEqual(['Drivine Studio', 'Edit', 'View', 'Window'])
   })
 })
@@ -93,19 +85,14 @@ describe('rebuildsBar', () => {
   const win = {}
   const drawn = { win, bar: '[bar]', status: '{"a":1}' }
 
-  it('builds the bar again when the window or its menus change, on every system', () => {
-    for (const platform of ['darwin', 'linux']) {
-      expect(rebuildsBar(drawn, { ...drawn, win: {} }, platform)).toBe(true)
-      expect(rebuildsBar(drawn, { ...drawn, bar: '[other]' }, platform)).toBe(true)
-      expect(rebuildsBar(drawn, { ...drawn }, platform)).toBe(false)
-    }
+  it('builds the bar again when the window or its menus change', () => {
+    expect(rebuildsBar(drawn, { ...drawn, win: {} })).toBe(true)
+    expect(rebuildsBar(drawn, { ...drawn, bar: '[other]' })).toBe(true)
+    expect(rebuildsBar(drawn, { ...drawn })).toBe(false)
   })
 
-  it('builds it again for a status change only off a Mac, where the status menu is in the bar', () => {
-    const next = { ...drawn, status: '{"a":2}' }
-    expect(rebuildsBar(drawn, next, 'darwin')).toBe(false)
-    expect(rebuildsBar(drawn, next, 'linux')).toBe(true)
-    expect(rebuildsBar(drawn, next, 'win32')).toBe(true)
+  it('doesn’t for a status change alone, the menu bar extra’s', () => {
+    expect(rebuildsBar(drawn, { ...drawn, status: '{"a":2}' })).toBe(false)
   })
 })
 
@@ -185,5 +172,33 @@ describe('offMacKey', () => {
       expect(offMacKey(k)).toBeNull()
     }
     expect(offMacKey(undefined)).toBeNull()
+  })
+})
+
+describe('runKey', () => {
+  const window = () => {
+    let zoom = 0
+    let full = false
+    const contents = {
+      reload: vi.fn(), reloadIgnoringCache: vi.fn(), toggleDevTools: vi.fn(),
+      getZoomLevel: () => zoom, setZoomLevel: vi.fn(level => { zoom = level }),
+    }
+    return { webContents: contents, isFullScreen: () => full, setFullScreen: vi.fn(f => { full = f }) }
+  }
+
+  it('does what the native bar’s role did for each key offMacKey names (#162)', () => {
+    const win = window()
+    const quit = vi.fn()
+    for (const action of ['reload', 'forceReload', 'toggleDevTools', 'zoomIn', 'zoomIn', 'zoomOut', 'togglefullscreen']) runKey(win, action, quit)
+    expect(win.webContents.reload).toHaveBeenCalledTimes(1)
+    expect(win.webContents.reloadIgnoringCache).toHaveBeenCalledTimes(1)
+    expect(win.webContents.toggleDevTools).toHaveBeenCalledTimes(1)
+    expect(win.webContents.setZoomLevel.mock.calls).toEqual([[0.5], [1], [0.5]])
+    expect(win.setFullScreen).toHaveBeenCalledWith(true)
+    expect(quit).not.toHaveBeenCalled()
+    runKey(win, 'resetZoom', quit)
+    expect(win.webContents.getZoomLevel()).toBe(0)
+    runKey(win, 'quit', quit)
+    expect(quit).toHaveBeenCalledTimes(1)
   })
 })
