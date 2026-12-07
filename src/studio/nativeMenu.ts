@@ -7,7 +7,8 @@ import type { Appearance } from './appearance'
 /*
  * In the desktop app, the studio's menus are the app's own menu bar: on a Mac the app's menu merges into the one named for
  * the app, and the rest stand beside Edit and View in the menu bar at the top of the screen; on Linux and Windows they
- * are the window's menu bar, so the page draws no strip of its own (#134). The page describes its menus; the app (main.cjs, through preload.cjs) draws them and says which was chosen.
+ * are the window's menu bar, so the page draws no strip of its own (#134). The page describes its menus; the app
+ * (main.cjs, through preload.cjs) draws them and says which was chosen.
  */
 
 /** A menu item as the app draws it: plain data, as it crosses from the page to the app. */

@@ -47,7 +47,7 @@ if (typeof document !== 'undefined') {
   addCommandHandler(document, StudioCommands.settings, () => desk.open('settings'))
   addCommandHandler(document, StudioCommands.connections, () => offers('connections') && desk.open('connections'))
 }
-// In the desktop app on a Mac, the menus are the Mac's own, at the top of the screen.
+// In the desktop app, the menus are the app's own menu bar, on any system (#134).
 const native = nativeMenus()
 
 /*
