@@ -8,9 +8,9 @@ import { settings } from './launch'
  * Off unless the host starts the studio with all three of DESK_SESSION_SECRET, DESK_WORKSPACE_ID and DESK_ORIGIN; the
  * studio run on its own never sets them, and is then exactly as it was.
  *
- * Once hosted, every /api route needs the session cookie, and every request's Host must be the registered origin's,
- * port included (see proxy.ts). The cookie is had for a one-time token the host gives the page (see the /desk/session
- * route), checked here against the secret the host started the studio with: nothing is asked of the host. The token's
+ * Once hosted, every /api route, and /_next/image, needs the session cookie, and every request's Host must be the
+ * registered origin's, port included (see proxy.ts). The cookie is had for a one-time token the host gives the page
+ * (see the /desk/session route), checked here against the secret the host started the studio with: nothing is asked of the host. The token's
  * checks are desk's own (@liberation-data/desk/backend's checkToken, the README's reference implementation).
  */
 
@@ -216,9 +216,9 @@ export function gate(request: Arriving, env: Env = settings()): Refusal | undefi
 }
 
 /**
- * Whether a path may reach an /api route, however it is spelt, as /_next/image may, through what it fetches. Next routes on the path it is given, and today never
- * sends `/%61pi/…`, `/API/…` or `/x/../api/…` to an /api route without first resolving it to `/api/…`, which the gate
- * sees; but the gate doesn't rely on that. It decodes the path once, collapses repeated slashes, resolves `.` and `..`
+ * Whether a path may reach an /api route, however it is spelt, as /_next/image may, through what it fetches. Next
+ * routes on the path it is given, and today never sends `/%61pi/…`, `/API/…` or `/x/../api/…` to an /api route without
+ * first resolving it to `/api/…`, which the gate sees; but the gate doesn't rely on that. It decodes the path once, collapses repeated slashes, resolves `.` and `..`
  * and ignores case before it matches, and takes a path it can't read plainly, or that hides a slash or backslash in
  * an escape, as one: such paths name no page of the studio's, so they lose nothing by needing the cookie.
  */
