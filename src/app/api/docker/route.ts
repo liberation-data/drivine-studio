@@ -21,7 +21,8 @@ export async function GET(request: Request) {
 
 /**
  * Starts, stops or removes the container for a connection's settings: `{ action, draft, id? }`. A saved connection's
- * id lets a start use the password the studio keeps, which the browser never has. Only the studio's own pages may ask:
+ * id lets a start use the password the studio keeps, which the browser never has, but never the environment's
+ * connection's, which is refused. Only the studio's own pages may ask:
  * a call that names no origin, as every page's does, is turned away here, though other routes take it.
  */
 export async function POST(request: Request) {
@@ -30,6 +31,12 @@ export async function POST(request: Request) {
   if (request.headers.get('origin') === null) return refuse(403, 'The studio starts containers only for its own pages.')
   try {
     const given = (await body(request)) as { action?: unknown; draft?: unknown; id?: unknown } | undefined
+    // The environment's connection is fixed, and its password stays on the server: no container is its, so none is
+    // started, stopped or removed in its name, nor given its password (#181). Known by its id, which no stored
+    // connection can have (see listConnections), so also where it is set so it can't be used and findConnection throws.
+    if (given?.id === 'environment') {
+      return refuse(400, 'The environment\'s connection has no container of the studio\'s: the studio starts, stops and removes none for it.')
+    }
     const draft = draftOf(given?.draft)
     // A saved connection's provider was made against the container as it was: one removed and started again is a new,
     // empty database, whose graph New in Docker's connection needs made again (see ensureMadeInDocker).
