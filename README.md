@@ -92,7 +92,17 @@ windows. Hosted by a Desk host, it stays on the studio's own desk.
 
 On Postgres and Oracle, the connection names the graph as well as the database: the graph names its tables,
 `<graph>_node` and `<graph>_edge`, and is `drivine` unless named, as in Drivine. A test reads the graph's nodes, so
-it says when the tables are not there. The studio makes no tables: an application using Drivine makes them.
+it says when the tables are not there. The studio makes no tables in a database it is pointed at: an application using
+Drivine makes them, as it first connects.
+
+**New in Docker…** runs a database here in Docker instead (any kind but Neptune and SQLite), with Drivine's test
+settings, and makes the connection to it. On Postgres and Oracle, that database is the studio's own scratch one, so
+the studio makes its empty graph, with Drivine's `connect()`, before the connection's first statement: only while the
+studio's own container is running on the connection's port, and only while the connection still points where New in
+Docker made it (changing its type, host, port or database makes it an ordinary connection). A container made before
+may hold a graph in an earlier Drivine's layout: `connect()` gives an empty one the current layout, and refuses one
+that holds anything. Such a connection's editor starts, stops and removes its container; any other connection only
+connects, to a database already running, a Docker one included.
 
 A SQLite connection is a file, with no host, port, user or password: its **File** is the file's whole path, from the
 root or from `~` (in the desktop app, **Choose…** picks it), and its graph names its tables in the file, as on

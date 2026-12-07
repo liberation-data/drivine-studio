@@ -58,16 +58,19 @@ export async function providerFor(connection: Connection): Promise<ConnectionPro
     throw new ConnectionError(e instanceof Error ? e.message : String(e))
   }
   providers.set(connection.id, { settings, provider })
-  if (connection.madeInDocker && (connection.type === 'POSTGRES' || connection.type === 'ORACLE')) madeInDocker.set(provider, connection.type)
+  if (connection.madeInDocker && (connection.type === 'POSTGRES' || connection.type === 'ORACLE')) madeInDocker.set(provider, connection)
   return provider
 }
 
 /**
  * The providers of databases New in Docker made: scratch ones the studio runs itself, where it makes the empty Drivine
- * graph a connection needs, with Drivine's own `connect()`, once each, before the first session. Never a database the
- * person points the studio at: there, a graph that isn't there is said so (NoGraphError), and left to an application.
+ * graph a connection needs, with Drivine's own `connect()`, once each, before the first session, and only while the
+ * studio's own container is running on its port (see runsInOwnContainer). Never a database the person points the studio
+ * at: there, a graph that isn't there is said so (NoGraphError), and left to an application. Drivine's `connect()` gives
+ * an empty graph kept in an earlier layout, as a container made before may hold, the current one, and refuses one that
+ * holds anything, as a statement would.
  */
-const madeInDocker = new WeakMap<ConnectionProvider, 'POSTGRES' | 'ORACLE'>()
+const madeInDocker = new WeakMap<ConnectionProvider, Connection>()
 
 /** What to do where a database has no graph, as one the person points the studio at may not. */
 export const NO_GRAPH_NEXT =
@@ -78,7 +81,7 @@ const ensured = new WeakMap<ConnectionProvider, Promise<void>>()
  * before it began, for a few seconds: the first statement after New in Docker would fail for it. Elsewhere at once.
  */
 async function readable(provider: ConnectionProvider, deadline = Date.now() + 15_000): Promise<void> {
-  if (madeInDocker.get(provider) !== 'ORACLE') return
+  if (madeInDocker.get(provider)?.type !== 'ORACLE') return
   const graph = provider.graphName ?? 'drivine'
   for (;;) {
     const session = await (provider as ConnectionProvider & Unmade).connectUnjudged!()
@@ -97,12 +100,21 @@ async function readable(provider: ConnectionProvider, deadline = Date.now() + 15
 }
 
 function ensureMadeInDocker(provider: ConnectionProvider): Promise<void> {
-  if (!madeInDocker.has(provider)) return Promise.resolve()
+  const connection = madeInDocker.get(provider)
+  if (!connection) return Promise.resolve()
   let ensuring = ensured.get(provider)
   if (!ensuring) {
-    ensuring = provider.connect().then(made => made.release()).then(() => readable(provider))
-    // Tried again on the next session where it failed, as the database may not have been up yet.
-    ensuring.catch(() => ensured.delete(provider))
+    const making = (async () => {
+      // Loaded here: the Docker module reads this one's.
+      const { runsInOwnContainer } = await import('./docker')
+      if (!(await runsInOwnContainer(connection))) return false
+      await (await provider.connect()).release()
+      await readable(provider)
+      return true
+    })()
+    // Asked again on the next session where nothing was made, as the container may not have been up yet.
+    making.then(made => made || ensured.delete(provider), () => ensured.delete(provider))
+    ensuring = making.then(() => undefined)
     ensured.set(provider, ensuring)
   }
   return ensuring

@@ -64,9 +64,10 @@ const FILE = 'connections.json'
 async function readStored(): Promise<Connection[]> {
   const parsed = await readHomeFile<{ connections?: Connection[] }>(FILE)
   // A connection allows writes only where the file says true, so the browser is told what the server does.
-  return (parsed?.connections ?? []).map(({ allowWrites, ...c }) => ({
+  return (parsed?.connections ?? []).map(({ allowWrites, madeInDocker, ...c }) => ({
     ...c,
     ...(allowWrites === true ? { allowWrites } : {}),
+    ...(madeInDocker === true ? { madeInDocker } : {}),
     source: 'studio' as const,
   }))
 }

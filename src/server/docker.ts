@@ -109,6 +109,25 @@ function runOf(draft: DockerDraft): { run: DockerRun; fill: Partial<DockerDraft>
   return { run: made.run, fill: made.fill }
 }
 
+/**
+ * Whether a connection is to a database the studio runs here: its own container, carrying the studio's label, running
+ * and publishing the connection's port. One New in Docker made whose container never started, as on a port the
+ * person's own database holds, reaches that database instead, where the studio makes nothing.
+ */
+export async function runsInOwnContainer(connection: Connection): Promise<boolean> {
+  const made = dockerCommand({
+    type: connection.type,
+    host: connection.host,
+    port: connection.port ? String(connection.port) : '',
+    user: connection.user ?? '',
+    password: connection.password ?? '',
+    database: connection.database ?? '',
+  })
+  if (made.kind === 'none') return false
+  const there = await container(made.run)
+  return there.kind === 'running' && there.ours && there.port === made.run.port
+}
+
 export async function status(draft: DockerDraft): Promise<DockerStatus> {
   const { run } = runOf(draft)
   const here = await dockerHere()
