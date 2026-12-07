@@ -107,8 +107,8 @@
 /* The Drivine cow, the centrepiece of About (#156): white over the water, a tile as the app's icon is. */
 .studio-about-cow {
   position: relative; display: block; width: 112px; height: 112px; border-radius: 26px; overflow: hidden;
-  /* Zoomed to the teal water below the sunset, as the app's theme is. */
-  background: url('/desk/ocean.jpg') 50% 66% / auto 230%;
+  /* Zoomed to the deep water, below the sunlit rays, so the white cow reads against it. */
+  background: url('/desk/ocean.jpg') 50% 94% / auto 230%;
   box-shadow: 0 1px 2px rgb(0 0 0 / 18%), 0 6px 18px rgb(2 28 38 / 22%);
 }
 /* Desk frames the icon at 96px; it is widened to the tile, so the tile stays centred and clear of the name beneath. */
