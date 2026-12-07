@@ -32,8 +32,9 @@ export async function POST(request: Request) {
   try {
     const given = (await body(request)) as { action?: unknown; draft?: unknown; id?: unknown } | undefined
     // The environment's connection is fixed, and its password stays on the server: no container is its, so none is
-    // started, stopped or removed in its name, nor given its password (#181).
-    if (typeof given?.id === 'string' && (await findConnection(given.id).catch(() => undefined))?.source === 'environment') {
+    // started, stopped or removed in its name, nor given its password (#181). Known by its id, which no stored
+    // connection can have (see listConnections), so also where it is set so it can't be used and findConnection throws.
+    if (given?.id === 'environment') {
       return refuse(400, 'The environment\'s connection has no container of the studio\'s: the studio starts, stops and removes none for it.')
     }
     const draft = draftOf(given?.draft)
