@@ -166,6 +166,31 @@ describe('the connections file', () => {
   })
 })
 
+describe('a connection New in Docker made', () => {
+  const pg = { name: 'Postgres in Docker', type: 'POSTGRES', host: 'localhost', port: 5432, user: 'postgres', password: 'p', database: 'postgres' }
+
+  it('is marked so only where it says so, and the mark is true or false', () => {
+    expect(validate({ ...pg, madeInDocker: true })).toMatchObject({ madeInDocker: true })
+    expect(validate(pg)).not.toHaveProperty('madeInDocker')
+    expect(validate({ ...pg, madeInDocker: false })).not.toHaveProperty('madeInDocker')
+    expect(() => validate({ ...pg, madeInDocker: 'yes' })).toThrow('madeInDocker must be true or false.')
+  })
+
+  it('keeps its mark through an edit that leaves where it points, and loses it once it points elsewhere', async () => {
+    const added = await addConnection(validate({ ...pg, madeInDocker: true }))
+    expect(added.madeInDocker).toBe(true)
+    // The editor never sends the mark: a rename keeps it.
+    expect(await updateConnection(added.id, validate({ ...pg, name: 'Renamed' }))).toMatchObject({ madeInDocker: true })
+    for (const elsewhere of [{ host: 'db.example' }, { port: 5433 }, { database: 'other' }]) {
+      const again = await addConnection(validate({ ...pg, madeInDocker: true }))
+      expect(await updateConnection(again.id, validate({ ...pg, ...elsewhere }))).not.toHaveProperty('madeInDocker')
+    }
+    // Nor can an edit mark one: only New in Docker makes it so.
+    const plain = await addConnection(validate(pg))
+    expect(await updateConnection(plain.id, validate({ ...pg, madeInDocker: true }))).not.toHaveProperty('madeInDocker')
+  })
+})
+
 describe('the environment\'s connection', () => {
   it('is read from Drivine\'s own variables, first in the list, and cannot be changed or removed', async () => {
     Object.assign(process.env, { DATABASE_TYPE: 'NEO4J', DATABASE_HOST: 'graph', DATABASE_PORT: '7688', DATABASE_PASSWORD: 'p' })

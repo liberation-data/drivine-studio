@@ -54,6 +54,8 @@ export interface StudioConnection {
   graph?: string
   /** A statement run in the Cypher window may write, and is committed. Off unless set; the Canvas only ever reads. */
   allowWrites?: boolean
+  /** Made by New in Docker: the studio runs its container, and makes the empty Drivine graph in it on Postgres and Oracle. */
+  madeInDocker?: boolean
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: a type or host that is no good. */
@@ -73,6 +75,8 @@ export interface ConnectionInput {
   database?: string
   graph?: string
   allowWrites?: boolean
+  /** Only New in Docker sends it, for the database it runs. */
+  madeInDocker?: boolean
   clearPassword?: boolean
 }
 

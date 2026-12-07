@@ -523,6 +523,20 @@ function onSqlStore(
       expect(await held()).toEqual(before)
     }, 60_000)
 
+    it('makes the empty graph in a database New in Docker made, and still none in one the person points it at', async () => {
+      const made = { ...connection, id: `${type}-made-in-docker`, graph: 'made_here', madeInDocker: true }
+      const pointed = { ...connection, id: `${type}-pointed-at`, graph: 'pointed_here' }
+      try {
+        expect((await run(made, 'MATCH (n) RETURN n')).rows).toEqual([])
+        // Once: a second connection to it finds the graph there.
+        expect((await run({ ...made, id: `${made.id}-again` }, 'MATCH (n) RETURN count(n) AS n')).rows).toEqual(times(0))
+        await expect(run(pointed, 'MATCH (n) RETURN n')).rejects.toThrow(NoGraphError)
+        await expect(run(pointed, 'MATCH (n) RETURN n')).rejects.toThrow(/New in Docker/)
+      } finally {
+        for (const id of [made.id, `${made.id}-again`, pointed.id]) await forget(id)
+      }
+    }, 120_000)
+
     it('is refused a write by the database itself, should one be taken for a read', async () => {
       const before = await counts()
       const unseen = vi.spyOn(sqlCypherModule, 'statementWrites').mockReturnValue(false)

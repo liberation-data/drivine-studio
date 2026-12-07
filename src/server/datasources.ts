@@ -58,7 +58,54 @@ export async function providerFor(connection: Connection): Promise<ConnectionPro
     throw new ConnectionError(e instanceof Error ? e.message : String(e))
   }
   providers.set(connection.id, { settings, provider })
+  if (connection.madeInDocker && (connection.type === 'POSTGRES' || connection.type === 'ORACLE')) madeInDocker.set(provider, connection.type)
   return provider
+}
+
+/**
+ * The providers of databases New in Docker made: scratch ones the studio runs itself, where it makes the empty Drivine
+ * graph a connection needs, with Drivine's own `connect()`, once each, before the first session. Never a database the
+ * person points the studio at: there, a graph that isn't there is said so (NoGraphError), and left to an application.
+ */
+const madeInDocker = new WeakMap<ConnectionProvider, 'POSTGRES' | 'ORACLE'>()
+
+/** What to do where a database has no graph, as one the person points the studio at may not. */
+export const NO_GRAPH_NEXT =
+  'The studio never makes a graph in a database you point it at: an application using Drivine makes it when it first connects. For a database to try things in, use New in Docker…, which makes its graph.'
+const ensured = new WeakMap<ConnectionProvider, Promise<void>>()
+/**
+ * Waits until a read-only transaction can read the graph just made. Oracle refuses one (ORA-01466) a table made moments
+ * before it began, for a few seconds: the first statement after New in Docker would fail for it. Elsewhere at once.
+ */
+async function readable(provider: ConnectionProvider, deadline = Date.now() + 15_000): Promise<void> {
+  if (madeInDocker.get(provider) !== 'ORACLE') return
+  const graph = provider.graphName ?? 'drivine'
+  for (;;) {
+    const session = await (provider as ConnectionProvider & Unmade).connectUnjudged!()
+    try {
+      await readOnly('ORACLE', session)
+      await session.query(new QuerySpecification().withStatement({ text: `SELECT COUNT(*) FROM ${graph}_node`, language: 'SQL' }))
+      return
+    } catch (e) {
+      if ((e as { errorNum?: unknown }).errorNum !== 1466 || Date.now() > deadline) throw e
+    } finally {
+      await session.rollbackTransaction().catch(() => undefined)
+      await session.release().catch(() => undefined)
+    }
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+}
+
+function ensureMadeInDocker(provider: ConnectionProvider): Promise<void> {
+  if (!madeInDocker.has(provider)) return Promise.resolve()
+  let ensuring = ensured.get(provider)
+  if (!ensuring) {
+    ensuring = provider.connect().then(made => made.release()).then(() => readable(provider))
+    // Tried again on the next session where it failed, as the database may not have been up yet.
+    ensuring.catch(() => ensured.delete(provider))
+    ensured.set(provider, ensuring)
+  }
+  return ensuring
 }
 
 /** Closes the provider of a connection that was removed. */
@@ -343,6 +390,7 @@ async function sqlSession(type: SqlStore, provider: ConnectionProvider, writes =
   if (type === 'SQLITE') return sqliteSession(provider, writes)
   const from = provider as ConnectionProvider & Unmade
   if (!from.connectUnjudged) throw new StatementError('This version of Drivine has no connection that makes nothing.')
+  await ensureMadeInDocker(provider)
   return from.connectUnjudged()
 }
 
@@ -401,7 +449,7 @@ async function sqliteSession(provider: ConnectionProvider, writes: boolean): Pro
     const nodes = `${graph}_node`
     const there = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?)").get(nodes)
     if (!there) {
-      throw new NoGraphError(`SQLite has no graph ${graph} in ${path}: the table ${nodes} is not there. The studio never makes it.`)
+      throw new NoGraphError(`SQLite has no graph ${graph} in ${path}: the table ${nodes} is not there. ${NO_GRAPH_NEXT}`)
     }
     if (writes) {
       db.close()
@@ -466,7 +514,7 @@ function sqlRefused(e: unknown, type: SqlStore, graph: string, writes = false): 
   // Postgres's undefined_table; Oracle's ORA-00942, a table or view that does not exist, in an ORA-06550 where the block
   // a write is could not be compiled for it; SQLite's, said in words alone.
   if (code === '42P01' || oracle === 942 || (oracle === 6550 && /\bORA-00942\b/.test(e.message)) || (sqlite === 1 && /^no such table/.test(e.message))) {
-    return new NoGraphError(`${DATABASE_NAMES[type]} has no graph ${graph} here: the tables ${graph}_node and ${graph}_edge are not there. (${e.message})`)
+    return new NoGraphError(`${DATABASE_NAMES[type]} has no graph ${graph} here: the tables ${graph}_node and ${graph}_edge are not there. ${NO_GRAPH_NEXT} (${e.message})`)
   }
   // Postgres's data exceptions: a value the statement could not take, as a regular expression that is not one.
   if (type === 'POSTGRES' && code.startsWith('22')) return new StatementError(e.message)
