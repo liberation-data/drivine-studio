@@ -103,10 +103,23 @@ function where(database: LaunchDatabase): { protocol?: string; host?: string; po
   } catch {
     return {}
   }
-  const path = decodeURIComponent(url.pathname.replace(/^\//, ''))
+  // Percent-encoded as a uri may be, and taken as it is where that is not well formed.
+  const decoded = (text: string) => {
+    try {
+      return decodeURIComponent(text)
+    } catch {
+      return text
+    }
+  }
+  const type = database.type.toUpperCase()
+  // SQLite's file is the whole path, from the root; a server's name is the path after its slash.
+  const path = decoded(type === 'SQLITE' ? url.pathname : url.pathname.replace(/^\//, ''))
+  // An IPv6 address is given in brackets to the drivers that write it into an address of their own (Bolt's,
+  // Oracle's), and bare to Postgres's and FalkorDB's, which connect to the host as it is.
+  const host = decoded(['POSTGRES', 'FALKORDB'].includes(type) ? url.hostname.replace(/^\[|\]$/g, '') : url.hostname)
   return {
     protocol: url.protocol.replace(/:$/, ''),
-    ...(url.hostname ? { host: url.hostname.replace(/^\[|\]$/g, '') } : {}),
+    ...(host ? { host } : {}),
     ...(url.port ? { port: Number(url.port) } : {}),
     ...(path ? { name: path } : {}),
   }

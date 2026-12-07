@@ -127,6 +127,22 @@ describe('POST /api/cypher, hosted on a world\'s database', () => {
     expect(vi.mocked(run)).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['MEMGRAPH', {}], ['FALKORDB', {}], ['NEPTUNE', {}], ['POSTGRES', { DATABASE_NAME: 'worlds' }],
+    ['ORACLE', { DATABASE_NAME: 'FREEPDB1' }], ['SQLITE', { DATABASE_NAME: '/data/world.db', DATABASE_HOST: '' }],
+  ] as const)('refuses a statement that writes on a read-only %s world as on Neo4j, before it is sent', async (type, more) => {
+    Object.assign(process.env, { DATABASE_TYPE: type, ...more })
+    try {
+      vi.mocked(run).mockClear()
+      const answer = await post({ connection: 'environment', statement: 'MATCH (n) SET n.x = 1', writes: true, allowWrites: true })
+      expect(answer.status).toBe(403)
+      expect((await answer.json()).error).toBe(readOnlyRefusal('World graph (read-only)'))
+      expect(vi.mocked(run)).not.toHaveBeenCalled()
+    } finally {
+      for (const key of Object.keys(more)) delete process.env[key]
+    }
+  })
+
   it('runs a statement that writes read-only, as before, where the host says the world is not read-only', async () => {
     process.env.DATABASE_READ_ONLY = 'false'
     vi.mocked(run).mockClear()

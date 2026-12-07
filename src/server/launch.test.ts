@@ -68,6 +68,18 @@ describe('settings', () => {
     expect(world({ type: 'neo4j', host: 'world', somethingNew: 1 })).not.toHaveProperty('somethingNew')
   })
 
+  it("take a uri's IPv6 host, percent-encoding and SQLite file as each store's driver needs them", () => {
+    const world = (database: Record<string, unknown>) => settings({}, { ...LAUNCHED, database: database as never })
+    // Bolt's driver writes the host into an address: bracketed. Postgres's connects to it as it is: bare.
+    expect(world({ type: 'neo4j', uri: 'bolt://[::1]:7687' })).toMatchObject({ DATABASE_HOST: '[::1]', DATABASE_PORT: '7687' })
+    expect(world({ type: 'postgres', uri: 'postgres://[::1]:5432/worlds' })).toMatchObject({ DATABASE_HOST: '::1', DATABASE_NAME: 'worlds' })
+    expect(world({ type: 'postgres', uri: 'postgres://db/my%20world' })).toMatchObject({ DATABASE_NAME: 'my world' })
+    // A path that is not well-formed percent-encoding is taken as it is, not a launch that fails.
+    expect(world({ type: 'postgres', uri: 'postgres://db/100%' })).toMatchObject({ DATABASE_HOST: 'db', DATABASE_NAME: '100%' })
+    // SQLite's file keeps its root.
+    expect(world({ type: 'sqlite', uri: 'sqlite:///data/world.db' })).toMatchObject({ DATABASE_NAME: '/data/world.db' })
+  })
+
   it('give no world connection where the launch has no database', () => {
     const { database: _, ...rest } = LAUNCHED
     expect(settings({}, rest)).not.toHaveProperty('DATABASE_TYPE')
