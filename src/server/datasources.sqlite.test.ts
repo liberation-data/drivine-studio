@@ -429,6 +429,13 @@ describe('run, on SQLite', () => {
     expect(tablesIn(file)).toEqual(['notes'])
   })
 
+  it('makes no graph on the environment\'s connection, read-only or not, which never writes', async () => {
+    const file = otherFile()
+    await expect(makeGraph(on(file, { name: 'World graph', source: 'environment' })))
+      .rejects.toThrow('World graph is the environment\'s: the studio makes no graph in its database.')
+    expect(tablesIn(file)).toEqual(['notes'])
+  })
+
   it('leaves a graph that is there already as it is, without Drivine\'s first connection, which may bring it up to date', async () => {
     const connection = on(await graphFile())
     const first = vi.spyOn(await providerFor(connection), 'connect')

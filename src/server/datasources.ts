@@ -81,7 +81,7 @@ const madeInDocker = (cache.madeInDocker ??= new WeakMap())
 
 /** What to do where a database has no graph, as one the person points the studio at may not. */
 export const NO_GRAPH_NEXT =
-  'The studio never makes a graph in a database you point it at unless you ask it to: an application using Drivine makes it when it first connects, or, on a connection that does not only read, Create the Graph, offered in Connections where its test says the graph is not there, makes it as that would. For a database to try things in, use New in Docker…, which makes its graph.'
+  'The studio never makes a graph in a database you point it at unless you ask it to: an application using Drivine makes it when it first connects, or, on a connection of your own, not the one from the environment, Create the Graph, offered in Connections where its test says the graph is not there, makes it as that would. For a database to try things in, use New in Docker…, which makes its graph.'
 const ensured = (cache.ensured ??= new WeakMap())
 /**
  * Waits until a read-only transaction can read the graph just made. Oracle refuses one (ORA-01466) a table made moments
@@ -141,6 +141,8 @@ export async function makeGraph(connection: Connection): Promise<{ graph: string
   if (!SQL_STORES.includes(type)) throw new StatementError(`The studio makes a graph only in Postgres, Oracle or SQLite, not ${DATABASE_NAMES[connection.type]}.`)
   // The environment's that only reads (hosted, the world's graph) is never written, its schema neither.
   if (connection.readOnly) throw new StatementError(`${connection.name} only reads: the studio makes no graph in its database.`)
+  // Nor the environment's where DATABASE_READ_ONLY is false (hosted, a launch's readOnly false): it never writes.
+  if (connection.source === 'environment') throw new StatementError(`${connection.name} is the environment's: the studio makes no graph in its database.`)
   // A write of the studio's own: suspend() neither closes its provider meanwhile nor says the studio may be stopped.
   return aloft(connection.id, true, async () => {
     const provider = await providerFor(connection)

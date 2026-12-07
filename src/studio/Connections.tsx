@@ -514,7 +514,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
           {ranInDocker && UNREACHABLE.test(test.message) && dockerCommand(draft).kind === 'command' && (
             <Button size="small" onClick={() => setDockerAsk(n => n + 1)}>Start It in Docker</Button>
           )}
-          {!isNew && test.noGraph && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
+          {!isNew && test.noGraph && !fixed && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
         </div>
       )}
       {fixed && editing.problem && <p className="desk-text-small studio-bad" role="alert">{editing.problem}</p>}

@@ -95,7 +95,8 @@ On Postgres and Oracle, the connection names the graph as well as the database: 
 it says when the tables are not there. The studio makes no tables in a database it is pointed at unless asked to: an
 application using Drivine makes them, as it first connects. Where a test says the graph is not there, **Create the
 Graph** makes it, with Drivine's own first connection, as that application would: a change to the database's schema,
-made whether or not the connection allows writes, and never on its own. Where the connection's user may not make
+made whether or not the connection allows writes, never on its own, and never on the environment's
+connection, which never writes. Where the connection's user may not make
 tables, or the database may only be read, it says that it made no graph. A graph that is there already is left as it is.
 
 **New in Docker…** runs a database here in Docker instead (any kind but Neptune and SQLite), with Drivine's test
