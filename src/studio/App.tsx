@@ -25,7 +25,7 @@ import { connectionWidget } from './connectionWidget'
 import { ALLOWS_WRITES, listConnections } from './database'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
-import { nativeMenus, onMac, useNativeMenus } from './nativeMenu'
+import { nativeMenuBar, nativeMenus, onMac, useNativeMenus } from './nativeMenu'
 import { useOnline } from './online'
 import type { Subject } from './model'
 
@@ -47,8 +47,9 @@ if (typeof document !== 'undefined') {
   addCommandHandler(document, StudioCommands.settings, () => desk.open('settings'))
   addCommandHandler(document, StudioCommands.connections, () => offers('connections') && desk.open('connections'))
 }
-// In the desktop app, the menus are the app's own menu bar, on any system (#134).
+// In the desktop app on a Mac, the menus are the app's own menu bar (#134); elsewhere the page draws Desk's (#162).
 const native = nativeMenus()
+const nativeBar = nativeMenuBar(native)
 
 /*
  * How small each window may be made: room for its side panel at its narrowest and for what it shows beside or below
@@ -319,13 +320,20 @@ export function App() {
     // The app's own menu: what is about the studio and how it is set up, as a Mac app keeps its Settings there.
     { id: 'studio', label: 'Drivine Studio', emphasis: true, items: [
         // Desk's About, with the Drivine cow (#156). In a browser Desk's menu bar places its own About and Settings…
-        // (menusLessAboutAndSettings); the desktop app's menu bar is these menus as they are.
+        // (menusLessAboutAndSettings), as it does in the desktop app off a Mac; on a Mac the app's menu bar is these menus
+        // as they are.
         menuAction('About Drivine Studio', () => openAbout(desk)),
         menuSeparator(),
         menuCommand('Settings…', StudioCommands.settings, { shortcut: 'mod+,' }),
         ...(offers('connections') ? [
           menuCommand('Connections…', StudioCommands.connections),
           menuAction('Reload Connections', reloadConnections),
+        ] : []),
+        // Off a Mac the desktop app has no menu bar of its own: what its app menu had, the page's has (#162).
+        ...(native && !nativeBar ? [
+          menuSeparator(),
+          ...(native.showLog ? [menuAction('Open Log File', () => native.showLog?.())] : []),
+          ...(native.quit ? [menuAction('Quit Drivine Studio', () => native.quit?.(), { shortcut: 'mod+q' })] : []),
         ] : []),
         ...(page() ? [
           menuSeparator(),
@@ -399,7 +407,7 @@ export function App() {
   const [hosted, setHosted] = useState(false)
   useEffect(() => setHosted(hostedByDesk()), [])
   const app = useMemo(() => studioApp({ hosted, open: route => desk.open('settings', route ? { route } : undefined) }), [hosted])
-  useNativeMenus(native, menus, desk, status)
+  useNativeMenus(nativeBar, menus, desk, status)
   /*
    * The connection in use as a widget on the desk too, where it shows at a glance what the windows are looking at,
    * standalone and hosted alike: a click opens Connections, which says the same in full.
@@ -478,7 +486,7 @@ export function App() {
     <DeskShell desk={desk} app={app}>
       <StudioContext.Provider value={studio}>
         <div className="studio">
-          {!native && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
+          {!nativeBar && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
           {onMac(native) && <div className="studio-window-bar" aria-hidden="true" />}
           {/* There before what it says, as a screen reader reads out only what changes in one it knows. */}

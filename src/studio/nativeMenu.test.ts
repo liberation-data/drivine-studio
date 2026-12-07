@@ -1,7 +1,7 @@
 import { DeskCommands } from '@liberation-data/desk'
 import { menuAction, menuCommand, menuHeader, menuSeparator } from '@liberation-data/desk/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { acceleratorOf, describeMenus, nativeMenus, onMac } from './nativeMenu'
+import { acceleratorOf, describeMenus, nativeMenuBar, nativeMenus, onMac } from './nativeMenu'
 
 describe('acceleratorOf', () => {
   it('writes a desk shortcut as Electron writes an accelerator', () => {
@@ -87,10 +87,18 @@ describe('the desktop app’s menus', () => {
   const bridge = (platform: string) => ({ platform, setMenus: () => {}, onMenu: () => () => {} })
   afterEach(() => vi.unstubAllGlobals())
 
-  it.each(['darwin', 'linux', 'win32'])('are the app’s one menu bar on %s, so the page draws none of its own (#134)', platform => {
+  it.each(['darwin', 'linux', 'win32'])('lend the page the app’s bridge on %s', platform => {
     const native = bridge(platform)
     vi.stubGlobal('window', { studioNative: native })
     expect(nativeMenus()).toBe(native)
+  })
+
+  it('are the app’s menu bar on a Mac alone: elsewhere the page draws Desk’s, the connection at its top right (#162)', () => {
+    const mac = bridge('darwin')
+    expect(nativeMenuBar(mac)).toBe(mac)
+    expect(nativeMenuBar(bridge('linux'))).toBeUndefined()
+    expect(nativeMenuBar(bridge('win32'))).toBeUndefined()
+    expect(nativeMenuBar(undefined)).toBeUndefined()
   })
 
   it('are none in a browser, where the page draws its own', () => {

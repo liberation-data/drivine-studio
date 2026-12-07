@@ -217,9 +217,11 @@ variables, and checks it serves as it always has.
 ## Desktop app
 
 The desktop app runs the same standalone server inside Electron and opens a window on it. Its log is
-`drivine-studio-electron.log` in the system's temporary directory (Drivine Studio ▸ Open Log File). The studio's menus
-are the app's one menu bar: at the top of the screen on a Mac, with the connection menu a menu bar extra, and the
-window's menu bar on Linux and Windows, with the connection menu its last.
+`drivine-studio-electron.log` in the system's temporary directory (Drivine Studio ▸ Open Log File). On a Mac the
+studio's menus are the app's menu bar, at the top of the screen, with the connection menu a menu bar extra. On Linux
+and Windows the window draws the studio's own menu bar, as the browser does, with the connection menu at its top right,
+and the app has none of its own: Ctrl+Q quits, Ctrl+R reloads, Ctrl+Shift+I opens the developer tools, Ctrl+0, Ctrl+=
+and Ctrl+- zoom, and F11 is full screen, as the native bar's were.
 
 ```sh
 npm run electron            # build, then open the app
