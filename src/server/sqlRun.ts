@@ -17,11 +17,8 @@ export { StatementError }
 
 /**
  * The graph the statement is for is not there yet: no tables on Postgres, Oracle or SQLite, nothing written on
- * FalkorDB.
- */
-/**
- * A graph that isn't there. `makeable` where it is one of the SQL stores' graphs, which Drivine's own first connection
- * can make in that database, once the person asks the studio to (see makeGraph).
+ * FalkorDB. `makeable` where it is one of the SQL stores' graphs, which Drivine's own first connection can make in that
+ * database, once the person asks the studio to (see makeGraph).
  */
 export class NoGraphError extends StatementError {
   constructor(message: string, readonly makeable = false) {
