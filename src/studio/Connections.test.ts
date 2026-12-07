@@ -1,8 +1,9 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { graphHelp, inputOf, MakeGraph, writesWarning } from './Connections'
-import type { StudioConnection } from './database'
+import { clashOf, graphHelp, inputOf, MakeGraph, makeInDocker, writesWarning } from './Connections'
+import type { ConnectionInput, StudioConnection } from './database'
+import type { Container, DockerStatus } from './docker'
 
 const draft = {
   name: 'Local', type: 'NEO4J' as const, host: 'localhost', port: '', user: '', password: '', clearPassword: false, database: '', graph: '',
@@ -73,5 +74,71 @@ describe('MakeGraph', () => {
     expect(offer('movies')).toContain('whether or not the connection allows writes')
     expect(offer('movies')).toContain('Create the Graph</button>')
     expect(offer()).toContain('<code>drivine_node</code>')
+  })
+})
+
+describe('clashOf', () => {
+  const status = (container: Container): DockerStatus => ({ docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null })
+  const first = { id: 'a', name: 'Postgres in Docker', type: 'POSTGRES', host: 'localhost', port: 5432, hasPassword: true, source: 'studio', madeInDocker: true } as StudioConnection
+
+  it('lets New in Docker run one where the studio has no container for it, or one it did not make', () => {
+    expect(clashOf(status({ kind: 'missing' }), 'POSTGRES', [first], '5433')).toBeNull()
+    expect(clashOf(status({ kind: 'running', ours: false, port: 5432 }), 'POSTGRES', [first], '5433')).toBeNull()
+  })
+
+  it('refuses another where the studio\'s container is there, naming the connection it is for, never to point at it or remove it', () => {
+    for (const kind of ['running', 'stopped'] as const) {
+      for (const port of ['5433', '5432']) {
+        const why = clashOf(status({ kind, ours: true, port: 5432 }), 'POSTGRES', [first], port)
+        expect(why).toBe("The studio's Postgres container is already there on port 5432, for Postgres in Docker. Use that connection, or remove its container there first.")
+        expect(why).not.toMatch(/Set Port/)
+      }
+    }
+  })
+
+  it('lets one no connection is for be used again on its own port, and says how to use or remove it on another', () => {
+    expect(clashOf(status({ kind: 'stopped', ours: true, port: 5432 }), 'POSTGRES', [], '5432')).toBeNull()
+    expect(clashOf(status({ kind: 'running', ours: true, port: 5432 }), 'POSTGRES', [{ ...first, madeInDocker: false }], '5432')).toBeNull()
+    expect(clashOf(status({ kind: 'running', ours: true, port: 5432 }), 'POSTGRES', [], '5433')).toBe(
+      "The studio's Postgres container is already there on port 5432, for no connection. Set Port to 5432 to use it again, with what it holds, or remove it in a terminal (docker rm -f drivine-postgres), and its data, to make a new one.",
+    )
+    expect(clashOf(status({ kind: 'stopped', ours: true, port: null }), 'POSTGRES', [], '5433')).toBe(
+      "The studio's Postgres container is already there, for no connection. Remove it in a terminal (docker rm -f drivine-postgres), and its data, to make a new one.",
+    )
+  })
+})
+
+describe('makeInDocker', () => {
+  const input: ConnectionInput = { name: 'Postgres in Docker 2', type: 'POSTGRES', host: 'localhost', port: 5433, user: 'drivine', password: 'drivine-test', database: 'drivine', madeInDocker: true }
+  const saved = { ...input, id: 'b', hasPassword: true, source: 'studio' } as unknown as StudioConnection
+  const first = { id: 'a', name: 'Postgres in Docker', type: 'POSTGRES', host: 'localhost', port: 5432, hasPassword: true, source: 'studio', madeInDocker: true } as StudioConnection
+  const api = (container: Container, start: () => Promise<unknown> = async () => ({ state: 'pulling' })) => {
+    const calls: string[] = []
+    const started: unknown[] = []
+    return {
+      calls, started,
+      dockerStatus: async () => (calls.push('status'), { docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null } as DockerStatus),
+      dockerAction: async (action: string, draft: unknown) => (calls.push(action), started.push(draft), start()),
+      addConnection: async (given: ConnectionInput) => (calls.push(`add ${given.name}`), saved),
+    }
+  }
+
+  it('starts the container with the very settings the connection is kept with, and keeps it once the start is under way', async () => {
+    const fake = api({ kind: 'missing' })
+    await expect(makeInDocker(input, [first], fake)).resolves.toBe(saved)
+    expect(fake.calls).toEqual(['status', 'start', 'add Postgres in Docker 2'])
+    expect(fake.started).toEqual([{ type: 'POSTGRES', host: 'localhost', port: '5433', user: 'drivine', password: 'drivine-test', database: 'drivine' }])
+  })
+
+  it('keeps nothing, and starts nothing, where the studio\'s container is there for another connection', async () => {
+    const fake = api({ kind: 'running', ours: true, port: 5432 })
+    await expect(makeInDocker(input, [first], fake)).rejects.toThrow(/for Postgres in Docker\. Use that connection/)
+    expect(fake.calls).toEqual(['status'])
+  })
+
+  it('keeps nothing where the start is refused: Docker not here, or the port taken', async () => {
+    const fake = api({ kind: 'missing' }, async () => { throw new Error('Port 5433 is in use by something else on this machine.') })
+    await expect(makeInDocker(input, [first], fake)).rejects.toThrow(/Port 5433 is in use/)
+    expect(fake.calls).toEqual(['status', 'start'])
   })
 })

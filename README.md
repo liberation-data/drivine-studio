@@ -99,7 +99,9 @@ made whether or not the connection allows writes, and never on its own. Where th
 tables, or the database may only be read, it says that it made no graph. A graph that is there already is left as it is.
 
 **New in Docker…** runs a database here in Docker instead (any kind but Neptune and SQLite), with Drivine's test
-settings, and makes the connection to it. On Postgres and Oracle, that database is the studio's own scratch one, so
+settings, and makes the connection to it once its container's start is under way; the connection's editor then shows
+how the start goes, with Start to try again. The studio runs one container of each kind, so a second database of a
+kind New in Docker already made is refused before anything is kept, naming the connection that container is for. On Postgres and Oracle, that database is the studio's own scratch one, so
 the studio makes its empty graph, with Drivine's `connect()`, before the connection's first statement: only while the
 studio's own container is running on the connection's port, and only while the connection still points where New in
 Docker made it (changing its type, host, port or database makes it an ordinary connection). A container made before
