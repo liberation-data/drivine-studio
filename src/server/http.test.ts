@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ConnectionError } from './connections'
-import { StatementError } from './datasources'
+import { NoGraphError, StatementError } from './datasources'
 import { failure, foreign } from './http'
 
 const request = (headers: Record<string, string>) => new Request('http://localhost:5187/api/cypher', { method: 'POST', headers })
@@ -61,6 +61,16 @@ describe('failure', () => {
       code: 'Memgraph.ClientError.MemgraphError.MemgraphError',
     })
     expect(await answer(memgraph)).toMatchObject({ status: 400, error: expect.stringMatching(/^The studio reads and never writes.*misaligned!$/) })
+  })
+
+  it('says of a graph that isn\'t there whether the studio can make it, so the page can offer to (#176)', async () => {
+    const body = async (e: unknown) => {
+      const response = failure(e)
+      return { status: response.status, ...((await response.json()) as object) }
+    }
+    expect(await body(new NoGraphError('Postgres has no graph drivine here.', true))).toEqual({ status: 400, error: 'Postgres has no graph drivine here.', noGraph: true })
+    // FalkorDB's empty graph is not one the studio makes.
+    expect(await body(new NoGraphError('FalkorDB has no graph g.'))).toEqual({ status: 400, error: 'FalkorDB has no graph g.' })
   })
 
   it('answers the database or the network failing as a 502, with what it said', async () => {

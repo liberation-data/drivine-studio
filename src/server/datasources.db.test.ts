@@ -6,7 +6,7 @@ import { GenericContainer, Wait } from 'testcontainers'
 import type { StartedTestContainer } from 'testcontainers'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Connection } from './connections'
-import { check, forget, NoGraphError, readRows, readSql, run, StatementError, suspend, SUSPEND_GRACE_MS } from './datasources'
+import { check, forget, makeGraph, NoGraphError, readRows, readSql, run, StatementError, suspend, SUSPEND_GRACE_MS } from './datasources'
 import * as dockerModule from './docker'
 import * as sqlCypherModule from './sqlCypher'
 
@@ -542,6 +542,34 @@ function onSqlStore(
       } finally {
         ours.mockRestore()
         for (const id of [made.id, `${made.id}-again`, pointed.id, notOurs.id]) await forget(id)
+      }
+    }, 120_000)
+
+    it('makes the graph in a database the person points it at when asked to (#176), once, with writes off', async () => {
+      const asked = { ...connection, id: `${type}-asked`, graph: 'asked_here' }
+      try {
+        await expect(run(asked, 'MATCH (n) RETURN n')).rejects.toThrow(NoGraphError)
+        await expect(makeGraph(asked)).resolves.toEqual({ graph: 'asked_here' })
+        expect((await run(asked, 'MATCH (n) RETURN count(n) AS n')).rows).toEqual(times(0))
+        // Asked again, nothing more is made, and nothing is refused.
+        await expect(makeGraph(asked)).resolves.toEqual({ graph: 'asked_here' })
+        expect((await run(asked, 'MATCH (n) RETURN count(n) AS n')).rows).toEqual(times(0))
+      } finally {
+        await forget(asked.id)
+      }
+    }, 120_000)
+
+    it('says it made no graph where the user may not make tables, rather than the database\'s error alone', async () => {
+      // A user that may connect and nothing more: Postgres gives none CREATE in the public schema since 15.
+      await container.exec(type === 'POSTGRES'
+        ? ['psql', '-U', 'studio', '-d', 'studio', '-c', "CREATE ROLE reader LOGIN PASSWORD 'reader-pass'"]
+        : ['bash', '-c', 'printf "CREATE USER reader IDENTIFIED BY \\"reader-pass\\";\\nGRANT CREATE SESSION TO reader;\\n" | sqlplus -s system/studio-test-pass@FREEPDB1'])
+      const reader = { ...connection, id: `${type}-reader`, user: 'reader', password: 'reader-pass', graph: 'reader_here' }
+      try {
+        await expect(makeGraph(reader)).rejects.toThrow(`did not make the graph reader_here: the user may not make tables in this database`)
+        await expect(run(reader, 'MATCH (n) RETURN n')).rejects.toThrow(NoGraphError)
+      } finally {
+        await forget(reader.id)
       }
     }, 120_000)
 

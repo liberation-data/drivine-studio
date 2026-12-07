@@ -1,12 +1,12 @@
 import { DatabaseRegistry, DatabaseType, QuerySpecification } from '@liberation-data/drivine'
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { check, connect, forget, NoGraphError, readRows, readSql, run, StatementError, toWrite } from './datasources'
+import { check, connect, forget, makeGraph, NoGraphError, readRows, readSql, run, StatementError, toWrite } from './datasources'
 import { readSchema } from './schema'
 import * as sqlCypherModule from './sqlCypher'
 
@@ -383,6 +383,44 @@ describe('run, on SQLite', () => {
     await expect(check(connection)).rejects.toThrow(`SQLite has no graph drivine in ${file}: the table drivine_node is not there.`)
     await expect(run(connection, 'CREATE (:Person)', {}, 1, { writes: true })).rejects.toThrow(NoGraphError)
     expect(tablesIn(file)).toEqual(['notes'])
+  })
+
+  it('says the graph it has no tables for is one it can make, when asked to', async () => {
+    const error = await check(on(otherFile())).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(NoGraphError)
+    expect((error as NoGraphError).makeable).toBe(true)
+  })
+
+  it('makes the graph when asked to (#176), with Drivine\'s first connection, whether or not the connection allows writes', async () => {
+    const file = otherFile()
+    const connection = on(file, { graph: 'movies' })
+    await expect(makeGraph(connection)).resolves.toEqual({ graph: 'movies' })
+    expect(tablesIn(file)).toEqual(expect.arrayContaining(['notes', 'movies_node', 'movies_edge']))
+    await expect(check(connection)).resolves.toMatchObject({ milliseconds: expect.any(Number) })
+    // Asked again, nothing more is made, and nothing is refused.
+    const tables = tablesIn(file)
+    await expect(makeGraph(connection)).resolves.toEqual({ graph: 'movies' })
+    expect(tablesIn(file)).toEqual(tables)
+  })
+
+  it('says where the file may only be read that it made no graph, and tries again when asked again', async () => {
+    const file = otherFile()
+    const connection = on(file)
+    chmodSync(file, 0o444)
+    try {
+      await expect(makeGraph(connection)).rejects.toThrow('SQLite did not make the graph drivine: the user may not make tables in this database, or the database may only be read.')
+      expect(tablesIn(file)).toEqual(['notes'])
+    } finally {
+      chmodSync(file, 0o644)
+    }
+    await expect(makeGraph(connection)).resolves.toEqual({ graph: 'drivine' })
+    expect(tablesIn(file)).toEqual(expect.arrayContaining(['drivine_node', 'drivine_edge']))
+  })
+
+  it('makes no file to make a graph in', async () => {
+    const file = join(dir, 'nowhere.db')
+    await expect(makeGraph(on(file))).rejects.toThrow(`There is no SQLite file at ${file}.`)
+    expect(existsSync(file)).toBe(false)
   })
 
   it('reads the graph the connection names, and says where it is another the file holds', async () => {
