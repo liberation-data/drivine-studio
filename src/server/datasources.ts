@@ -81,7 +81,7 @@ const madeInDocker = (cache.madeInDocker ??= new WeakMap())
 
 /** What to do where a database has no graph, as one the person points the studio at may not. */
 export const NO_GRAPH_NEXT =
-  'The studio never makes a graph in a database you point it at unless you ask it to: an application using Drivine makes it when it first connects, or Create the Graph, by the connection\'s test, makes it as that would. For a database to try things in, use New in Docker…, which makes its graph.'
+  'The studio never makes a graph in a database you point it at unless you ask it to: an application using Drivine makes it when it first connects, or, on a connection that does not only read, Create the Graph, offered in Connections where its test says the graph is not there, makes it as that would. For a database to try things in, use New in Docker…, which makes its graph.'
 const ensured = (cache.ensured ??= new WeakMap())
 /**
  * Waits until a read-only transaction can read the graph just made. Oracle refuses one (ORA-01466) a table made moments

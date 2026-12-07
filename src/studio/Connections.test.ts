@@ -1,5 +1,8 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { graphHelp, inputOf, writesWarning } from './Connections'
+import { graphHelp, inputOf, MakeGraph, writesWarning } from './Connections'
+import type { StudioConnection } from './database'
 
 const draft = {
   name: 'Local', type: 'NEO4J' as const, host: 'localhost', port: '', user: '', password: '', clearPassword: false, database: '', graph: '',
@@ -58,5 +61,17 @@ describe('writesWarning', () => {
   it('says a write is committed with no undo, and hosted, that the connection is the person\'s own, apart from the world\'s', () => {
     expect(writesWarning(false)).toBe('Statements run in the Cypher window on this connection will change the database. Each is committed as it runs, and there is no undo.')
     expect(writesWarning(true)).toBe(`${writesWarning(false)} This is your own connection, apart from the world's, which only reads: what it writes is at your own risk.`)
+  })
+})
+
+describe('MakeGraph', () => {
+  const offer = (graph?: string) =>
+    renderToStaticMarkup(createElement(MakeGraph, { connection: { id: 'pg', name: 'PG', type: 'POSTGRES', graph } as StudioConnection, onMade: () => undefined }))
+
+  it('says it is a schema write that adds the graph\'s tables, whether or not the connection allows writes (#176)', () => {
+    expect(offer('movies')).toContain('<code>movies_node</code> and <code>movies_edge</code>')
+    expect(offer('movies')).toContain('whether or not the connection allows writes')
+    expect(offer('movies')).toContain('Create the Graph</button>')
+    expect(offer()).toContain('<code>drivine_node</code>')
   })
 })
