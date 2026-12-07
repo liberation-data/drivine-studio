@@ -629,9 +629,14 @@ test('says what it is in About, with the Drivine cow, the studio’s version and
   // Desk draws the app's mark as decoration, apart from the words about it.
   const cow = about.locator('.studio-about-cow')
   await expect(cow).toBeVisible()
-  expect(await cow.boundingBox()).toMatchObject({ width: 96, height: 96 })
-  // Drawn: its mask, the cow, was found under the page's own path.
-  expect(await cow.evaluate(e => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).toMatch(/cow[^/]*\.png/)
+  expect(await cow.boundingBox()).toMatchObject({ width: 112, height: 112 })
+  // Desk's frame for the icon holds the whole tile, so it sits centred over the name, not spilling past the frame.
+  expect(await about.locator('.desk-about-icon').boundingBox()).toEqual(await cow.boundingBox())
+  // The white cow over the water, as the app's icon has it: each found under the page's own path.
+  const after = (property: string) => cow.evaluate((e, p) => getComputedStyle(e, '::after').getPropertyValue(p), property)
+  expect((await after('mask-image')) || (await after('-webkit-mask-image'))).toMatch(/cow[^/]*\.png/)
+  expect(await after('background-color')).toBe('rgb(255, 255, 255)')
+  expect(await cow.evaluate(e => getComputedStyle(e).backgroundImage)).toMatch(/ocean[^/]*\.jpg/)
   // The studio's version, then Drivine's, each as the build read it.
   const facts = about.getByRole('region', { name: 'Facts' })
   await expect(facts.getByRole('term')).toHaveText(['Drivine Studio', 'Drivine'])
