@@ -194,8 +194,8 @@ export interface Refusal {
 /**
  * What the studio does with each request before any route sees it (proxy.ts): nothing, run on its own. Hosted, the
  * Host must be the registered origin's `host:port`, against DNS rebinding and other ports; an Origin, where one is
- * sent, must be the registered origin; and every /api route needs the session cookie, any copy of it good. The page,
- * and /desk/session, which gives the cookie, need none. Hosted mode half set up refuses everything.
+ * sent, must be the registered origin; and every /api route, and /_next/image, needs the session cookie, any copy of
+ * it good. The page, and /desk/session, which gives the cookie, need none. Hosted mode half set up refuses everything.
  */
 export function gate(request: Arriving, env: Env = settings()): Refusal | undefined {
   let hosted: Hosted | undefined
@@ -216,7 +216,7 @@ export function gate(request: Arriving, env: Env = settings()): Refusal | undefi
 }
 
 /**
- * Whether a path may reach an /api route, however it is spelt. Next routes on the path it is given, and today never
+ * Whether a path may reach an /api route, however it is spelt, as /_next/image may, through what it fetches. Next routes on the path it is given, and today never
  * sends `/%61pi/…`, `/API/…` or `/x/../api/…` to an /api route without first resolving it to `/api/…`, which the gate
  * sees; but the gate doesn't rely on that. It decodes the path once, collapses repeated slashes, resolves `.` and `..`
  * and ignores case before it matches, and takes a path it can't read plainly, or that hides a slash or backslash in
@@ -237,5 +237,8 @@ export function underApi(path: string): boolean {
     if (segment === '..') segments.pop()
     else segments.push(segment)
   }
-  return segments[0]?.toLowerCase() === 'api'
+  const [first, second] = segments.map(segment => segment.toLowerCase())
+  // Next's image optimizer, which fetches the path it is given from the studio itself: the studio draws no next/image,
+  // so nothing of its own needs it, and gated as /api it can never be a way round the cookie.
+  return first === 'api' || (first === '_next' && second === 'image')
 }

@@ -180,6 +180,8 @@ describe.skipIf(!BUILT)('the built server.js, hosted by DESK_* in its environmen
 
   it('refuses /api without the session cookie', async () => {
     expect((await ask('127.0.0.1', server.port, { path: '/api/connections' })).status).toBe(401)
+    // And Next's image optimizer, which would fetch an /api path from the studio itself.
+    expect((await ask('127.0.0.1', server.port, { path: '/_next/image?url=%2Fapi%2Fconnections&w=64&q=75' })).status).toBe(401)
   })
 
   it('refuses a Host other than the registered origin\'s', async () => {
