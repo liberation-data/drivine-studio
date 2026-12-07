@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Connection as DrivineConnection, ConnectionProvider } from '@liberation-data/drivine'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { boltParameters, falkorCounts, forget, guarded, NoGraphError, providerFor, readSql, run, StatementError, suspend, writing } from './datasources'
+import { boltParameters, falkorCounts, forget, guarded, NoGraphError, providerFor, readRows, readSql, run, StatementError, suspend } from './datasources'
 import type { Flight } from './datasources'
 
 describe('run', () => {
@@ -603,6 +603,24 @@ describe('connecting a result’s nodes', () => {
   })
 })
 
+/** The flights under way, which every route shares (see datasources.ts). */
+const registry = () => (globalThis as unknown as { drivineStudioFlights: { flights: Set<Flight>; landed: Set<() => void> } }).drivineStudioFlights
+
+/** A write under way on the connection, as a statement run to write has one, until `finish` lands it. */
+function writing(connection: string): { finish: () => void } {
+  const flight: Flight = { connection, writes: true, cancels: new Set(), cancelled: false, ended: Promise.resolve() }
+  registry().flights.add(flight)
+  return {
+    finish: () => {
+      registry().flights.delete(flight)
+      for (const landed of registry().landed) landed()
+    },
+  }
+}
+
+/** A write that fails, as one on a host that isn't there does once it tries to connect. */
+const failedWrite = (connection: Connection) => readRows(connection, 'CREATE (:Cat)', {}, 1, value => value, { writes: true })
+
 describe('suspend', () => {
   const connection = (id: string): Connection =>
     ({ id, name: id, type: 'POSTGRES', host: 'nowhere.invalid', user: 'u', password: 'p', database: 'db', source: 'studio' })
@@ -630,8 +648,7 @@ describe('suspend', () => {
     const other = await providerFor(connection('suspend-other'))
     const writerEnded = vi.spyOn(writer, 'end')
     const otherEnded = vi.spyOn(other, 'end')
-    let finish!: () => void
-    const write = writing('suspend-writer', () => new Promise<void>(resolve => (finish = resolve)))
+    const write = writing('suspend-writer')
     expect(await suspend({ grace: 10 })).toEqual({ stoppable: false })
     expect(writerEnded).not.toHaveBeenCalled()
     expect(otherEnded).toHaveBeenCalled()
@@ -641,8 +658,7 @@ describe('suspend', () => {
     const later = suspend({ untilWritten: true, grace: 10 }).then(it => ((answered = true), it))
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(answered).toBe(false)
-    finish()
-    await write
+    write.finish()
     expect(await later).toEqual({ stoppable: true })
     expect(writerEnded).toHaveBeenCalled()
   })
@@ -650,13 +666,11 @@ describe('suspend', () => {
   it('leaves alone the connection of a write begun while it waits, and says the studio cannot be stopped', async () => {
     const writer = await providerFor(connection('suspend-late-writer'))
     const writerEnded = vi.spyOn(writer, 'end')
-    let finish!: () => void
     const suspending = suspend({ grace: 10 })
-    const write = writing('suspend-late-writer', () => new Promise<void>(resolve => (finish = resolve)))
+    const write = writing('suspend-late-writer')
     expect(await suspending).toEqual({ stoppable: false })
     expect(writerEnded).not.toHaveBeenCalled()
-    finish()
-    await write
+    write.finish()
     await forget('suspend-late-writer')
   })
 
@@ -664,7 +678,7 @@ describe('suspend', () => {
     const reader = await providerFor(connection('suspend-cancel'))
     const said: string[] = []
     vi.spyOn(reader, 'end').mockImplementation(async () => void said.push('closed'))
-    const flights = (globalThis as unknown as { drivineStudioFlights: { flights: Set<Flight> } }).drivineStudioFlights.flights
+    const flights = registry().flights
     const flight = (writes: boolean): Flight =>
       ({ connection: writes ? 'suspend-cancel-writer' : 'suspend-cancel', writes, cancels: new Set([async () => void said.push(writes ? 'write cancelled' : 'read cancelled')]), cancelled: false, ended: Promise.resolve() })
     const read = flight(false)
@@ -682,7 +696,8 @@ describe('suspend', () => {
   })
 
   it('counts a write that failed as ended', async () => {
-    await expect(writing('suspend-failed', () => Promise.reject(new Error('no')))).rejects.toThrow('no')
+    await expect(failedWrite(connection('suspend-failed'))).rejects.toThrow()
+    await forget('suspend-failed')
     expect(await suspend({ untilWritten: true, grace: 10 })).toEqual({ stoppable: true })
   })
 })
@@ -694,7 +709,7 @@ describe('a read suspend() cancelled', () => {
     const reading = readSql(connection, 'SELECT 1')
     await suspend({ grace: 10 })
     await expect(reading).rejects.toThrow('The studio was suspended')
-    await expect(writing('suspend-read', () => Promise.reject(new Error('the write failed')))).rejects.toThrow('the write failed')
+    await expect(failedWrite(connection)).rejects.not.toThrow('The studio was suspended')
   }, 30_000)
 })
 

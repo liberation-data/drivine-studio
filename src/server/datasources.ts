@@ -138,12 +138,6 @@ async function aloft<T>(connection: string, writes: boolean, work: (flight: Flig
   }
 }
 
-/**
- * Runs work of the studio's own that writes, not through `run`, as loading Graph Bench's data does: suspend() leaves
- * its connection alone, and says the studio can't be stopped, until it ends.
- */
-export const writing = <T>(connection: string, work: () => Promise<T>): Promise<T> => aloft(connection, true, () => work())
-
 /** How long suspend() waits for the providers to close before it answers. */
 export const SUSPEND_GRACE_MS = 1000
 

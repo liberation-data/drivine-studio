@@ -16,7 +16,7 @@ const { ran } = vi.hoisted(() => ({
 }))
 vi.mock('../../../../../server/datasources', async original => {
   const real = await original<typeof import('../../../../../server/datasources')>()
-  return { ...real, providerFor: ran('providerFor'), run: ran('run'), readRows: ran('readRows'), readSql: ran('readSql'), writing: ran('writing') }
+  return { ...real, providerFor: ran('providerFor'), run: ran('run'), readRows: ran('readRows'), readSql: ran('readSql') }
 })
 vi.mock('../../../../../server/sqlRun', async original => {
   const real = await original<typeof import('../../../../../server/sqlRun')>()
@@ -94,7 +94,7 @@ describe('POST /api/cypher/sql/compare', () => {
     for (const statement of ['CREATE (:Cat {name: "Tom"})', 'MATCH (n) DETACH DELETE n', 'UNWIND range(1, 100000000) AS x RETURN count(x) AS n']) {
       expect((await post({ connection: pg.id, statement })).status).toBe(200)
     }
-    for (const fn of [datasources.providerFor, datasources.run, datasources.readRows, datasources.readSql, datasources.writing, sqlRun.runSqlCypher]) {
+    for (const fn of [datasources.providerFor, datasources.run, datasources.readRows, datasources.readSql, sqlRun.runSqlCypher]) {
       expect(fn).not.toHaveBeenCalled()
     }
   })
