@@ -109,11 +109,16 @@ describe('the connections endpoints', () => {
         read.close()
       }
     }
-    for (const readOnly of ['false', 'true']) {
+    // Each guard on its own: allowing writes, it is refused as the environment's; read-only, as one that only reads.
+    const refusals = {
+      false: 'From the environment is the environment\'s: the studio makes no graph in its database.',
+      true: 'From the environment (read-only) only reads: the studio makes no graph in its database.',
+    }
+    for (const [readOnly, error] of Object.entries(refusals)) {
       Object.assign(process.env, { DATABASE_TYPE: 'SQLITE', DATABASE_NAME: file, DATABASE_READ_ONLY: readOnly })
       const made = await MAKE_GRAPH(request('POST', '/environment/graph'), context('environment'))
       expect(made.status).toBe(400)
-      expect(((await made.json()) as { error: string }).error).toMatch(/the studio makes no graph in its database\.$/)
+      expect(await made.json()).toEqual({ error })
       // Asked from another site, it is refused before anything else.
       expect((await MAKE_GRAPH(request('POST', '/environment/graph', undefined, { origin: 'https://example.com' }), context('environment'))).status).toBe(403)
       expect(tables()).toEqual(['notes'])
