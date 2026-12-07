@@ -1,14 +1,16 @@
 import { spawn } from 'node:child_process'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { request } from 'node:http'
 import type { IncomingHttpHeaders } from 'node:http'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import config from '../../next.config'
 import { hostToken, newSecret, WORKSPACE } from './fixtures/hosted'
 
 /*
@@ -46,11 +48,14 @@ interface Server {
   stop(): Promise<void>
 }
 
-/** server.js as main.cjs and a host start it: from its directory, with the environment given and a home of its own. */
-async function start(env: Record<string, string>, port?: number): Promise<Server> {
+/**
+ * server.js as main.cjs and a host start it: from its directory, with the environment given and a home of its own, and
+ * any arguments for node before it.
+ */
+async function start(env: Record<string, string>, port?: number, node: readonly string[] = []): Promise<Server> {
   const home = mkdtempSync(join(tmpdir(), 'studio-standalone-'))
   const listen = port ?? await freePort()
-  const child = spawn(process.execPath, ['server.js'], {
+  const child = spawn(process.execPath, [...node, 'server.js'], {
     cwd: STANDALONE,
     stdio: 'pipe',
     env: { PATH: process.env.PATH ?? '', HOME: home, DRIVINE_STUDIO_HOME: join(home, 'studio'), NODE_ENV: 'production', NEXT_TELEMETRY_DISABLED: '1', PORT: String(listen), ...env },
@@ -242,6 +247,73 @@ describe.skipIf(!BUILT)('the built server.js, hosted by DESK_* set wrong', () =>
       expect(server.output()).not.toContain(secret)
     } finally {
       await server.stop()
+    }
+  }, SLOW)
+})
+
+/*
+ * As a Desk host's runtime takes it: regular files only. Turbopack reaches each of the server's external packages
+ * through a symlinked alias, which the build puts back by name (scripts/standalone-externals.cjs); each package must
+ * still be one module, as neo4j-driver's Driver and Drivine's registry are held once.
+ */
+describe.skipIf(!BUILT)('the built server.js, as packaged', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)]))
+  const external = (config.serverExternalPackages ?? []).map(name => name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|')
+  const alias = new RegExp(`(${external})-[0-9a-f]{16}(?=["'\`/])`)
+
+  it('holds no symlinks, and names none of the aliases it had', () => {
+    const files = walk(STANDALONE)
+    expect(files.filter(file => lstatSync(file).isSymbolicLink()).map(file => relative(STANDALONE, file))).toEqual([])
+    const own = files.filter(file => /\.((c|m)?js|json)$/.test(file) && !relative(STANDALONE, file).split(sep).includes('node_modules'))
+    expect(own.filter(file => alias.test(readFileSync(file, 'utf8'))).map(file => relative(STANDALONE, file))).toEqual([])
+  })
+
+  it('loads each of neo4j-driver, Drivine and its compiler once, from its own node_modules, hosted, as it connects and runs', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'studio-single-'))
+    // Every module file node compiles, as it compiles it: a package loaded twice is two files, or one file twice.
+    const probe = join(dir, 'probe.cjs')
+    const loaded = join(dir, 'loaded.txt')
+    writeFileSync(probe, [
+      "const fs = require('node:fs')",
+      "const Module = require('node:module')",
+      'const compile = Module.prototype._compile',
+      'Module.prototype._compile = function (content, filename) {',
+      '  if (/[\\\\/](neo4j-driver[\\\\/]lib[\\\\/]index\\.js|@liberation-data[\\\\/]drivine[\\\\/]index\\.js|@liberation-data[\\\\/]drivine-cypher-compiler[\\\\/]index\\.cjs)$/.test(filename)) fs.appendFileSync(process.env.PROBE_OUT, filename + "\\n")',
+      '  return compile.call(this, content, filename)',
+      '}',
+    ].join('\n'))
+    const file = join(dir, 'world.db')
+    new DatabaseSync(file).close()
+    const secret = newSecret()
+    const port = await freePort()
+    const origin = `http://127.0.0.1:${port}`
+    const server = await start({ DESK_SESSION_SECRET: secret, DESK_WORKSPACE_ID: WORKSPACE, DESK_ORIGIN: origin, HOSTNAME: '127.0.0.1', PROBE_OUT: loaded }, port, ['--require', probe])
+    try {
+      await ready(server)
+      const signedIn = await ask('127.0.0.1', port, { method: 'POST', path: '/desk/session', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ token: hostToken(secret, { o: origin }) }) })
+      const cookie = String(signedIn.headers['set-cookie']).split(';')[0] as string
+      const post = (path: string, body: unknown) =>
+        ask('127.0.0.1', port, { method: 'POST', path, headers: { origin, cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      const added = await post('/api/connections', { name: 'World', type: 'SQLITE', host: '', database: file, allowWrites: true })
+      const { id } = JSON.parse(added.body) as { id: string }
+      expect((await post(`/api/connections/${id}/graph`, {})).status).toBe(200)
+      expect((await post('/api/cypher', { connection: id, statement: "CREATE (:Person {name: 'Ada'}) RETURN 1 AS one", writes: true })).status).toBe(200)
+      const read = await post('/api/cypher', { connection: id, statement: 'MATCH (p:Person) RETURN p.name AS name' })
+      expect(JSON.parse(read.body)).toMatchObject({ rows: [[{ kind: 'value', value: 'Ada' }]] })
+      expect((await post('/api/cypher/sql', { connection: id, statement: 'MATCH (p:Person) RETURN p' })).status).toBe(200)
+      // Neo4j's driver, as a connection to nothing listening tries it.
+      const neo4j = JSON.parse((await post('/api/connections', { name: 'Nothing', type: 'NEO4J', host: '127.0.0.1', port: 1, user: 'neo4j', password: 'x' })).body) as { id: string }
+      expect((await post(`/api/connections/${neo4j.id}/test`, {})).status).toBe(502)
+      const files = readFileSync(loaded, 'utf8').trim().split('\n')
+      expect(files.sort()).toEqual([
+        join(STANDALONE, 'node_modules', '@liberation-data', 'drivine', 'index.js'),
+        join(STANDALONE, 'node_modules', '@liberation-data', 'drivine-cypher-compiler', 'index.cjs'),
+        join(STANDALONE, 'node_modules', 'neo4j-driver', 'lib', 'index.js'),
+      ].sort())
+    } finally {
+      await server.stop()
+      rmSync(dir, { recursive: true, force: true })
     }
   }, SLOW)
 })

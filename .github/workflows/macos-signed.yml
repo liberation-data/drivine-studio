@@ -138,6 +138,20 @@ jobs:
           find "$APP/Contents/Resources/app" -name '*.node' -exec file {} + | sed "s|$APP/Contents/Resources/app/||"
           ELECTRON_RUN_AS_NODE=1 "$APP/Contents/MacOS/Drivine Studio" scripts/check-native-modules.cjs "$modules" node_modules
 
+      # A Desk host's runtime takes regular files only: the app's server, and the
+      # zip's copy of it, must hold no symlink (Turbopack's aliases for the
+      # server's external packages are put back by name at build time). The app's
+      # frameworks keep theirs: only the server is checked.
+      - name: Check the packaged server has no symlinks
+        run: |
+          set -euo pipefail
+          APP="$(ls -d dist/mac*/*.app | head -n 1)"
+          links=$(find "$APP/Contents/Resources/app/.next/standalone" -type l)
+          [ -z "$links" ] || { echo "::error::symlinks in the app's server:"; echo "$links"; exit 1; }
+          zipped=$(zipinfo dist/*.zip | awk '$1 ~ /^l/ && /\.next\/standalone\//')
+          [ -z "$zipped" ] || { echo "::error::symlinks in the zip's server:"; echo "$zipped"; exit 1; }
+          echo "No symlinks in the app's server, unpacked or in the zip."
+
       - name: Upload signed artifacts
         uses: actions/upload-artifact@v4
         with:
