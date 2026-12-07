@@ -114,7 +114,7 @@ jobs:
 
       # The launcher's icon: each package puts the icon in the hicolor theme at the
       # sizes a desktop looks for, under the name its .desktop file gives. A
-      # 1024px icon alone, which is what a single build/icon.png gives, is found
+      # 1024px icon alone, which is what a single build/icon-1024.png gives, is found
       # by no launcher or taskbar (#133).
       - name: Check the launcher icon in the packages
         run: |
