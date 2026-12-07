@@ -191,8 +191,7 @@ function setMenu(win = null, studioMenus = []) {
     ...(isMac ? [{
       label: app.getName(),
       submenu: [
-        { role: 'about' },
-        { type: 'separator' },
+        // About is the page's, Desk's with the Drivine cow (#156), first among the app's menu items.
         ...(appMenu ? [...studioItems(win, appMenu.items), { type: 'separator' }] : []),
         { label: 'Open Log File', click: () => shell.showItemInFolder(logPath) },
         { type: 'separator' },

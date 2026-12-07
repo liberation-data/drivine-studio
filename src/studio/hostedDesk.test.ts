@@ -9,7 +9,7 @@ const LABELS = { about: 'About Drivine Studio', settings: 'Settings…' }
 describe('studioApp', () => {
   it('names the studio, and lists its own Settings sections but Appearance, which the host’s theme has, for its own window to draw', () => {
     const open = vi.fn()
-    const app = studioApp({ open })
+    const app = studioApp({ open, hosted: true })
     expect(app.name).toBe('Drivine Studio')
     expect(app.settings?.sections?.map(s => [s.id, s.title, s.content])).toEqual([['icons', 'Icons', null]])
     app.settings?.open?.('icons')
@@ -17,11 +17,11 @@ describe('studioApp', () => {
   })
 
   it("wears the host's theme, as an app beside the primary", () => {
-    expect(studioApp({ open: () => undefined }).themeFromHost).toBe(true)
+    expect(studioApp({ open: () => undefined, hosted: true }).themeFromHost).toBe(true)
   })
 
   it('links to Drivine and to its source', () => {
-    expect(studioApp({ open: () => undefined }).links?.map(l => l.url)).toEqual(['https://drivine.org/', 'https://github.com/liberation-data/drivine-studio'])
+    expect(studioApp({ open: () => undefined, hosted: true }).links?.map(l => l.url)).toEqual(['https://drivine.org/', 'https://github.com/liberation-data/drivine-studio'])
   })
 
   it("says the studio's version and Drivine's for a bug report", () => {
@@ -95,5 +95,18 @@ describe('the Settings sections, hosted', () => {
   it('opens on the first section there is, where none was used last', () => {
     expect(remembered(sectionsOf(true))).toBe('icons')
     expect(remembered()).toBe('appearance')
+  })
+})
+
+describe('studioApp on its own', () => {
+  const app = studioApp({ open: () => undefined, hosted: false })
+
+  it('has the Drivine cow for About to draw (#156)', () => {
+    expect((app.icon as { props: { className: string; 'aria-label': string } }).props).toMatchObject({ className: 'studio-about-cow', 'aria-label': 'The Drivine cow' })
+  })
+
+  it('keeps Appearance among its Settings, and its own theme', () => {
+    expect(app.settings?.sections?.map(s => s.id)).toEqual(sectionsOf(false))
+    expect(app.themeFromHost).toBeUndefined()
   })
 })

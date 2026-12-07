@@ -571,3 +571,18 @@ test.describe('hosted by a Desk host', () => {
     expect(await page.evaluate(() => 'sentToHost' in globalThis)).toBe(false)
   })
 })
+
+test('says what it is in About, with the Drivine cow, the studio’s version and Drivine’s (#156)', async ({ studio: page }, info) => {
+  await menu(page, 'Drivine Studio', 'About Drivine Studio')
+  const about = page.getByRole('region', { name: 'About Drivine Studio' })
+  // Desk draws the app's mark as decoration, apart from the words about it.
+  const cow = about.locator('.studio-about-cow')
+  await expect(cow).toBeVisible()
+  expect(await cow.boundingBox()).toMatchObject({ width: 96, height: 96 })
+  // Drawn: its mask, the cow, was found under the page's own path.
+  expect(await cow.evaluate(e => getComputedStyle(e).maskImage || getComputedStyle(e).webkitMaskImage)).toMatch(/cow[^/]*\.png/)
+  const facts = about.getByRole('region', { name: 'Facts' })
+  await expect(facts).toContainText('Drivine Studio')
+  await expect(facts).toContainText('Drivine')
+  await info.attach('about', { body: await page.getByRole('region', { name: 'About', exact: true }).screenshot(), contentType: 'image/png' })
+})
