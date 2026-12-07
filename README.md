@@ -275,7 +275,8 @@ The server refuses to start where only some of these are set, or where it would 
   against the secret, by desk's `checkToken`.
 - **Every `/api` route needs that cookie** (any copy of it, where a request carries more than one). Every request's
   Host must be the registered origin's, port included, and an Origin, where one is sent, must be that origin.
-- **Every response is attested** (desk's README, "A hosted app's backend"): a request whose Host isn't the studio's
+- **Every response is attested** where `desk-server.cjs` started it (from the environment, it attests nothing; desk's
+  README, "A hosted app's backend"): a request whose Host isn't the studio's
   own, or that has a foreign Origin and isn't a GET, HEAD or OPTIONS, is refused with a 403; otherwise, where it
   carries one good `X-Desk-Challenge` made with the launch's secret, its response carries the answer in
   `X-Desk-Attestation`, with `Cache-Control: no-store`, whatever Next writes after (`desk-attest.cjs`). The checks
