@@ -655,7 +655,8 @@ function RunInDocker({ draft, connectionId, passwordKept, onFill, ask }: {
       ) : (
         <div className="studio-form">
           <p className="desk-text-small desk-text-muted">
-            The studio runs this {DATABASE_NAMES[draft.type]} here in Docker, as Drivine&apos;s own tests do, and made its empty graph.
+            The studio runs this {DATABASE_NAMES[draft.type]} here in Docker, as Drivine&apos;s own tests do
+            {draft.type === 'POSTGRES' || draft.type === 'ORACLE' ? ', and makes its empty graph.' : '.'}
           </p>
           {here?.docker.kind === 'absent' && <p className="desk-text-small studio-warn" role="note">{here.docker.why}</p>}
           {here?.docker.kind === 'ready' && container && (
