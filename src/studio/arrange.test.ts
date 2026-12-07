@@ -64,7 +64,7 @@ describe('the first layout of a small graph', () => {
     layout.run()
     expect(done).toBe(false)
     await end
-    // At one tick a frame, cola's default and what it falls back to for an option it doesn't know, this ring takes ~90.
+    // At one tick a frame, cola's default and what it falls back to for an option it doesn't know, this seeded ring takes 117.
     expect(frames).toBeLessThan(20)
     core.destroy()
   }))
