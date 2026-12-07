@@ -1,14 +1,14 @@
 import { addCommandHandler, createDesk, DeskCommands } from '@liberation-data/desk'
 import type { WindowLimits } from '@liberation-data/desk'
 import {
-  Button, DeskShell, Desktop, Dock, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, widgetMenuItems, windowMenuItems,
+  Button, DeskShell, Desktop, Dock, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
+  widgetMenuItems, windowMenuItems,
 } from '@liberation-data/desk/react'
 import type { Drag } from '@liberation-data/desk/react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { loadCatalog } from './api'
 import type { Catalog } from './api'
-import { About } from './About'
 import { offers, page } from './backend'
 import { Canvas } from './Canvas'
 import { Catalogue } from './Catalogue'
@@ -17,7 +17,7 @@ import { Cypher } from './Cypher'
 import { Bench } from './Bench'
 import { Files, QueryIcon } from './Files'
 import { Settings } from './Settings'
-import { hostedByDesk, hostedDock, hostedMenus, studioApp, useDockImages, withImages } from './hostedDesk'
+import { hostedByDesk, dockWithDesksSettings, menusLessAboutAndSettings, studioApp, useDockImages, withImages } from './hostedDesk'
 import { appearance, applyAppearance } from './appearance'
 import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
@@ -63,7 +63,6 @@ const LIMITS: Record<string, WindowLimits> = {
   settings: { minWidth: 760, minHeight: 400 },
   files: { minWidth: 640, minHeight: 360 },
   bench: { minWidth: 720, minHeight: 360 },
-  about: { minWidth: 280, minHeight: 160 },
 }
 
 /**
@@ -127,7 +126,8 @@ export function infoOf(id: string, connection: StudioConnection | null, hosted: 
   return null
 }
 
-const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', bench: 'Bench', connections: 'Connections', settings: 'Settings', about: 'About Drivine Studio' }
+// About is Desk's panel, which its title bar names 'About' (appWindowTitle); the Window menu names it the same.
+const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', bench: 'Bench', connections: 'Connections', settings: 'Settings', about: 'About' }
 const title = (id: string) => TITLES[id] ?? id
 
 /** A saved query as the Cypher window knows the one it holds. */
@@ -198,7 +198,6 @@ function renderWindow(id: string): ReactNode {
   if (id === 'settings') return <Settings />
   if (id === 'files') return <Files />
   if (id === 'bench') return <Bench />
-  if (id === 'about') return <About />
   return null
 }
 
@@ -327,8 +326,10 @@ export function App() {
   const menus = useMemo(() => [
     // The app's own menu: what is about the studio and how it is set up, as a Mac app keeps its Settings there.
     { id: 'studio', label: 'Drivine Studio', emphasis: true, items: [
-        // The desktop app on a Mac has an About of its own, above these.
-        ...(onMac(native) ? [] : [menuAction('About Drivine Studio', () => desk.open('about')), menuSeparator()]),
+        // Desk's About, with the Drivine cow (#156). In a browser Desk's menu bar places its own About and Settings…
+        // (menusLessAboutAndSettings); the desktop app's menu bar is these menus as they are.
+        menuAction('About Drivine Studio', () => openAbout(desk)),
+        menuSeparator(),
         menuCommand('Settings…', StudioCommands.settings, { shortcut: 'mod+,' }),
         ...(offers('connections') ? [
           menuCommand('Connections…', StudioCommands.connections),
@@ -398,6 +399,14 @@ export function App() {
       ...(offers('connections') ? [menuAction('Connections…', () => desk.open('connections'))] : []),
     ],
   }], [connections, connection, chooseConnection, up])
+  /*
+   * The studio declares itself to Desk, which draws About (the Drivine cow, #156) and places About and Settings… in the
+   * app menu and the dock, on its own as when hosted. Hosted by a Desk host, the host draws the one menu bar and dock,
+   * and has the one Settings and About. Read after the first render, as the server renders the page unhosted.
+   */
+  const [hosted, setHosted] = useState(false)
+  useEffect(() => setHosted(hostedByDesk()), [])
+  const app = useMemo(() => studioApp({ hosted, open: route => desk.open('settings', route ? { route } : undefined) }), [hosted])
   useNativeMenus(native, menus, desk, status)
   /*
    * The connection in use as a widget on the desk too, where it shows at a glance what the windows are looking at,
@@ -447,23 +456,10 @@ export function App() {
       ],
     })),
   ], [kept, openKept])
-  /*
-   * Hosted by a Desk host, the host draws the one menu bar and dock, and has the one Settings and About: the studio
-   * declares itself, its dock goes with pictures, and its menu leaves out About and Settings…. Read after the first
-   * render, as the server renders the page unhosted.
-   */
-  const [hosted, setHosted] = useState(false)
-  useEffect(() => setHosted(hostedByDesk()), [])
-  const declared = useMemo(
-    () => (hosted ? { app: studioApp({ open: route => desk.open('settings', route ? { route } : undefined) }) } : {}),
-    [hosted],
-  )
   const images = useDockImages(DOCK_ICONS, hosted)
-  const shownDock = useMemo(() => (hosted ? withImages(hostedDock(dock), images) : dock), [hosted, dock, images])
-  const shownMenus = useMemo(
-    () => (hosted ? hostedMenus(menus, { about: 'About Drivine Studio', settings: 'Settings…' }) : menus),
-    [hosted, menus],
-  )
+  // Desk's gear stands in the dock for the studio's Settings, on its own as when hosted.
+  const shownDock = useMemo(() => (hosted ? withImages(dockWithDesksSettings(dock), images) : dockWithDesksSettings(dock)), [hosted, dock, images])
+  const shownMenus = useMemo(() => menusLessAboutAndSettings(menus, { about: 'About Drivine Studio', settings: 'Settings…' }), [menus])
 
   const pins = useMemo(() => ({
     accepts: QUERY_DRAG,
@@ -487,7 +483,7 @@ export function App() {
   }), [])
 
   return (
-    <DeskShell desk={desk} {...declared}>
+    <DeskShell desk={desk} app={app}>
       <StudioContext.Provider value={studio}>
         <div className="studio">
           {!native && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}

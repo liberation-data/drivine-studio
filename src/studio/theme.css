@@ -104,6 +104,11 @@
   display: block; width: 20px; height: 20px; margin-inline-end: 2px; background: var(--desk-ink);
   mask: url('/desk/cow.png') center / contain no-repeat; -webkit-mask: url('/desk/cow.png') center / contain no-repeat;
 }
+/* The Drivine cow, the centrepiece of About (#156): the same mark, at the size it was drawn, in the theme's accent. */
+.studio-about-cow {
+  display: block; width: 96px; height: 96px; background: var(--desk-accent);
+  mask: url('/desk/cow.png') center / contain no-repeat; -webkit-mask: url('/desk/cow.png') center / contain no-repeat;
+}
 
 /* The connection in use, at the end of the menu bar: a database's drum, then its name. */
 .studio-connection-menu { display: inline-flex; align-items: center; gap: 6px; }

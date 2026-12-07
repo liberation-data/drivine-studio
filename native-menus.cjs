@@ -89,7 +89,7 @@ function menuTemplate({ platform, name, menus, items, showLog }) {
     {
       label: name,
       submenu: [
-        ...(isMac ? [{ role: 'about' }, { type: 'separator' }] : []),
+        // About is the page's, Desk's with the Drivine cow (#156), first among the app's own items, on a Mac too.
         ...(appMenu ? [...items(appMenu.items), { type: 'separator' }] : []),
         { label: 'Open Log File', click: showLog },
         { type: 'separator' },

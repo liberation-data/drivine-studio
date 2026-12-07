@@ -13,15 +13,20 @@
  *   each is drawn into a PNG here, in the ink the studio's own dock would give it.
  * - The menus, less About and Settings…, which the host's frame has once for every app.
  *
- * Unhosted, in a browser or the desktop app, none of this applies: the studio keeps its own About and Settings.
+ * Unhosted, the studio declares itself to its own desk all the same (#156): Desk draws About, with the Drivine cow,
+ * and the browser's menu bar and dock place About and Settings… as a host's frame does. Settings keep Appearance and
+ * open the studio's own window. The desktop app's native menu bar keeps the studio's own About and Settings… items.
  */
-import { useEffect, useState } from 'react'
+import { createElement, useEffect, useState } from 'react'
 import { findDeskHost, THEME_CHANGE } from '@liberation-data/desk'
 import { dockSettings } from '@liberation-data/desk/react'
 import type { AboutSection, DeskApp, DockEntry, Menu } from '@liberation-data/desk/react'
-import { DRIVINE_VERSION, STUDIO_VERSION } from './About'
 import { sectionsOf } from './Settings'
 import type { SettingsSection as StudioSection } from './Settings'
+
+/** The versions the build was made with, which next.config.ts reads from the packages themselves. */
+export const STUDIO_VERSION = process.env.NEXT_PUBLIC_STUDIO_VERSION
+export const DRIVINE_VERSION = process.env.NEXT_PUBLIC_DRIVINE_VERSION
 
 /** Whether a desk host runs this page. Read once: a host's bridge is there before the page's first script. */
 export const hostedByDesk = (): boolean => findDeskHost() !== null
@@ -43,9 +48,12 @@ export const studioFacts = (): AboutSection[] => [{
  * (`themeFromHost`), as every app beside the primary does, so the host's workspaces look as one: its own palette is
  * for when it runs on its own, so its Settings leave out Appearance.
  */
-export function studioApp({ open }: { readonly open: (route?: string) => void }): DeskApp {
+export function studioApp({ open, hosted }: { readonly open: (route?: string) => void; readonly hosted: boolean }): DeskApp {
   return {
     name: 'Drivine Studio',
+    // The Drivine cow, the centrepiece of About, as Fornax's and Worlds' About have their marks (#156).
+    // Drawn by its CSS, as the menu bar's is, so the browser build finds public/desk/cow.png under its own path too.
+    icon: createElement('span', { className: 'studio-about-cow', role: 'img', 'aria-label': 'The Drivine cow' }),
     ...(STUDIO_VERSION ? { version: STUDIO_VERSION } : {}),
     description: 'Explore the views and fragments your code declares, and run Cypher on any database Drivine reads.',
     links: [
@@ -54,17 +62,18 @@ export function studioApp({ open }: { readonly open: (route?: string) => void })
     ],
     legal: 'Apache License 2.0',
     facts: studioFacts,
-    themeFromHost: true,
+    // A host gives the theme; on its own the studio keeps Appearance.
+    ...(hosted ? { themeFromHost: true } : {}),
     settings: {
       open,
-      // Drawn by the studio's own window, which `open` shows: the host lists each section by name.
-      sections: sectionsOf(true).map(id => ({ id, title: SECTION_TITLES[id], content: null })),
+      // Drawn by the studio's own window, which `open` shows: About and the menus list each section by name.
+      sections: sectionsOf(hosted).map(id => ({ id, title: SECTION_TITLES[id], content: null })),
     },
   }
 }
 
-/** The dock as a host gets it: the studio's Settings item becomes desk's place for Settings, which is the host's. */
-export function hostedDock(entries: readonly DockEntry[]): DockEntry[] {
+/** The studio's Settings item becomes desk's place for Settings: the gear, which opens the studio's own window or the host's Settings. */
+export function dockWithDesksSettings(entries: readonly DockEntry[]): DockEntry[] {
   return entries.map(entry => (entry.type === 'item' && entry.id === 'settings' ? dockSettings() : entry))
 }
 
@@ -73,8 +82,8 @@ export function withImages(entries: readonly DockEntry[], images: Readonly<Recor
   return entries.map(entry => (entry.type === 'item' && images[entry.id] ? { ...entry, image: images[entry.id] } : entry))
 }
 
-/** The app menu less About and Settings…, which the host's frame has, once for every app. */
-export function hostedMenus(menus: readonly Menu[], labels: { readonly about: string; readonly settings: string }): Menu[] {
+/** The app menu less About and Settings…, which Desk's menu bar places itself, or the host's frame has once for every app. */
+export function menusLessAboutAndSettings(menus: readonly Menu[], labels: { readonly about: string; readonly settings: string }): Menu[] {
   return menus.map(menu => {
     if (!menu.emphasis || typeof menu.items === 'function') return menu
     const kept = menu.items.filter(item => !((item.type === 'action' || item.type === 'command') && (item.label === labels.about || item.label === labels.settings)))

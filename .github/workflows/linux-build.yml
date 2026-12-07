@@ -33,7 +33,6 @@ on:
       - preload.cjs
       - server-start.cjs
       - native-menus.cjs
-      - about.cjs
       # The entry a Desk host starts, and the check that starts it as one.
       - desk-server.cjs
       - desk-launch.cjs

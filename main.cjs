@@ -5,7 +5,6 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { answers, waitForServer } = require('./server-start.cjs');
-const { aboutOptions, drivineVersion } = require('./about.cjs');
 const { menuTemplate, rebuildsBar, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
 const PORT = process.env.PORT ?? '5187';
@@ -35,7 +34,6 @@ log('Log file:', logPath);
 
 // Before the app is ready, so the menu and dock carry it.
 app.setName('Drivine Studio');
-app.setAboutPanelOptions(aboutOptions(require('./package.json').version, drivineVersion(app.getAppPath(), isDev)));
 
 // Drivine's cow on the water. Packaged, a Mac takes it from the bundle; run from source, the dock is told.
 const ICON = path.join(__dirname, 'build', 'icon.png');

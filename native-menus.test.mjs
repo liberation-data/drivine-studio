@@ -73,11 +73,11 @@ describe('menuTemplate', () => {
     expect(labels(bar[5])).toEqual(['Arrange', 'separator', 'minimize', 'zoom', 'close'])
   })
 
-  it('on a Mac keeps the status menu out of the menu bar, a menu bar extra of its own, and the app menu the Mac’s', () => {
+  it('on a Mac keeps the status menu out of the menu bar, a menu bar extra of its own, and the app menu the Mac’s, with the page’s About for the Mac’s own (#156)', () => {
     const bar = template('darwin')
     expect(bar.map(menu => menu.label)).toEqual(['Drivine Studio', 'File', 'Edit', 'View', 'Query', 'Window'])
     expect(labels(bar[0])).toEqual([
-      'about', 'separator', 'About Drivine Studio', 'Settings…', 'separator', 'Open Log File', 'separator',
+      'About Drivine Studio', 'Settings…', 'separator', 'Open Log File', 'separator',
       'services', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
     ])
   })
