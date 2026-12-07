@@ -34,8 +34,29 @@ const tangled = (n: number) => {
 }
 const stopped = (layout: cytoscapeType.Layouts) => new Promise<void>(resolve => layout.one('layoutstop', () => resolve()))
 
+/**
+ * Math.random as a seeded generator (mulberry32) for `run`: ARRANGE starts from random places (`randomize`), so how many
+ * ticks a graph takes to settle, and so how many frames, varies from run to run, and now and then a start takes far
+ * more (1 run in 150 past 20 frames, measured). Seeded, a layout takes the same ticks every time, on any machine.
+ */
+async function seeded<T>(seed: number, run: () => Promise<T>): Promise<T> {
+  let state = seed >>> 0
+  const random = vi.spyOn(Math, 'random').mockImplementation(() => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = state
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  })
+  try {
+    return await run()
+  } finally {
+    random.mockRestore()
+  }
+}
+
 describe('the first layout of a small graph', () => {
-  it('gives the page back between frames, many ticks to each, and stops on its own', async () => {
+  it('gives the page back between frames, many ticks to each, and stops on its own', () => seeded(1, async () => {
     const core = ring(30)
     const layout = core.layout({ name: 'cola', fit: false, ...ARRANGE } as unknown as cytoscapeType.LayoutOptions)
     let done = false
@@ -46,7 +67,7 @@ describe('the first layout of a small graph', () => {
     // At one tick a frame, cola's default and what it falls back to for an option it doesn't know, this ring takes ~90.
     expect(frames).toBeLessThan(20)
     core.destroy()
-  })
+  }))
 
   it('stops at its time limit when it never settles, as the timer fires between frames', async () => {
     const core = tangled(30)
