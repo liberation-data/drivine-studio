@@ -80,7 +80,7 @@ export function fromEnvironment(env: Env = settings()): Connection | undefined {
   const problem = environmentProblem(env)
   const readOnly = env.DATABASE_READ_ONLY !== 'false'
   // Hosted, it is the world's graph, as the host calls it or by that name; else it is the environment's.
-  const named = env.DRIVINE_STUDIO_CONNECTION_NAME ?? (env.DESK_WORKSPACE_ID ? 'World graph' : 'From the environment')
+  const named = env.DRIVINE_STUDIO_CONNECTION_NAME?.trim() || (env.DESK_WORKSPACE_ID ? 'World graph' : 'From the environment')
   return {
     id: 'environment',
     // A host may name it read-only itself, as "World graph (read-only)": said once.

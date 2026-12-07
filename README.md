@@ -327,10 +327,10 @@ app that uses Drivine is given:
 
 That connection is first in Connections, and the studio opens on it until the person chooses another. It is fixed:
 the studio can't change or remove it, and its password stays on the server. It never writes, and can't be made to:
-it has no Allow writes, and no variable turns writes on. Read-only, as it is unless `DATABASE_READ_ONLY` is `false`,
-it is named "(read-only)", its editor says so in place of Allow writes, and a statement in the Cypher window that
-writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH, as the Cypher compiler reads it) is refused, with a 403, before
-it is sent. One the compiler doesn't read, as a procedure call, is sent, and runs where it can't write, as every
+its Allow writes, where it shows one, is off and can't be turned on, and no variable turns writes on. Read-only, as
+it is unless `DATABASE_READ_ONLY` is `false`, it is named "(read-only)", its editor says so in place of Allow writes,
+and a statement in the Cypher window that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH, as the Cypher
+compiler reads it) is refused, with a 403, before it is sent. One the compiler doesn't read, as a procedure call, is sent, and runs where it can't write, as every
 statement on a connection that doesn't allow writes does: in a read session over Bolt, rolled back, a read-only query
 on FalkorDB, a read-only transaction on Postgres and Oracle, SQLite's file opened read-only. A procedure that opens
 transactions of its own, as some of APOC's do, is beyond those: a database user that may only read is the whole
