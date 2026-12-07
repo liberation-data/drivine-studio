@@ -95,9 +95,10 @@ function checkLaunch(launch) {
     // No host is a launch understood: SQLite has none, and a server's missing is said as the connection's problem.
     if (!isObject(database) || typeof database.type !== 'string') throw new LaunchRefused("The launch's database must give at least its type.")
     if (database.port !== undefined && !isPort(database.port)) throw new LaunchRefused("The launch's database port is not a port.")
-    for (const key of ['host', 'user', 'password', 'name', 'graph', 'label']) {
+    for (const key of ['uri', 'host', 'user', 'password', 'name', 'database', 'graph', 'label']) {
       if (database[key] !== undefined && typeof database[key] !== 'string') throw new LaunchRefused(`The launch's database ${key} is not text.`)
     }
+    if (database.readOnly !== undefined && typeof database.readOnly !== 'boolean') throw new LaunchRefused("The launch's database readOnly is not true or false.")
   }
   return {
     schema: 1,

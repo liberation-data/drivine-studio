@@ -34,6 +34,8 @@ export interface Connection {
    * allowed to write, and a statement that writes is refused before it is sent. Kept only when true.
    */
   readOnly?: true
+  /** The protocol Drivine connects with, as `bolt` or `neo4j+s`: only the environment's says (DATABASE_PROTOCOL). */
+  protocol?: string
 }
 
 /** A connection as the browser sees it: whether it has a password, never the password. */
@@ -81,7 +83,8 @@ export function fromEnvironment(env: Env = settings()): Connection | undefined {
   const named = env.DRIVINE_STUDIO_CONNECTION_NAME ?? (env.DESK_WORKSPACE_ID ? 'World graph' : 'From the environment')
   return {
     id: 'environment',
-    name: readOnly ? `${named} (read-only)` : named,
+    // A host may name it read-only itself, as "World graph (read-only)": said once.
+    name: readOnly && !/\(read-only\)\s*$/i.test(named) ? `${named} (read-only)` : named,
     type: type as DatabaseType,
     host: env.DATABASE_HOST ?? '',
     ...(port !== undefined ? { port } : {}),
@@ -89,6 +92,7 @@ export function fromEnvironment(env: Env = settings()): Connection | undefined {
     ...(env.DATABASE_PASSWORD ? { password: env.DATABASE_PASSWORD } : {}),
     ...(env.DATABASE_NAME ? { database: env.DATABASE_NAME } : {}),
     ...(env.DATABASE_DEFAULT_GRAPH_PATH ? { graph: env.DATABASE_DEFAULT_GRAPH_PATH } : {}),
+    ...(env.DATABASE_PROTOCOL ? { protocol: env.DATABASE_PROTOCOL } : {}),
     source: 'environment',
     ...(problem ? { problem } : {}),
     ...(readOnly ? { readOnly: true as const } : {}),

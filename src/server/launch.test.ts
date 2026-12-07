@@ -49,6 +49,25 @@ describe('settings', () => {
     }
   })
 
+  it("take a database as a Desk host gives it: its type in any case, a uri, and its name as database", () => {
+    const world = (database: Record<string, unknown>) => settings({}, { ...LAUNCHED, database: database as never })
+    expect(world({ type: 'neo4j', uri: 'neo4j+s://world.example:7687', database: 'neo4j', user: 'reader', password: 'token' })).toMatchObject({
+      DATABASE_TYPE: 'NEO4J', DATABASE_PROTOCOL: 'neo4j+s', DATABASE_HOST: 'world.example', DATABASE_PORT: '7687',
+      DATABASE_NAME: 'neo4j', DATABASE_USER: 'reader', DATABASE_PASSWORD: 'token',
+    })
+    // A SQL store's name is in the uri's path; what the host gives apart is taken over the uri.
+    expect(world({ type: 'postgres', uri: 'postgres://db:5432/worlds' })).toMatchObject({ DATABASE_HOST: 'db', DATABASE_PORT: '5432', DATABASE_NAME: 'worlds' })
+    expect(world({ type: 'postgres', uri: 'postgres://db:5432/worlds', host: 'other', port: 6543, name: 'given' }))
+      .toMatchObject({ DATABASE_HOST: 'other', DATABASE_PORT: '6543', DATABASE_NAME: 'given' })
+    expect(world({ type: 'NEO4J', name: 'a', database: 'b' })).toMatchObject({ DATABASE_NAME: 'a' })
+    // The uri's user and password are not read: the host gives them apart, or not at all.
+    expect(world({ type: 'neo4j', uri: 'bolt://someone:secret@world:7687' })).not.toHaveProperty('DATABASE_PASSWORD')
+    // One that is not a uri leaves the host out, which the connection then says it lacks.
+    expect(world({ type: 'neo4j', uri: 'not a uri' })).not.toHaveProperty('DATABASE_HOST')
+    // What this release doesn't know of is left alone.
+    expect(world({ type: 'neo4j', host: 'world', somethingNew: 1 })).not.toHaveProperty('somethingNew')
+  })
+
   it('give no world connection where the launch has no database', () => {
     const { database: _, ...rest } = LAUNCHED
     expect(settings({}, rest)).not.toHaveProperty('DATABASE_TYPE')

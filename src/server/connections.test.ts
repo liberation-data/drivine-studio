@@ -200,6 +200,9 @@ describe('the environment\'s connection', () => {
     expect(writable).not.toHaveProperty('allowWrites')
     expect(fromEnvironment({ ...memgraph, DESK_WORKSPACE_ID: 'drivine-studio' })).toMatchObject({ name: 'World graph (read-only)' })
     expect(fromEnvironment({ ...memgraph, DESK_WORKSPACE_ID: 'drivine-studio', DRIVINE_STUDIO_CONNECTION_NAME: 'Acme' })).toMatchObject({ name: 'Acme (read-only)' })
+    // Named read-only by the host already: said once.
+    expect(fromEnvironment({ ...memgraph, DRIVINE_STUDIO_CONNECTION_NAME: 'World graph (read-only)' })).toMatchObject({ name: 'World graph (read-only)' })
+    expect(fromEnvironment({ ...memgraph, DATABASE_PROTOCOL: 'neo4j+s' })).toMatchObject({ protocol: 'neo4j+s' })
   })
 
   it('never allows writes, whatever else the environment sets, nor can it be changed to', async () => {
