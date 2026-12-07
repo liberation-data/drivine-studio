@@ -25,7 +25,7 @@ import { connectionChoices, connectionInUse } from './connectionMenu'
 import { ALLOWS_WRITES, listConnections } from './database'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
-import { nativeMenus, useNativeMenus } from './nativeMenu'
+import { nativeMenus, onMac, useNativeMenus } from './nativeMenu'
 import { useOnline } from './online'
 import type { Subject } from './model'
 
@@ -47,7 +47,7 @@ if (typeof document !== 'undefined') {
   addCommandHandler(document, StudioCommands.settings, () => desk.open('settings'))
   addCommandHandler(document, StudioCommands.connections, () => offers('connections') && desk.open('connections'))
 }
-// In the desktop app on a Mac, the menus are the Mac's own, at the top of the screen.
+// In the desktop app, the menus are the app's own menu bar, on any system (#134).
 const native = nativeMenus()
 
 /*
@@ -476,7 +476,7 @@ export function App() {
         <div className="studio">
           {!native && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
-          {native && <div className="studio-window-bar" aria-hidden="true" />}
+          {onMac(native) && <div className="studio-window-bar" aria-hidden="true" />}
           {/* There before what it says, as a screen reader reads out only what changes in one it knows. */}
           {page() && (
             <div className={notice ? 'studio-notice' : undefined} role="status">

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { showsSublabels, studioItems, whileClosed } from './native-menus.cjs'
+import { menuTemplate, rebuildsBar, showsSublabels, studioItems, whileClosed } from './native-menus.cjs'
 
 describe('showsSublabels', () => {
   it('is true on a Mac from macOS 14.4, where Electron draws a sublabel', () => {
@@ -39,6 +39,73 @@ describe('studioItems', () => {
     const drawn = { checked: false }
     item.click(drawn)
     expect(drawn.checked).toBe(true)
+  })
+})
+
+describe('studioItems labels', () => {
+  it('doubles an &, which Electron would take for the key that opens the item and drop', () => {
+    const [plain, detailed] = studioItems([
+      { type: 'item', id: '1:R&D', label: 'R&D', enabled: true },
+      { type: 'item', id: '1:Q', label: 'Q', enabled: true, detail: 'A & B' },
+    ], () => {}, { sublabels: false })
+    expect(plain.label).toBe('R&&D')
+    expect(detailed.label).toBe('Q (A && B)')
+  })
+})
+
+describe('menuTemplate', () => {
+  const item = (id, label) => ({ type: 'item', id, label, enabled: true })
+  const menus = [
+    { label: 'Drivine Studio', app: true, items: [item('0:About Drivine Studio', 'About Drivine Studio'), item('0:Settings…', 'Settings…')] },
+    { label: 'File', app: false, items: [item('1:Open…', 'Open…')] },
+    { label: 'Query', app: false, items: [item('2:Run', 'Run')] },
+    { label: 'Window', app: false, items: [item('3:Arrange', 'Arrange')] },
+    { label: 'R&D', app: false, status: true, items: [item('4:R&D', 'R&D')] },
+  ]
+  const template = platform => menuTemplate({ platform, name: 'Drivine Studio', menus, items: list => list.map(i => ({ label: i.label, id: i.id })), showLog: () => {} })
+  const labels = menu => menu.submenu.map(i => i.label ?? i.role ?? i.type)
+
+  it.each(['linux', 'win32'])('on %s leads with the app’s menu, the page’s items in it, and ends with the status menu, as the page drew them (#134)', platform => {
+    const bar = template(platform)
+    expect(bar.map(menu => menu.label)).toEqual(['Drivine Studio', 'File', 'Edit', 'View', 'Query', 'Window', 'R&&D'])
+    expect(labels(bar[0])).toEqual(['About Drivine Studio', 'Settings…', 'separator', 'Open Log File', 'separator', 'quit'])
+    expect(bar.at(-1).submenu).toEqual([{ label: 'R&D', id: '4:R&D' }])
+    expect(labels(bar[5])).toEqual(['Arrange', 'separator', 'minimize', 'zoom', 'close'])
+  })
+
+  it('on a Mac keeps the status menu out of the menu bar, a menu bar extra of its own, and the app menu the Mac’s, with the page’s About for the Mac’s own (#156)', () => {
+    const bar = template('darwin')
+    expect(bar.map(menu => menu.label)).toEqual(['Drivine Studio', 'File', 'Edit', 'View', 'Query', 'Window'])
+    expect(labels(bar[0])).toEqual([
+      'About Drivine Studio', 'Settings…', 'separator', 'Open Log File', 'separator',
+      'services', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit',
+    ])
+  })
+
+  it('has the app’s own menus before the page has sent any', () => {
+    expect(template('linux').length).toBe(7)
+    expect(menuTemplate({ platform: 'linux', name: 'Drivine Studio', menus: [], items: () => [], showLog: () => {} }).map(menu => menu.label))
+      .toEqual(['Drivine Studio', 'Edit', 'View', 'Window'])
+  })
+})
+
+describe('rebuildsBar', () => {
+  const win = {}
+  const drawn = { win, bar: '[bar]', status: '{"a":1}' }
+
+  it('builds the bar again when the window or its menus change, on every system', () => {
+    for (const platform of ['darwin', 'linux']) {
+      expect(rebuildsBar(drawn, { ...drawn, win: {} }, platform)).toBe(true)
+      expect(rebuildsBar(drawn, { ...drawn, bar: '[other]' }, platform)).toBe(true)
+      expect(rebuildsBar(drawn, { ...drawn }, platform)).toBe(false)
+    }
+  })
+
+  it('builds it again for a status change only off a Mac, where the status menu is in the bar', () => {
+    const next = { ...drawn, status: '{"a":2}' }
+    expect(rebuildsBar(drawn, next, 'darwin')).toBe(false)
+    expect(rebuildsBar(drawn, next, 'linux')).toBe(true)
+    expect(rebuildsBar(drawn, next, 'win32')).toBe(true)
   })
 })
 

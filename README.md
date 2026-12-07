@@ -198,7 +198,9 @@ variables, and checks it serves as it always has.
 ## Desktop app
 
 The desktop app runs the same standalone server inside Electron and opens a window on it. Its log is
-`drivine-studio-electron.log` in the system's temporary directory (on a Mac, Drivine Studio ▸ Open Log File).
+`drivine-studio-electron.log` in the system's temporary directory (Drivine Studio ▸ Open Log File). The studio's menus
+are the app's one menu bar: at the top of the screen on a Mac, with the connection menu a menu bar extra, and the
+window's menu bar on Linux and Windows, with the connection menu its last.
 
 ```sh
 npm run electron            # build, then open the app
