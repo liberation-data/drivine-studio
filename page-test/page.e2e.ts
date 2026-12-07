@@ -397,6 +397,20 @@ test('shows the connection in use as a widget on the desk, which the Window menu
   await page.keyboard.press('Escape')
 })
 
+test('cuts a long connection name short in the widget, with its lamp and database still shown', async ({ studio: page }) => {
+  const widget = page.locator('.studio-connection-widget')
+  await expect(widget).toBeVisible()
+  await widget.locator('.studio-connection-widget-name').evaluate(name => (name.textContent = 'A connection named at length, '.repeat(6)))
+  const fits = await widget.evaluate(w => {
+    const outer = w.closest('.desk-widget')!.getBoundingClientRect()
+    const name = w.querySelector('.studio-connection-widget-name')!
+    const detail = w.querySelector('.studio-connection-widget-detail')!.getBoundingClientRect()
+    const box = name.getBoundingClientRect()
+    return { name: box.right <= outer.right, detail: detail.right <= outer.right, cut: name.scrollWidth > name.clientWidth }
+  })
+  expect(fits).toEqual({ name: true, detail: true, cut: true })
+})
+
 test('ticks the connection widget in the Mac’s own Window menu once it is kept in front, as the app draws the menus', async ({ page }) => {
   // The desktop app's bridge on a Mac, as preload.cjs lends it: the menus it is given, and a way to choose an item.
   await page.addInitScript(() => {
