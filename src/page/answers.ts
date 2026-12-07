@@ -14,7 +14,7 @@ import type { RemoteStore } from './remote'
 /*
  * The studio's requests, answered in the page as its server's routes answer them (src/app/api): the same checks, words
  * and statuses. A page has one connection, its own graph; icons by common words, and by the icon model once it has
- * loaded (nearest.ts); and no model files, Docker or Graph Bench.
+ * loaded (nearest.ts); and no model files or Docker.
  */
 
 /** The page's one connection, which is its graph. */

@@ -98,8 +98,7 @@ A SQLite connection is a file, with no host, port, user or password: its **File*
 root or from `~` (in the desktop app, **Choose…** picks it), and its graph names its tables in the file, as on
 Postgres. Drivine makes a file that is not there, and the graph's tables on its first connection, but the studio
 makes neither: a test says when there is no file at the path, or when the file has no `<graph>_node` table, which it
-reads with the file opened read-only. SQLite needs no server, so there is nothing to run in Docker for it, and
-Graph Bench's data is not loaded into a SQLite file yet: Drivine 3.5.1 takes hours over its relationships there.
+reads with the file opened read-only. SQLite needs no server, so there is nothing to run in Docker for it.
 `DATABASE_TYPE=SQLITE` with `DATABASE_NAME` set to the file's whole path describes one in the environment.
 
 Drivine's own environment variables, as an application reads them (`DATABASE_TYPE`, `DATABASE_HOST`,
@@ -164,7 +163,7 @@ the same, or on SQLite on the file opened read-only, which SQLite will not let w
 A connection's **Allow writes** setting, in the Connections window, lets a statement run in the Cypher
 window write. It is off unless turned on, and kept in `connections.json` with the rest of the connection; the
 environment's connection never allows writes. The Cypher window says, above what a statement gives back, that the
-connection in use allows writes. The Canvas, its loads, a Bench run of saved queries and a connection's test only ever read, whatever the setting.
+connection in use allows writes. The Canvas, its loads and a connection's test only ever read, whatever the setting.
 
 With it on, a statement in the Cypher window runs in a transaction that may write, and is committed: over Bolt, in a
 write session; on FalkorDB, as a query that may write, which FalkorDB, having no transactions, has done once it
@@ -320,7 +319,7 @@ the Connections window says, as Allow writes is turned on, that it is their own 
 A `DATABASE_TYPE` that isn't one of those, or the rest set so they can't be used (no host, a port that isn't a number
 from 1 to 65535, Postgres or Oracle without `DATABASE_NAME`, SQLite without the file's whole path), doesn't stop the
 studio. Hosted, the server says what is wrong once as it starts, without the password. The Connections window shows the
-same on the connection, as does each use of it, and the connection menu and Bench say it can't be used as set. A
+same on the connection, as does each use of it, and the connection menu says it can't be used as set. A
 database that isn't up yet is not a problem: the studio connects when it is first asked to.
 
 ## Where it is going

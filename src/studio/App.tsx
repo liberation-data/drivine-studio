@@ -14,7 +14,6 @@ import { Canvas } from './Canvas'
 import { Catalogue } from './Catalogue'
 import { Connections } from './Connections'
 import { Cypher } from './Cypher'
-import { Bench } from './Bench'
 import { Files, QueryIcon } from './Files'
 import { Settings } from './Settings'
 import { hostedByDesk, dockWithDesksSettings, menusLessAboutAndSettings, studioApp, useDockImages, withImages } from './hostedDesk'
@@ -62,7 +61,6 @@ const LIMITS: Record<string, WindowLimits> = {
   // Its sections, and Icons' table beside them.
   settings: { minWidth: 760, minHeight: 400 },
   files: { minWidth: 640, minHeight: 360 },
-  bench: { minWidth: 720, minHeight: 360 },
 }
 
 /**
@@ -109,9 +107,6 @@ export function infoOf(id: string, connection: StudioConnection | null, hosted: 
   if (id === 'files') {
     return 'Queries saved from Cypher, each a .cypher file in the queries folder of the studio’s home, in folders of your own, so an editor opens them too; and the model files the studio reads, one for each module. Double-click a query to open it in Cypher.'
   }
-  if (id === 'bench') {
-    return 'Graph Bench’s results: the ones it publishes, and the runs of a checkout you link. Compare one set with another to see what a Drivine release made faster or slower, on the same machine.'
-  }
   if (id === 'connections') {
     return 'The databases the studio reads, kept in connections.json in its home, passwords too, readable by you alone. One from the environment is set where the studio was started.'
   }
@@ -127,7 +122,7 @@ export function infoOf(id: string, connection: StudioConnection | null, hosted: 
 }
 
 // About is Desk's panel, which its title bar names 'About' (appWindowTitle); the Window menu names it the same.
-const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', bench: 'Bench', connections: 'Connections', settings: 'Settings', about: 'About' }
+const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', connections: 'Connections', settings: 'Settings', about: 'About' }
 const title = (id: string) => TITLES[id] ?? id
 
 /** A saved query as the Cypher window knows the one it holds. */
@@ -197,7 +192,6 @@ function renderWindow(id: string): ReactNode {
   if (id === 'connections') return <Connections />
   if (id === 'settings') return <Settings />
   if (id === 'files') return <Files />
-  if (id === 'bench') return <Bench />
   return null
 }
 
@@ -231,7 +225,6 @@ const DOCK_ICONS = {
   files: 'M4 5a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM8 11l-2 2 2 2M16 11l2 2-2 2M13 10l-2 6',
   explore: 'M6 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 12a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM7.7 7l8.5 2.4M16.6 11.5l-7.2 5.3M6.4 8l1.2 8',
   cypher: 'M8 6l-5 6 5 6M16 6l5 6-5 6M14 4l-4 16',
-  bench: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   connections: 'M4 6c0-1.1 3.6-2 8-2s8 .9 8 2-3.6 2-8 2-8-.9-8-2zM4 6v12c0 1.1 3.6 2 8 2s8-.9 8-2V6M4 12c0 1.1 3.6 2 8 2s8-.9 8-2',
   settings: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
 }
@@ -241,7 +234,6 @@ const DOCK = [
   dockItem({ id: 'files', label: 'Files', description: page() ? 'Saved queries, in folders' : 'Saved queries, in folders, and the model files the studio reads', icon: icon(DOCK_ICONS.files) }),
   dockItem({ id: 'explore', label: 'Explore', description: 'Views and fragments, loaded and seen as a graph', icon: icon(DOCK_ICONS.explore) }),
   dockItem({ id: 'cypher', label: 'Cypher', description: 'Run Cypher, see a graph or rows', icon: icon(DOCK_ICONS.cypher) }),
-  dockItem({ id: 'bench', label: 'Bench', description: 'Graph Bench results, read and compared', icon: icon(DOCK_ICONS.bench) }),
   dockItem({ id: 'connections', label: 'Connections', description: 'The databases to read', icon: icon(DOCK_ICONS.connections) }),
   // Last, as a Mac's System Settings sits at the end of its dock.
   dockItem({ id: 'settings', label: 'Settings', description: 'How the studio looks, and the labels\' icons', icon: icon(DOCK_ICONS.settings) }),
@@ -362,7 +354,7 @@ export function App() {
       label: 'Window',
       // The studio's windows to open, as a Mac app lists its own tools here, then the ones open now.
       items: () => [
-        ...['files', 'explore', 'cypher', 'bench', 'connections', 'settings'].filter(offers).map(id => menuAction(title(id), () => desk.open(id))),
+        ...['files', 'explore', 'cypher', 'connections', 'settings'].filter(offers).map(id => menuAction(title(id), () => desk.open(id))),
         menuSeparator(),
         menuCommand('Arrange', DeskCommands.arrange, { shortcut: 'mod+alt+a' }),
         // "Widgets in front": the connection's, kept in front of the windows or behind them.
@@ -391,7 +383,7 @@ export function App() {
     ),
     items: () => [
       menuHeader('Connection'),
-      // Those that are up first; one that isn't running greyed out, saying so, as Bench's pickers do.
+      // Those that are up first; one that isn't running greyed out, saying so.
       ...connectionChoices(connections ?? [], up, connection?.id).map(({ connection: c, detail, disabled, checked }) =>
         menuAction(c.name, () => chooseConnection(c.id), { checked, detail, disabled }),
       ),

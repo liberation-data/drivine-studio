@@ -10,7 +10,7 @@ import type { Connection } from './connections'
 import { forget, providerFor, run } from './datasources'
 import { readSchema } from './schema'
 
-/** Nodes in the big graph: about Graph Bench's scale 1, with four relationships each. */
+/** Nodes in the big graph: about a million, with four relationships each. */
 const NODES = Number(process.env.DRIVINE_SCHEMA_NODES ?? 1_100_000)
 
 describe('the schema of a graph on Postgres', () => {

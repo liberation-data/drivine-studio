@@ -81,7 +81,7 @@ describe('the pictures', () => {
 
   it('leaves out an icon that would not draw, so the host draws its label', async () => {
     const draw = vi.fn(async (svg: string) => (svg.includes('M1') ? 'data:image/png;base64,AA' : null))
-    expect(await dockImages({ files: 'M1 1', bench: 'M2 2' }, '#000', draw)).toEqual({ files: 'data:image/png;base64,AA' })
+    expect(await dockImages({ files: 'M1 1', cypher: 'M2 2' }, '#000', draw)).toEqual({ files: 'data:image/png;base64,AA' })
     expect(draw).toHaveBeenCalledTimes(2)
   })
 })

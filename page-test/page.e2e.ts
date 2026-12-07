@@ -128,11 +128,11 @@ test('fills the window, and is drawn', async ({ studio: page }) => {
 })
 
 test('offers what a page can be, and nothing that needs a server', async ({ studio: page }) => {
-  for (const name of ['Explore', 'Bench', 'Connections']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
+  for (const name of ['Explore', 'Connections']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
   await page.getByText('Window', { exact: true }).first().click()
   const items = await page.getByRole('menuitem').allInnerTexts()
   expect(items.length).toBeGreaterThan(3)
-  expect(items.filter(it => /Explore|Bench|Connections/.test(it))).toEqual([])
+  expect(items.filter(it => /Explore|Connections/.test(it))).toEqual([])
   await page.keyboard.press('Escape')
   await open(page, 'Files')
   await expect(page.getByRole('button', { name: 'New Folder' })).toBeVisible()
