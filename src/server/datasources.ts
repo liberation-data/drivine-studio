@@ -26,9 +26,15 @@ import { Cells } from './values'
 // On globalThis, since Next may give each route its own copy of this module, and the route that removes a connection
 // must close the provider the route that ran Cypher on it built.
 const shared = globalThis as typeof globalThis & {
-  drivineStudioProviders?: { providers: Map<string, { settings: string; provider: ConnectionProvider }>; built: number }
+  drivineStudioProviders?: ProviderCache
 }
-const cache = (shared.drivineStudioProviders ??= { providers: new Map(), built: 0 })
+interface ProviderCache {
+  providers: Map<string, { settings: string; provider: ConnectionProvider }>
+  built: number
+  madeInDocker?: WeakMap<ConnectionProvider, Connection>
+  ensured?: WeakMap<ConnectionProvider, Promise<void>>
+}
+const cache: ProviderCache = (shared.drivineStudioProviders ??= { providers: new Map(), built: 0 })
 const providers = cache.providers
 
 export async function providerFor(connection: Connection): Promise<ConnectionProvider> {
@@ -70,12 +76,13 @@ export async function providerFor(connection: Connection): Promise<ConnectionPro
  * an empty graph kept in an earlier layout, as a container made before may hold, the current one, and refuses one that
  * holds anything, as a statement would.
  */
-const madeInDocker = new WeakMap<ConnectionProvider, Connection>()
+// Shared with the providers: the route that runs a statement may not be the one that built its provider.
+const madeInDocker = (cache.madeInDocker ??= new WeakMap())
 
 /** What to do where a database has no graph, as one the person points the studio at may not. */
 export const NO_GRAPH_NEXT =
   'The studio never makes a graph in a database you point it at: an application using Drivine makes it when it first connects. For a database to try things in, use New in Docker…, which makes its graph.'
-const ensured = new WeakMap<ConnectionProvider, Promise<void>>()
+const ensured = (cache.ensured ??= new WeakMap())
 /**
  * Waits until a read-only transaction can read the graph just made. Oracle refuses one (ORA-01466) a table made moments
  * before it began, for a few seconds: the first statement after New in Docker would fail for it. Elsewhere at once.

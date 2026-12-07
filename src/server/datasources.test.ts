@@ -769,3 +769,26 @@ describe("a read's session", () => {
     expect((opened as ReturnType<typeof session>).release).not.toHaveBeenCalled()
   })
 })
+
+describe('a connection New in Docker made', () => {
+  it('has its graph made by any route, as Next may give each route its own copy of this module', async () => {
+    const connection: Connection = {
+      id: 'made-in-docker-routes', name: 'Postgres in Docker', type: 'POSTGRES', host: 'nowhere.invalid', user: 'u', password: 'p', database: 'db', madeInDocker: true, source: 'studio',
+    }
+    // One route builds its provider, as a test made before its container ran does.
+    const provider = await providerFor(connection)
+    const made = vi.spyOn(provider, 'connect').mockResolvedValue({ release: async () => undefined } as unknown as DrivineConnection)
+    vi.spyOn(provider as ConnectionProvider & { connectUnjudged: () => Promise<DrivineConnection> }, 'connectUnjudged').mockRejectedValue(new Error('no session here'))
+    vi.resetModules()
+    vi.doMock('./docker', () => ({ runsInOwnContainer: async () => true }))
+    try {
+      // Another route, with its own copy, runs a statement on it, the container now up.
+      const other = await import('./datasources')
+      await expect(other.run(connection, 'MATCH (n) RETURN n')).rejects.toThrow('no session here')
+      expect(made).toHaveBeenCalledOnce()
+    } finally {
+      vi.doUnmock('./docker')
+      await forget(connection.id)
+    }
+  })
+})
