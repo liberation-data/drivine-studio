@@ -254,7 +254,7 @@ It writes the launch to stdin as one line of JSON:
   "deskSession": { "secret": "<32 bytes, base64url>", "workspace": "drivine-studio", "origin": "http://127.0.0.1:47213" },
   "listen": { "host": "127.0.0.1", "port": 47213 },
   "dataDir": "<the host's private directory for the studio>",
-  "database": { "type": "NEO4J", "host": "bolt://127.0.0.1", "port": 7687, "user": "neo4j", "password": "…", "label": "My world" }
+  "database": { "type": "neo4j", "uri": "bolt://127.0.0.1:7687", "database": "neo4j", "user": "reader", "password": "…", "readOnly": true, "label": "My world" }
 }
 ```
 
@@ -300,19 +300,41 @@ With none of these set, the studio is as it always was.
 
 ### The world's database
 
-The host gives the studio the database to open in the launch's `database` (`type`, `host`, `port`, `user`,
-`password`, `name`, `graph` and `label`), or, started by hand, in the variables it gives any app that uses Drivine:
+The host gives the studio the database to open in the launch's `database`:
+
+- `type`: Drivine's database type, in any case (`neo4j` or `NEO4J`).
+- `uri`, as `bolt://world:7687`, `neo4j+s://…` or `postgres://world:5432/name`: its scheme is the protocol Drivine
+  connects with, and it gives the host and port, and the name in its path (SQLite's file, from the root). Or `host`
+  and `port` apart, which are taken over the uri's where both are given. A user and password in the uri are not read.
+- `name`, or `database` as a host may call it (`name` is taken where both are), and `graph`.
+- `user` and `password`, or a short-lived token in the password's place.
+- `readOnly`: true unless the host says false (below).
+- `label`: what the Connections window calls it, as given, with "(read-only)" added where it doesn't say so already.
+
+Fields the studio doesn't know are left alone; a known one of the wrong kind (a port that isn't one, a `readOnly`
+that isn't true or false, text that isn't text) refuses the launch. Started by hand, it is given in the variables any
+app that uses Drivine is given:
 
 - `DATABASE_TYPE`: one of `NEO4J`, `MEMGRAPH`, `FALKORDB`, `NEPTUNE`, `POSTGRES`, `ORACLE` or `SQLITE`.
 - `DATABASE_HOST` and `DATABASE_PORT`; for SQLite, no host, and the file's whole path in `DATABASE_NAME`.
+- `DATABASE_PROTOCOL`: on Neo4j, Memgraph and Neptune, the scheme Drivine connects with, as `neo4j+s`; `bolt` unless set.
 - `DATABASE_USER` and `DATABASE_PASSWORD`, where the database needs them.
 - `DATABASE_NAME`: Neo4j's database, Postgres's database or Oracle's service.
 - `DATABASE_DEFAULT_GRAPH_PATH`: the graph on Postgres, Oracle and SQLite, `drivine` unless set.
-- `DRIVINE_STUDIO_CONNECTION_NAME`: what the Connections window calls it, as the world's name.
+- `DRIVINE_STUDIO_CONNECTION_NAME`: what the Connections window calls it, as the world's name. Hosted with none, it is
+  "World graph".
+- `DATABASE_READ_ONLY`: `false` for a connection the studio doesn't call read-only; anything else, or unset, is true.
 
 That connection is first in Connections, and the studio opens on it until the person chooses another. It is fixed:
-the studio can't change or remove it, and its password stays on the server. It is read-only, and can't be made
-writable: its Allow writes is off and can't be turned on, and no variable turns writes on.
+the studio can't change or remove it, and its password stays on the server. It never writes, and can't be made to:
+its Allow writes, where it shows one, is off and can't be turned on, and no variable turns writes on. Read-only, as
+it is unless `DATABASE_READ_ONLY` is `false`, it is named "(read-only)", its editor says so in place of Allow writes,
+and a statement in the Cypher window that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH, as the Cypher
+compiler reads it) is refused, with a 403, before it is sent. One the compiler doesn't read, as a procedure call, is sent, and runs where it can't write, as every
+statement on a connection that doesn't allow writes does: in a read session over Bolt, rolled back, a read-only query
+on FalkorDB, a read-only transaction on Postgres and Oracle, SQLite's file opened read-only. A procedure that opens
+transactions of its own, as some of APOC's do, is beyond those: a database user that may only read is the whole
+guarantee, so a host should give one.
 
 The person may add a connection of their own beside it, as anywhere, and allow writes on that one at their own risk:
 the Connections window says, as Allow writes is turned on, that it is their own connection, apart from the world's.

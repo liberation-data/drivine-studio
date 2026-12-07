@@ -42,6 +42,44 @@ describe('settings', () => {
     })
   })
 
+  it("take the launch's readOnly to DATABASE_READ_ONLY, and leave it out where the launch says nothing", () => {
+    expect(settings({}, LAUNCHED)).not.toHaveProperty('DATABASE_READ_ONLY')
+    for (const readOnly of [true, false]) {
+      expect(settings({}, { ...LAUNCHED, database: { ...LAUNCHED.database!, readOnly } })).toMatchObject({ DATABASE_READ_ONLY: String(readOnly) })
+    }
+  })
+
+  it("take a database as a Desk host gives it: its type in any case, a uri, and its name as database", () => {
+    const world = (database: Record<string, unknown>) => settings({}, { ...LAUNCHED, database: database as never })
+    expect(world({ type: 'neo4j', uri: 'neo4j+s://world.example:7687', database: 'neo4j', user: 'reader', password: 'token' })).toMatchObject({
+      DATABASE_TYPE: 'NEO4J', DATABASE_PROTOCOL: 'neo4j+s', DATABASE_HOST: 'world.example', DATABASE_PORT: '7687',
+      DATABASE_NAME: 'neo4j', DATABASE_USER: 'reader', DATABASE_PASSWORD: 'token',
+    })
+    // A SQL store's name is in the uri's path; what the host gives apart is taken over the uri.
+    expect(world({ type: 'postgres', uri: 'postgres://db:5432/worlds' })).toMatchObject({ DATABASE_HOST: 'db', DATABASE_PORT: '5432', DATABASE_NAME: 'worlds' })
+    expect(world({ type: 'postgres', uri: 'postgres://db:5432/worlds', host: 'other', port: 6543, name: 'given' }))
+      .toMatchObject({ DATABASE_HOST: 'other', DATABASE_PORT: '6543', DATABASE_NAME: 'given' })
+    expect(world({ type: 'NEO4J', name: 'a', database: 'b' })).toMatchObject({ DATABASE_NAME: 'a' })
+    // The uri's user and password are not read: the host gives them apart, or not at all.
+    expect(world({ type: 'neo4j', uri: 'bolt://someone:secret@world:7687' })).not.toHaveProperty('DATABASE_PASSWORD')
+    // One that is not a uri leaves the host out, which the connection then says it lacks.
+    expect(world({ type: 'neo4j', uri: 'not a uri' })).not.toHaveProperty('DATABASE_HOST')
+    // What this release doesn't know of is left alone.
+    expect(world({ type: 'neo4j', host: 'world', somethingNew: 1 })).not.toHaveProperty('somethingNew')
+  })
+
+  it("take a uri's IPv6 host, percent-encoding and SQLite file as each store's driver needs them", () => {
+    const world = (database: Record<string, unknown>) => settings({}, { ...LAUNCHED, database: database as never })
+    // Bolt's driver writes the host into an address: bracketed. Postgres's connects to it as it is: bare.
+    expect(world({ type: 'neo4j', uri: 'bolt://[::1]:7687' })).toMatchObject({ DATABASE_HOST: '[::1]', DATABASE_PORT: '7687' })
+    expect(world({ type: 'postgres', uri: 'postgres://[::1]:5432/worlds' })).toMatchObject({ DATABASE_HOST: '::1', DATABASE_NAME: 'worlds' })
+    expect(world({ type: 'postgres', uri: 'postgres://db/my%20world' })).toMatchObject({ DATABASE_NAME: 'my world' })
+    // A path that is not well-formed percent-encoding is taken as it is, not a launch that fails.
+    expect(world({ type: 'postgres', uri: 'postgres://db/100%' })).toMatchObject({ DATABASE_HOST: 'db', DATABASE_NAME: '100%' })
+    // SQLite's file keeps its root.
+    expect(world({ type: 'sqlite', uri: 'sqlite:///data/world.db' })).toMatchObject({ DATABASE_NAME: '/data/world.db' })
+  })
+
   it('give no world connection where the launch has no database', () => {
     const { database: _, ...rest } = LAUNCHED
     expect(settings({}, rest)).not.toHaveProperty('DATABASE_TYPE')
@@ -72,7 +110,7 @@ describe('the launch, read where it is kept', () => {
 
   it("gives the world's connection, password and all, kept on the server, without any DATABASE_* in the environment", () => {
     launched(LAUNCHED)
-    expect(fromEnvironment()).toMatchObject({ id: 'environment', name: 'My world', type: 'NEO4J', host: 'bolt://127.0.0.1', port: 7687, password: 'world-password' })
+    expect(fromEnvironment()).toMatchObject({ id: 'environment', name: 'My world (read-only)', type: 'NEO4J', host: 'bolt://127.0.0.1', port: 7687, password: 'world-password', readOnly: true })
     // Read-only, as the world's connection always is: nothing in the launch turns writes on.
     expect(fromEnvironment()).not.toHaveProperty('allowWrites')
   })

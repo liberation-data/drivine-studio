@@ -29,6 +29,13 @@ export interface Connection {
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: see environmentProblem. */
   problem?: string
+  /**
+   * The environment's, which the studio only reads (DATABASE_READ_ONLY, true unless set to false): named so, never
+   * allowed to write, and a statement that writes is refused before it is sent. Kept only when true.
+   */
+  readOnly?: true
+  /** The protocol Drivine connects with, as `bolt` or `neo4j+s`: only the environment's says (DATABASE_PROTOCOL). */
+  protocol?: string
 }
 
 /** A connection as the browser sees it: whether it has a password, never the password. */
@@ -71,9 +78,13 @@ export function fromEnvironment(env: Env = settings()): Connection | undefined {
   if (!type) return undefined
   const port = env.DATABASE_PORT ? Number(env.DATABASE_PORT) : undefined
   const problem = environmentProblem(env)
+  const readOnly = env.DATABASE_READ_ONLY !== 'false'
+  // Hosted, it is the world's graph, as the host calls it or by that name; else it is the environment's.
+  const named = env.DRIVINE_STUDIO_CONNECTION_NAME?.trim() || (env.DESK_WORKSPACE_ID ? 'World graph' : 'From the environment')
   return {
     id: 'environment',
-    name: env.DRIVINE_STUDIO_CONNECTION_NAME ?? 'From the environment',
+    // A host may name it read-only itself, as "World graph (read-only)": said once.
+    name: readOnly && !/\(read-only\)\s*$/i.test(named) ? `${named} (read-only)` : named,
     type: type as DatabaseType,
     host: env.DATABASE_HOST ?? '',
     ...(port !== undefined ? { port } : {}),
@@ -81,8 +92,10 @@ export function fromEnvironment(env: Env = settings()): Connection | undefined {
     ...(env.DATABASE_PASSWORD ? { password: env.DATABASE_PASSWORD } : {}),
     ...(env.DATABASE_NAME ? { database: env.DATABASE_NAME } : {}),
     ...(env.DATABASE_DEFAULT_GRAPH_PATH ? { graph: env.DATABASE_DEFAULT_GRAPH_PATH } : {}),
+    ...(env.DATABASE_PROTOCOL ? { protocol: env.DATABASE_PROTOCOL } : {}),
     source: 'environment',
     ...(problem ? { problem } : {}),
+    ...(readOnly ? { readOnly: true as const } : {}),
   }
 }
 

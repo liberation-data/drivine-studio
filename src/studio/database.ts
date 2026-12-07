@@ -24,6 +24,10 @@ export const RUNS_CYPHER: readonly DatabaseType[] = ['NEO4J', 'MEMGRAPH', 'NEPTU
 /** Said before a database's refusal to write, so the person knows the refusal is the studio's doing. */
 export const READS_ONLY = 'The studio reads and never writes, and runs each statement where it cannot.'
 
+/** Said where a statement that writes is run on a read-only connection: refused before it is sent, on every store. */
+export const readOnlyRefusal = (name: string): string =>
+  `${name} only reads: a statement that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH) is not sent. Write on a connection of your own that allows writes.`
+
 /** Said where a connection allows writes, as the Cypher window says before each statement is run. */
 export const ALLOWS_WRITES = 'This connection allows writes: a statement run in the Cypher window changes the database, and is committed.'
 
@@ -54,6 +58,8 @@ export interface StudioConnection {
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: a type or host that is no good. */
   problem?: string
+  /** The environment's, which the studio only reads: hosted, the world's graph. Never allowed to write. */
+  readOnly?: true
 }
 
 /** A connection to add or change. Without a password, a change keeps the one there, unless clearPassword. */

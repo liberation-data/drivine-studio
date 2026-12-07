@@ -92,6 +92,14 @@ describe('checkLaunch', () => {
     expect(checkLaunch(launch({ database: null }))).toEqual(launch())
   })
 
+  it('takes a database as a Desk host gives it: a uri, its name as database, readOnly, and fields it doesn’t know', () => {
+    const database = {
+      type: 'neo4j', uri: 'neo4j+s://world.example:7687', database: 'neo4j', user: 'reader', password: 'token',
+      readOnly: true, label: 'World graph (read-only)', somethingNew: { later: true },
+    }
+    expect(checkLaunch(launch({ database }))).toEqual(launch({ database }))
+  })
+
   it('takes a database without a host, as SQLite is: what is missing is the connection’s problem, not the launch’s', () => {
     const database = { type: 'SQLITE', name: '/data/world.db' }
     expect(checkLaunch(launch({ database }))).toEqual(launch({ database }))
@@ -113,6 +121,9 @@ describe('checkLaunch', () => {
     ['a database without its type', launch({ database: { host: 'h' } }), 'at least its type'],
     ['a database host that is not text', launch({ database: { type: 'NEO4J', host: 1 } }), 'host is not text'],
     ['a database port that is not one', launch({ database: { type: 'NEO4J', host: 'h', port: 'x' } }), 'port is not a port'],
+    ['a database uri that is not text', launch({ database: { type: 'NEO4J', uri: 7 } }), 'uri is not text'],
+    ['a database name, as database, that is not text', launch({ database: { type: 'NEO4J', database: ['x'] } }), 'database is not text'],
+    ['a database readOnly that is not true or false', launch({ database: { type: 'NEO4J', readOnly: 'yes' } }), 'readOnly is not true or false'],
     ['a database password that is not text', launch({ database: { type: 'NEO4J', host: 'h', password: 1 } }), 'password is not text'],
     ['not an object', [], 'not an object'],
   ])('refuses %s, with exit code 2', (_, given, said) => {

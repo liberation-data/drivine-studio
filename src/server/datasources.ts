@@ -44,6 +44,7 @@ export async function providerFor(connection: Connection): Promise<ConnectionPro
   }
   const builder = DatabaseRegistry.getInstance().builder().withType(connection.type as DatabaseType).host(connection.host)
   if (connection.port) builder.port(connection.port)
+  if (connection.protocol) builder.protocol(connection.protocol)
   if (connection.user) builder.userName(connection.user)
   if (connection.password) builder.password(connection.password)
   // A SQLite file's path as it is checked when saved: the environment's is not, and is checked here.

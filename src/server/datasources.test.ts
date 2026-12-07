@@ -577,6 +577,21 @@ describe('run, on a connection Drivine will not build', () => {
   })
 })
 
+describe('providerFor', () => {
+  it("connects with the connection's protocol, as the environment's gives it, and Bolt's where it gives none", async () => {
+    const connection = (id: string, protocol?: string): Connection => ({
+      id, name: id, type: 'NEO4J', host: 'nowhere.invalid', port: 7687, user: 'u', password: 'p', source: 'studio', ...(protocol ? { protocol } : {}),
+    })
+    try {
+      expect(await providerFor(connection('protocol-given', 'neo4j+s'))).toMatchObject({ protocol: 'neo4j+s' })
+      expect(await providerFor(connection('protocol-none'))).toMatchObject({ protocol: 'bolt' })
+    } finally {
+      await forget('protocol-given')
+      await forget('protocol-none')
+    }
+  })
+})
+
 describe('boltParameters', () => {
   it('sends a whole number as an integer, everywhere in the parameters, and anything else as it is', () => {
     const sent = boltParameters({ born: 1815, ratio: 1.5, names: ['Ada'], nested: { ids: [1, 2] }, none: null })

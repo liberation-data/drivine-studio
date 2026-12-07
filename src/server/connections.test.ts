@@ -181,12 +181,30 @@ describe('the environment\'s connection', () => {
       DATABASE_TYPE: 'ORACLE', DATABASE_HOST: 'db', DATABASE_PORT: '1522', DATABASE_USER: 'app', DATABASE_PASSWORD: 'p',
       DATABASE_NAME: 'FREEPDB1', DATABASE_DEFAULT_GRAPH_PATH: 'social', DRIVINE_STUDIO_CONNECTION_NAME: 'Staging',
     })).toEqual({
-      id: 'environment', name: 'Staging', type: 'ORACLE', host: 'db', port: 1522, user: 'app', password: 'p',
-      database: 'FREEPDB1', graph: 'social', source: 'environment',
+      id: 'environment', name: 'Staging (read-only)', type: 'ORACLE', host: 'db', port: 1522, user: 'app', password: 'p',
+      database: 'FREEPDB1', graph: 'social', source: 'environment', readOnly: true,
     })
     expect(fromEnvironment({ DATABASE_TYPE: 'MEMGRAPH', DATABASE_HOST: 'graph' })).toEqual({
-      id: 'environment', name: 'From the environment', type: 'MEMGRAPH', host: 'graph', source: 'environment',
+      id: 'environment', name: 'From the environment (read-only)', type: 'MEMGRAPH', host: 'graph', source: 'environment', readOnly: true,
     })
+  })
+
+  it('is read-only and named so unless DATABASE_READ_ONLY is false, and hosted is the world graph by default', () => {
+    const memgraph = { DATABASE_TYPE: 'MEMGRAPH', DATABASE_HOST: 'graph' }
+    expect(fromEnvironment({ ...memgraph, DATABASE_READ_ONLY: 'true' })).toMatchObject({ name: 'From the environment (read-only)', readOnly: true })
+    expect(fromEnvironment({ ...memgraph, DATABASE_READ_ONLY: 'nonsense' })).toMatchObject({ readOnly: true })
+    const writable = fromEnvironment({ ...memgraph, DATABASE_READ_ONLY: 'false' })
+    expect(writable).toMatchObject({ name: 'From the environment' })
+    expect(writable).not.toHaveProperty('readOnly')
+    // Still never allowed to write: the person can't turn writes on for the environment's connection.
+    expect(writable).not.toHaveProperty('allowWrites')
+    expect(fromEnvironment({ ...memgraph, DESK_WORKSPACE_ID: 'drivine-studio' })).toMatchObject({ name: 'World graph (read-only)' })
+    expect(fromEnvironment({ ...memgraph, DESK_WORKSPACE_ID: 'drivine-studio', DRIVINE_STUDIO_CONNECTION_NAME: 'Acme' })).toMatchObject({ name: 'Acme (read-only)' })
+    // A name that is blank is none.
+    expect(fromEnvironment({ ...memgraph, DESK_WORKSPACE_ID: 'drivine-studio', DRIVINE_STUDIO_CONNECTION_NAME: ' ' })).toMatchObject({ name: 'World graph (read-only)' })
+    // Named read-only by the host already: said once.
+    expect(fromEnvironment({ ...memgraph, DRIVINE_STUDIO_CONNECTION_NAME: 'World graph (read-only)' })).toMatchObject({ name: 'World graph (read-only)' })
+    expect(fromEnvironment({ ...memgraph, DATABASE_PROTOCOL: 'neo4j+s' })).toMatchObject({ protocol: 'neo4j+s' })
   })
 
   it('never allows writes, whatever else the environment sets, nor can it be changed to', async () => {
