@@ -262,7 +262,11 @@ with its own Node:
 
     node desk-server.cjs        (in resources/app/.next/standalone, with nothing secret in argv or env)
 
-It writes the launch to stdin as one line of JSON:
+That folder is regular files only, with no symlink, as a host's runtime takes it: `npm run build` replaces the
+symlinked aliases Turbopack makes for the server's external packages with each package's own name
+(`scripts/standalone-externals.cjs`), so neo4j-driver, Drivine and its compiler are each still loaded once.
+
+The host writes the launch to stdin as one line of JSON:
 
 ```json
 {

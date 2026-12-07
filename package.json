@@ -12,7 +12,7 @@
   "homepage": "https://drivine.org",
   "scripts": {
     "dev": "next dev --port 5187",
-    "build": "next build && mkdir -p .next/standalone/.next/static && cp -R .next/static/. .next/standalone/.next/static/ && (test ! -d public || cp -R public/. .next/standalone/public/) && cp desk-server.cjs desk-launch.cjs desk-attest.cjs .next/standalone/",
+    "build": "next build && mkdir -p .next/standalone/.next/static && cp -R .next/static/. .next/standalone/.next/static/ && (test ! -d public || cp -R public/. .next/standalone/public/) && cp desk-server.cjs desk-launch.cjs desk-attest.cjs .next/standalone/ && node scripts/standalone-externals.cjs .next/standalone",
     "start": "PORT=${PORT:-5187} node .next/standalone/server.js",
     "build:page": "node scripts/build-page.mjs",
     "test:page": "playwright test",

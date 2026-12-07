@@ -38,6 +38,8 @@ on:
       - desk-launch.cjs
       - desk-attest.cjs
       - scripts/check-desk-server.mjs
+      # The step that leaves the packaged server with no symlinks.
+      - scripts/standalone-externals.cjs
       - src/server/launch.ts
       # Hosted, the gate before every route (the check's /api 401) and the
       # sign-in: both import desk's backend, which the packaged app must hold.
@@ -111,6 +113,18 @@ jobs:
           find "$root" -name '*.node' -exec file {} + | sed "s|$root/||"
           # Electron's own Node, as the packaged server runs under it.
           ELECTRON_RUN_AS_NODE=1 "$root/drivine-studio" scripts/check-native-modules.cjs "$modules" node_modules
+
+      # A Desk host's runtime takes regular files only: the packaged server, and the
+      # .deb's copy of it, must hold no symlink (Turbopack's aliases for the
+      # server's external packages are put back by name at build time).
+      - name: Check the packaged server has no symlinks
+        run: |
+          set -euo pipefail
+          links=$(find dist/linux-unpacked/resources/app/.next/standalone -type l)
+          [ -z "$links" ] || { echo "::error::symlinks in the packaged server:"; echo "$links"; exit 1; }
+          deb=$(dpkg-deb -c dist/*.deb | awk '$1 ~ /^l/ && /\.next\/standalone\//')
+          [ -z "$deb" ] || { echo "::error::symlinks in the .deb's server:"; echo "$deb"; exit 1; }
+          echo "No symlinks in the packaged server, unpacked or in the .deb."
 
       # The launcher's icon: each package puts the icon in the hicolor theme at the
       # sizes a desktop looks for, under the name its .desktop file gives. A
