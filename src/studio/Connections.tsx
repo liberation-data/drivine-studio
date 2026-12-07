@@ -140,6 +140,7 @@ export function Connections() {
             test={shown === 'new' ? undefined : tests[shown.id]}
             onTest={test}
             onUse={id => chooseConnection(id)}
+            onNewInDocker={() => setMakingInDocker(true)}
             onDirty={setDirty}
             onSaved={saved => {
               setDirty(false)
@@ -374,12 +375,14 @@ interface EditorProps {
   readonly onDirty: (dirty: boolean) => void
   readonly onSaved: (saved: StudioConnection) => void
   readonly onCancelNew: () => void
+  /** Opens New in Docker, which runs a database and makes its connection: a connection made here only connects. */
+  readonly onNewInDocker: () => void
   /** Made by New in Docker: its container is started as it opens. */
   readonly startDocker?: boolean
   readonly onDockerStarted?: () => void
 }
 
-function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSaved, onCancelNew, startDocker, onDockerStarted }: EditorProps) {
+function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, onDirty, onSaved, onCancelNew, startDocker, onDockerStarted }: EditorProps) {
   const initial = useMemo(() => draftOf(editing), [editing])
   const [draft, setDraft] = useState<Draft>(initial)
   const [saving, setSaving] = useState(false)
@@ -395,6 +398,8 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
   const hadPassword = !isNew && editing.hasPassword
   // One from the environment is the studio's to read, not to change: it is set where the studio was started.
   const fixed = !isNew && editing.source === 'environment'
+  // Made by New in Docker: a database the studio runs, whose container it starts and stops here.
+  const ranInDocker = !isNew && editing.madeInDocker === true
   const changed = JSON.stringify(draft) !== JSON.stringify(initial)
   const [dockerAsk, setDockerAsk] = useState(0)
   useEffect(() => {
@@ -468,7 +473,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
         <div className="studio-test-failed">
           <p className="desk-text-small studio-bad" role="alert">{test.message}</p>
           {/* Nothing listening, on a host Docker can run it on: the moment to offer one. */}
-          {UNREACHABLE.test(test.message) && dockerCommand(draft).kind === 'command' && (
+          {ranInDocker && UNREACHABLE.test(test.message) && dockerCommand(draft).kind === 'command' && (
             <Button size="small" onClick={() => setDockerAsk(n => n + 1)}>Start It in Docker</Button>
           )}
         </div>
@@ -550,9 +555,18 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
         {/* Enter submits from any field. */}
         <button type="submit" hidden />
       </form>
-      {/* A file is not a server: there is nothing to run in Docker. */}
-      {!fixed && !file && (
-        <RunInDocker draft={draft} connectionId={isNew ? undefined : editing.id} passwordKept={hadPassword && !draft.clearPassword} onFill={set} ask={dockerAsk} />
+      {/*
+        * Its container, where New in Docker made it: the studio runs that database, so it starts and stops it here. Any
+        * other connection only connects, to a database already running, a Docker one included; one to run is New in
+        * Docker's. A file is not a server: there is nothing to run.
+        */}
+      {ranInDocker && !file && (
+        <RunInDocker draft={draft} connectionId={editing.id} passwordKept={hadPassword && !draft.clearPassword} onFill={set} ask={dockerAsk} />
+      )}
+      {!ranInDocker && !fixed && !file && (
+        <p className="desk-text-small desk-text-muted studio-new-in-docker">
+          No database to connect to? <Button size="small" onClick={onNewInDocker}>New in Docker…</Button>
+        </p>
       )}
     </Pane>
   )
@@ -635,13 +649,14 @@ function RunInDocker({ draft, connectionId, passwordKept, onFill, ask }: {
   const startable = container !== undefined && (container.kind === 'missing' || (container.kind === 'stopped' && ours))
   return (
     <div ref={section}>
-    <Disclosure label="Run it in Docker" open={open} onOpenChange={setOpen}>
+    <Disclosure label="Its Docker Container" open={open} onOpenChange={setOpen}>
       {made.kind === 'none' ? (
         <p className="desk-text-small desk-text-muted">{made.why}</p>
       ) : (
         <div className="studio-form">
           <p className="desk-text-small desk-text-muted">
-            No {DATABASE_NAMES[draft.type]} to connect to? The studio can run one here in Docker, as Drivine&apos;s own tests do.
+            The studio runs this {DATABASE_NAMES[draft.type]} here in Docker, as Drivine&apos;s own tests do
+            {draft.type === 'POSTGRES' || draft.type === 'ORACLE' ? ', and makes its empty graph.' : '.'}
           </p>
           {here?.docker.kind === 'absent' && <p className="desk-text-small studio-warn" role="note">{here.docker.why}</p>}
           {here?.docker.kind === 'ready' && container && (
@@ -758,6 +773,7 @@ function NewInDocker({ taken, onMade, onCancel }: { taken: string[]; onMade: (sa
       ...(fill.user ? { user: fill.user } : {}),
       ...(fill.password ? { password: fill.password } : {}),
       ...(fill.database ? { database: fill.database } : {}),
+      madeInDocker: true,
     }).then(onMade, (e: unknown) => {
       setBusy(false)
       setProblem(message(e))

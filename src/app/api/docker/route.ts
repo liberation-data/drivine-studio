@@ -1,4 +1,5 @@
 import { findConnection } from '../../../server/connections'
+import { forget } from '../../../server/datasources'
 import { draftOf, freePort, start, status, stop } from '../../../server/docker'
 import { body, failure, foreign, refuse } from '../../../server/http'
 
@@ -30,6 +31,9 @@ export async function POST(request: Request) {
   try {
     const given = (await body(request)) as { action?: unknown; draft?: unknown; id?: unknown } | undefined
     const draft = draftOf(given?.draft)
+    // A saved connection's provider was made against the container as it was: one removed and started again is a new,
+    // empty database, whose graph New in Docker's connection needs made again (see ensureMadeInDocker).
+    if (typeof given?.id === 'string' && ['start', 'stop', 'remove'].includes(given.action as string)) await forget(given.id)
     if (given?.action === 'start') {
       if (!draft.password && typeof given.id === 'string') {
         const kept = await findConnection(given.id)

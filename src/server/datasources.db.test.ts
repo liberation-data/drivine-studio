@@ -7,10 +7,12 @@ import type { StartedTestContainer } from 'testcontainers'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Connection } from './connections'
 import { check, forget, NoGraphError, readRows, readSql, run, StatementError, suspend, SUSPEND_GRACE_MS } from './datasources'
+import * as dockerModule from './docker'
 import * as sqlCypherModule from './sqlCypher'
 
 // Its functions, so that one can be replaced: an ES module's own can't be.
 vi.mock('./sqlCypher', async original => ({ ...(await original<typeof import('./sqlCypher')>()) }))
+vi.mock('./docker', async original => ({ ...(await original<typeof import('./docker')>()) }))
 
 // Against real databases, in Docker: `npm run test:db`. Each on :latest, so a change in one shows here first.
 
@@ -522,6 +524,26 @@ function onSqlStore(
       }
       expect(await held()).toEqual(before)
     }, 60_000)
+
+    it('makes the empty graph in a database New in Docker made, and still none in one the person points it at', async () => {
+      const made = { ...connection, id: `${type}-made-in-docker`, graph: 'made_here', madeInDocker: true }
+      const pointed = { ...connection, id: `${type}-pointed-at`, graph: 'pointed_here' }
+      // Marked, but its container is not the studio's running one, as where the port was the person's own database.
+      const notOurs = { ...connection, id: `${type}-not-ours`, graph: 'not_ours_here', madeInDocker: true }
+      // The test's container is testcontainers', not the studio's: the studio's is taken to run where the test says.
+      const ours = vi.spyOn(dockerModule, 'runsInOwnContainer').mockImplementation(async c => c.graph !== notOurs.graph)
+      try {
+        await expect(run(notOurs, 'MATCH (n) RETURN n')).rejects.toThrow(NoGraphError)
+        expect((await run(made, 'MATCH (n) RETURN n')).rows).toEqual([])
+        // Once: a second connection to it finds the graph there.
+        expect((await run({ ...made, id: `${made.id}-again` }, 'MATCH (n) RETURN count(n) AS n')).rows).toEqual(times(0))
+        await expect(run(pointed, 'MATCH (n) RETURN n')).rejects.toThrow(NoGraphError)
+        await expect(run(pointed, 'MATCH (n) RETURN n')).rejects.toThrow(/New in Docker/)
+      } finally {
+        ours.mockRestore()
+        for (const id of [made.id, `${made.id}-again`, pointed.id, notOurs.id]) await forget(id)
+      }
+    }, 120_000)
 
     it('is refused a write by the database itself, should one be taken for a read', async () => {
       const before = await counts()

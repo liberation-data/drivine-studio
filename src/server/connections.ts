@@ -25,6 +25,12 @@ export interface Connection {
    * Canvas's loads and a connection's test only ever read.
    */
   allowWrites?: boolean
+  /**
+   * Made by New in Docker: a database the studio ran in Docker itself, a scratch one, where it makes the empty Drivine
+   * graph a connection needs, on Postgres and Oracle. Never one the person points it at, so it is kept only while the
+   * connection still points where it was made: changing its type, host, port or database drops it. Kept only when true.
+   */
+  madeInDocker?: boolean
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: see environmentProblem. */
@@ -58,9 +64,10 @@ const FILE = 'connections.json'
 async function readStored(): Promise<Connection[]> {
   const parsed = await readHomeFile<{ connections?: Connection[] }>(FILE)
   // A connection allows writes only where the file says true, so the browser is told what the server does.
-  return (parsed?.connections ?? []).map(({ allowWrites, ...c }) => ({
+  return (parsed?.connections ?? []).map(({ allowWrites, madeInDocker, ...c }) => ({
     ...c,
     ...(allowWrites === true ? { allowWrites } : {}),
+    ...(madeInDocker === true ? { madeInDocker } : {}),
     source: 'studio' as const,
   }))
 }
@@ -178,6 +185,9 @@ export function validate(input: unknown): ConnectionInput {
   if (raw.allowWrites !== undefined && raw.allowWrites !== null && typeof raw.allowWrites !== 'boolean') {
     throw new ConnectionError('allowWrites must be true or false.')
   }
+  if (raw.madeInDocker !== undefined && raw.madeInDocker !== null && typeof raw.madeInDocker !== 'boolean') {
+    throw new ConnectionError('madeInDocker must be true or false.')
+  }
   return {
     name,
     type: type as DatabaseType,
@@ -188,6 +198,7 @@ export function validate(input: unknown): ConnectionInput {
     ...(database ? { database } : {}),
     ...(graph ? { graph } : {}),
     ...(raw.allowWrites === true ? { allowWrites: true } : {}),
+    ...(raw.madeInDocker === true ? { madeInDocker: true } : {}),
     ...(raw.clearPassword === true ? { clearPassword: true } : {}),
   }
 }
@@ -250,7 +261,10 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<Co
   const current = stored.find(c => c.id === id)
   if (!current) throw new ConnectionError(`There is no connection ${id}.`)
   const password = input.password ?? (input.clearPassword ? undefined : current.password)
-  const updated: Connection = { ...settled(input), ...(password ? { password } : {}), id, source: 'studio' }
+  // Still the database New in Docker made only while it points where it was made: the editor never says either way.
+  const { madeInDocker: _, ...given } = settled(input)
+  const stays = current.madeInDocker === true && (['type', 'host', 'port', 'database'] as const).every(key => given[key] === current[key])
+  const updated: Connection = { ...given, ...(stays ? { madeInDocker: true } : {}), ...(password ? { password } : {}), id, source: 'studio' }
   if (!password) delete updated.password
   await writeStored(stored.map(c => (c.id === id ? updated : c)))
   return updated

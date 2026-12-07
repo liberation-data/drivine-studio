@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { check } from './datasources'
-import { containerOf, dockerHere, draftOf, firstFreeFrom, greeted, kindOfImage, portHere, start, stop } from './docker'
+import { containerOf, dockerHere, draftOf, firstFreeFrom, greeted, kindOfImage, portHere, runsInOwnContainer, start, stop } from './docker'
 
 // What `docker` answers, by its arguments: the test sets it, and every call is recorded.
 type Answer = { code: number; out?: string; err?: string; enoent?: boolean }
@@ -69,6 +69,23 @@ describe('whether Docker is here', () => {
     expect(await dockerHere()).toMatchObject({ kind: 'absent', why: expect.stringMatching(/not installed/) })
     answer = () => ({ code: 1, err: 'Cannot connect to the Docker daemon' })
     expect(await dockerHere()).toMatchObject({ kind: 'absent', why: expect.stringMatching(/not running/) })
+  })
+})
+
+describe('a connection New in Docker made', () => {
+  const made = { id: 'made', name: 'Postgres in Docker', type: 'POSTGRES' as const, host: 'localhost', port: 55432, user: 'postgres', password: 'p', database: 'postgres', madeInDocker: true, source: 'studio' as const }
+
+  it('is to a database the studio runs only while its own container runs on its port', async () => {
+    answer = dockerWith({ container: inspected(true, { 'org.drivine.studio': '1' }, '55432') })
+    expect(await runsInOwnContainer(made)).toBe(true)
+    // Its container never started, as on a port the person's own database holds: that database is theirs.
+    for (const container of [undefined, inspected(false, { 'org.drivine.studio': '1' }, '55432'), inspected(true, null, '55432'), inspected(true, { 'org.drivine.studio': '1' }, '5432')]) {
+      answer = dockerWith({ container })
+      expect(await runsInOwnContainer(made)).toBe(false)
+    }
+    answer = () => ({ code: -1, enoent: true })
+    expect(await runsInOwnContainer(made)).toBe(false)
+    expect(await runsInOwnContainer({ ...made, host: 'db.example' })).toBe(false)
   })
 })
 
