@@ -1,7 +1,7 @@
 import { READS_ONLY } from '../studio/database'
 import { ConnectionError } from './connections'
 import type { Env } from './connections'
-import { StatementError } from './datasources'
+import { NoGraphError, StatementError } from './datasources'
 import { ModelError } from './drivineModels'
 import { ModelPathError } from './models'
 import { QueryError } from './queries'
@@ -56,9 +56,12 @@ export async function body(request: Request): Promise<unknown> {
 /**
  * A failure as the browser app shows it. What the person can fix is a 400: a connection's settings, a path to look
  * for model files in, a load the model files cannot take, or a statement the database turned down, as Neo4j's and
- * Memgraph's client errors say. Anything else is the database or the network, as a 502, with what it said.
+ * Memgraph's client errors say. Anything else is the database or the network, as a 502, with what it said. A graph
+ * that isn't there, in a store the studio can make it in, is said to be (`noGraph`).
  */
 export function failure(e: unknown): Response {
+  // A graph the studio can make, when asked to, is said to be one, so that the page can offer to.
+  if (e instanceof NoGraphError && e.makeable) return Response.json({ error: e.message, noGraph: true }, { status: 400 })
   if (e instanceof ConnectionError || e instanceof StatementError || e instanceof ModelPathError || e instanceof ModelError || e instanceof QueryError) {
     return refuse(400, e.message)
   }

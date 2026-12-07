@@ -92,8 +92,11 @@ windows. Hosted by a Desk host, it stays on the studio's own desk.
 
 On Postgres and Oracle, the connection names the graph as well as the database: the graph names its tables,
 `<graph>_node` and `<graph>_edge`, and is `drivine` unless named, as in Drivine. A test reads the graph's nodes, so
-it says when the tables are not there. The studio makes no tables in a database it is pointed at: an application using
-Drivine makes them, as it first connects.
+it says when the tables are not there. The studio makes no tables in a database it is pointed at unless asked to: an
+application using Drivine makes them, as it first connects. Where a test says the graph is not there, **Create the
+Graph** makes it, with Drivine's own first connection, as that application would: a change to the database's schema,
+made whether or not the connection allows writes, and never on its own. Where the connection's user may not make
+tables, or the database may only be read, it says that it made no graph. A graph that is there already is left as it is.
 
 **New in Docker…** runs a database here in Docker instead (any kind but Neptune and SQLite), with Drivine's test
 settings, and makes the connection to it once its container's start is under way; the connection's editor then shows
@@ -109,8 +112,8 @@ connects, to a database already running, a Docker one included.
 A SQLite connection is a file, with no host, port, user or password: its **File** is the file's whole path, from the
 root or from `~` (in the desktop app, **Choose…** picks it), and its graph names its tables in the file, as on
 Postgres. Drivine makes a file that is not there, and the graph's tables on its first connection, but the studio
-makes neither: a test says when there is no file at the path, or when the file has no `<graph>_node` table, which it
-reads with the file opened read-only. SQLite needs no server, so there is nothing to run in Docker for it.
+makes neither unless asked to (it makes the tables, with **Create the Graph**, but never the file): a test says when
+there is no file at the path, or when the file has no `<graph>_node` table, which it reads with the file opened read-only. SQLite needs no server, so there is nothing to run in Docker for it.
 `DATABASE_TYPE=SQLITE` with `DATABASE_NAME` set to the file's whole path describes one in the environment.
 
 Drivine's own environment variables, as an application reads them (`DATABASE_TYPE`, `DATABASE_HOST`,

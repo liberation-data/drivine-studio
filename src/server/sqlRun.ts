@@ -17,9 +17,14 @@ export { StatementError }
 
 /**
  * The graph the statement is for is not there yet: no tables on Postgres, Oracle or SQLite, nothing written on
- * FalkorDB.
+ * FalkorDB. `makeable` where it is one of the SQL stores' graphs, which Drivine's own first connection can make in that
+ * database, once the person asks the studio to (see makeGraph).
  */
-export class NoGraphError extends StatementError {}
+export class NoGraphError extends StatementError {
+  constructor(message: string, readonly makeable = false) {
+    super(message)
+  }
+}
 
 /** What a statement run where it may write changed: see CypherResult. */
 export type Written = NonNullable<CypherResult['written']>

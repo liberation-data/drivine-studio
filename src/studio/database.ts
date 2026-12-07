@@ -173,6 +173,13 @@ export const removeConnection = (id: string): Promise<void> =>
 export const testConnection = (id: string): Promise<{ milliseconds: number }> =>
   ask(`${API}/connections/${encodeURIComponent(id)}/test`, json('POST')).then(r => read<{ milliseconds: number }>(r))
 
+/**
+ * Makes the connection's graph in its database, with Drivine's own first connection: a schema write, done only when
+ * the person asks. Answers the graph's name, or throws why it was not made.
+ */
+export const makeGraph = (id: string): Promise<{ graph: string }> =>
+  ask(`${API}/connections/${encodeURIComponent(id)}/graph`, json('POST')).then(r => read<{ graph: string }>(r))
+
 /** How Docker and the container for these settings stand. Never the password: the status needs only type and port. */
 export const dockerStatus = (draft: Pick<DockerDraft, 'type' | 'host' | 'port'>): Promise<DockerStatus> =>
   ask(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port })}`, { cache: 'no-store' })

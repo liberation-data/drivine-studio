@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { hostedEachTest } from '../../../server/fixtures/hosted'
 import { DELETE, PUT } from './[id]/route'
+import { POST as MAKE_GRAPH } from './[id]/graph/route'
 import { POST as TEST } from './[id]/test/route'
 import { GET, POST } from './route'
 
@@ -84,12 +85,23 @@ describe('the connections endpoints', () => {
     expect(((await postgres.json()) as { error: string }).error).toContain('not a name')
   })
 
+  it('make a graph only in a connection that is there, of a store the studio makes one in, as a 400 otherwise', async () => {
+    const missing = await MAKE_GRAPH(request('POST', '/missing/graph'), context('missing'))
+    expect(missing.status).toBe(400)
+    expect(await missing.json()).toEqual({ error: 'There is no connection missing.' })
+    const { id } = (await (await POST(request('POST', '', neo4j))).json()) as { id: string }
+    const bolt = await MAKE_GRAPH(request('POST', `/${id}/graph`), context(id))
+    expect(bolt.status).toBe(400)
+    expect(await bolt.json()).toEqual({ error: 'The studio makes a graph only in Postgres, Oracle or SQLite, not Neo4j.' })
+  })
+
   it('refuse a page of another site', async () => {
     const foreign = { origin: 'https://example.com' }
     expect((await GET(request('GET', '', undefined, foreign))).status).toBe(403)
     expect((await POST(request('POST', '', neo4j, foreign))).status).toBe(403)
     expect((await DELETE(request('DELETE', '/x', undefined, foreign), context('x'))).status).toBe(403)
     expect((await TEST(request('POST', '/x/test', undefined, foreign), context('x'))).status).toBe(403)
+    expect((await MAKE_GRAPH(request('POST', '/x/graph', undefined, foreign), context('x'))).status).toBe(403)
   })
 })
 

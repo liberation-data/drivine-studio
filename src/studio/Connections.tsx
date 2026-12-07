@@ -7,14 +7,16 @@ import type { FormEvent } from 'react'
 import { useStudio } from './App'
 import { dockerCommand, fillFor, foundName, listed, sameKind } from './docker'
 import type { DockerStatus } from './docker'
-import { addConnection, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
+import { addConnection, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, makeGraph, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
 import type { ConnectionInput, DatabaseType, StudioConnection } from './database'
 import { down, lampOf, nameOf } from './connectionMenu'
+import { NoGraph } from './fetching'
 import { filePicker } from './nativeMenu'
 import { deskHost } from './hosted'
 import { useOnline } from './online'
 
-type Test = { state: 'testing' } | { state: 'passed'; milliseconds: number } | { state: 'failed'; message: string }
+// `noGraph`: the database has no graph, and the studio can make it there, if asked to (Create the Graph).
+type Test = { state: 'testing' } | { state: 'passed'; milliseconds: number } | { state: 'failed'; message: string; noGraph?: boolean }
 /** What the editor shows: a connection, a new one not yet added, or nothing. */
 type Chosen = string | 'new' | null
 
@@ -53,7 +55,7 @@ export function Connections() {
     setTests(t => ({ ...t, [connection.id]: { state: 'testing' } }))
     testConnection(connection.id).then(
       ({ milliseconds }) => setTests(t => ({ ...t, [connection.id]: { state: 'passed', milliseconds } })),
-      (e: unknown) => setTests(t => ({ ...t, [connection.id]: { state: 'failed', message: message(e) } })),
+      (e: unknown) => setTests(t => ({ ...t, [connection.id]: { state: 'failed', message: message(e), noGraph: e instanceof NoGraph } })),
     )
   }
 
@@ -296,6 +298,42 @@ export const writesWarning = (hosted: boolean): string =>
   'Statements run in the Cypher window on this connection will change the database. Each is committed as it runs, and there is no undo.' +
   (hosted ? ' This is your own connection, apart from the world\'s, which only reads: what it writes is at your own risk.' : '')
 
+/**
+ * The offer to make the graph of a connection whose database has none (#176): never on its own, and said as what it is,
+ * a schema write to that database, made with Drivine's own first connection whether or not the connection allows
+ * writes, which is of the statements run on it. Tested again once made.
+ */
+export function MakeGraph({ connection, onMade }: { connection: StudioConnection; onMade: () => void }) {
+  const [making, setMaking] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const graph = connection.graph || 'drivine'
+  const make = () => {
+    setMaking(true)
+    setRefusal(null)
+    makeGraph(connection.id).then(
+      () => {
+        setMaking(false)
+        onMade()
+      },
+      (e: unknown) => {
+        setMaking(false)
+        setRefusal(message(e))
+      },
+    )
+  }
+  return (
+    <div className="studio-make-graph">
+      <p className="desk-text-small">
+        Create the graph <code>{graph}</code> here: it adds the tables <code>{graph}_node</code> and <code>{graph}_edge</code> to
+        this database, as an application using Drivine does when it first connects. It is a change to the database&apos;s
+        schema, made whether or not the connection allows writes.
+      </p>
+      <Button size="small" onClick={make} disabled={making}>{making ? 'Creating the Graph…' : 'Create the Graph'}</Button>
+      {refusal && <p className="desk-text-small studio-bad" role="alert">{refusal}</p>}
+    </div>
+  )
+}
+
 /** How the last test went, after a connection's name: a tick and how long it took, or a cross. */
 function TestMark({ test }: { test: Test }) {
   if (test.state === 'testing') return <span className="studio-test desk-text-small desk-text-muted" role="status">Testing…</span>
@@ -476,6 +514,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
           {ranInDocker && UNREACHABLE.test(test.message) && dockerCommand(draft).kind === 'command' && (
             <Button size="small" onClick={() => setDockerAsk(n => n + 1)}>Start It in Docker</Button>
           )}
+          {!isNew && test.noGraph && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
         </div>
       )}
       {fixed && editing.problem && <p className="desk-text-small studio-bad" role="alert">{editing.problem}</p>}
