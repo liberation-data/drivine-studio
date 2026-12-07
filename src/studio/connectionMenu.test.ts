@@ -33,7 +33,7 @@ describe('connectionChoices', () => {
 })
 
 describe('notNow', () => {
-  it('says why a connection cannot be chosen, as Bench does', () => {
+  it('says why a connection cannot be chosen', () => {
     expect([notNow(undefined, 'NEO4J'), notNow(false, 'NEO4J'), notNow(true, 'NEO4J')]).toEqual(['checking…', 'not running', undefined])
   })
 
@@ -47,7 +47,7 @@ describe('notNow', () => {
 describe('a connection from the environment that can\'t be used as set', () => {
   const wrong = { ...connection('environment'), source: 'environment', problem: 'DATABASE_TYPE is NEO4J, but …' } as StudioConnection
 
-  it('says so, not that it isn\'t running or is being checked, in the menu, among those down, and in Bench', () => {
+  it('says so, not that it isn\'t running or is being checked, in the menu and among those down', () => {
     for (const up of [undefined, false]) {
       const listed = connectionChoices([wrong, connection('a')], { a: true, ...(up === undefined ? {} : { environment: up }) }, 'environment')
       expect(listed.map(c => c.connection.id)).toEqual(['a', 'environment'])

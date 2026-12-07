@@ -281,9 +281,9 @@ describe('the page’s graph', () => {
     }
   })
 
-  it('has no connection to add or change, no Docker, and no Graph Bench', async () => {
+  it('has no connection to add or change, and no Docker', async () => {
     for (const [method, path] of [['POST', '/api/connections'], ['PUT', '/api/connections/page'], ['DELETE', '/api/connections/page'], ['GET', '/api/docker?type=NEO4J'], ['POST', '/api/docker'],
-      ['GET', '/api/bench'], ['POST', '/api/models'], ['GET', '/api/constructor'], ['PUT', '/api/queries'], ['POST', '/api/query']] as const) {
+      ['POST', '/api/models'], ['GET', '/api/constructor'], ['PUT', '/api/queries'], ['POST', '/api/query']] as const) {
       expect(await json(path, method, method === 'GET' ? undefined : {})).toMatchObject({ status: 404, body: { error: 'The studio in the browser has nothing there.' } })
     }
   })
