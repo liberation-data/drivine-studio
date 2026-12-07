@@ -1,5 +1,6 @@
 import { canPerform, perform } from '@liberation-data/desk'
 import type { CommandId, Desk } from '@liberation-data/desk'
+import { useWidgetsInFront } from '@liberation-data/desk/react'
 import type { Menu, MenuItem } from '@liberation-data/desk/react'
 import { useEffect, useRef } from 'react'
 import type { Appearance } from './appearance'
@@ -124,6 +125,8 @@ export function describeMenus(
 /** Gives the studio's menus to the desktop app to draw, while there is one; else does nothing. */
 export function useNativeMenus(native: StudioNative | undefined, menus: readonly Menu[], desk: Desk, status: readonly Menu[] = []) {
   const chosen = useRef(new Map<string, MenuItem>())
+  // A widget brought in front or sent back changes the Window menu's ticks, not the desk: described again for it too.
+  const inFront = useWidgetsInFront()
 
   useEffect(() => {
     if (!native) return
@@ -148,7 +151,7 @@ export function useNativeMenus(native: StudioNative | undefined, menus: readonly
       cancelAnimationFrame(frame)
       unsubscribe()
     }
-  }, [native, menus, status, desk])
+  }, [native, menus, status, desk, inFront])
 
   useEffect(
     () =>

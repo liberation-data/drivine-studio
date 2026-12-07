@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { connectionChoices, connectionInUse, down, nameOf, notNow } from './connectionMenu'
+import { connectionChoices, connectionInUse, down, lampOf, nameOf, notNow } from './connectionMenu'
 import type { StudioConnection } from './database'
 
 const connection = (id: string, type: StudioConnection['type'] = 'NEO4J'): StudioConnection =>
@@ -80,6 +80,13 @@ describe('connectionInUse', () => {
     expect(connectionInUse(own, 'matrix')?.id).toBe('matrix')
     expect(connectionInUse([], null)).toBeNull()
     expect(connectionInUse(null, 'a')).toBeNull()
+  })
+})
+
+describe('lampOf', () => {
+  it('is off while first tried, then green or red, and red at once for a connection set wrong', () => {
+    expect([lampOf(undefined), lampOf(true), lampOf(false)]).toEqual(['off', 'green', 'red'])
+    expect([lampOf(undefined, 'no host'), lampOf(true, 'no host')]).toEqual(['red', 'red'])
   })
 })
 

@@ -1,13 +1,10 @@
 import { Led } from '@liberation-data/desk/react'
-import type { LedColor, Widget } from '@liberation-data/desk/react'
-import { nameOf, notNow } from './connectionMenu'
+import type { Widget } from '@liberation-data/desk/react'
+import { lampOf, nameOf, notNow } from './connectionMenu'
 import type { StudioConnection } from './database'
 
 /** The widget's id: also where Desk remembers whether the person keeps it in front of the windows. */
 export const CONNECTION_WIDGET = 'connection'
-
-/** The lamp for a connection: off while it is first tried, then green or red, as Connections and Bench draw it. */
-const lamp = (up: boolean | undefined, problem?: string): LedColor => (problem ? 'red' : up === undefined ? 'off' : up ? 'green' : 'red')
 
 /**
  * The connection in use, as a widget on the desk: its lamp, its name, and its database or why it can't be used now.
@@ -29,7 +26,7 @@ export function connectionWidget(
     label: 'Connection',
     content: (
       <span className="studio-connection-widget">
-        {connection && <Led color={lamp(state, connection.problem)} />}
+        {connection && <Led color={lampOf(state, connection.problem)} />}
         <span className="studio-connection-widget-name">{name}</span>
         {detail && <span className="studio-connection-widget-detail">{detail}</span>}
       </span>

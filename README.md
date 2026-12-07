@@ -86,6 +86,10 @@ FalkorDB, Postgres, Oracle and SQLite. Each may be set to allow writes from the 
 `DRIVINE_STUDIO_HOME`. The file holds passwords, so the studio writes it readable by its owner alone; the browser
 is only ever told whether a connection has one.
 
+The connection in use also shows as a widget on the desk, under the windows: its lamp, its name, and its database or
+why it can't be used now. A click opens Connections; Window ▸ Widgets in front ▸ Connection keeps it in front of the
+windows. Hosted by a Desk host, it stays on the studio's own desk.
+
 On Postgres and Oracle, the connection names the graph as well as the database: the graph names its tables,
 `<graph>_node` and `<graph>_edge`, and is `drivine` unless named, as in Drivine. A test reads the graph's nodes, so
 it says when the tables are not there. The studio makes no tables: an application using Drivine makes them.
@@ -288,7 +292,7 @@ The server refuses to start where only some of these are set, or where it would 
   the versions its About lists, and its Settings section (Icons), which opens the studio's own Settings window. It
   wears the host's theme, so it has no Appearance of its own there. Its dock goes with each icon drawn as a PNG in the
   theme's ink, drawn again when the theme changes, and its menu without About and Settings…, which the host's frame
-  has.
+  has. Its widget (the connection in use) stays on its own desk, which the host doesn't draw.
 
 With none of these set, the studio is as it always was.
 
