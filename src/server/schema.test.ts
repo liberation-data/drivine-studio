@@ -101,6 +101,20 @@ describe('readSchema', () => {
     expect(asked().every(s => !s.includes('db.'))).toBe(true)
   })
 
+  it('samples property keys with a variable of its own in each branch of the UNION, returned as key', async () => {
+    vi.mocked(readRows).mockResolvedValue(rowsOf('Person'))
+    await readSchema(connection('MEMGRAPH'))
+    const keys = asked().find(s => s.includes('UNION')) as string
+    const [nodes, relationships] = keys.split(' UNION ') as [string, string]
+    const bound = (branch: string) => /UNWIND keys\(\w+\) AS (\w+) RETURN (\w+) AS key\b/.exec(branch)
+    expect(bound(nodes)).not.toBeNull()
+    expect(bound(relationships)).not.toBeNull()
+    expect(bound(nodes)?.[1]).toBe(bound(nodes)?.[2])
+    expect(bound(relationships)?.[1]).toBe(bound(relationships)?.[2])
+    expect(bound(nodes)?.[1]).not.toBe(bound(relationships)?.[1])
+    expect(keys).toMatch(/\} RETURN DISTINCT key$/)
+  })
+
   it('reads Postgres and Oracle from the graph’s own tables, with Oracle’s keys from its data guides', async () => {
     vi.mocked(readSql).mockImplementation(async (_c, text) =>
       text.includes('JSON_DATAGUIDE') ? [{ V: JSON.stringify([{ 'o:path': '$.name' }]) }, { V: JSON.stringify([{ 'o:path': '$.roles' }]) }] : [{ V: 'Person' }],

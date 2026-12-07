@@ -6,6 +6,8 @@ import type { GraphSchema } from '../studio/schema'
 import { MOST, namesOf, PER_LABELS, SAMPLE_ROWS, sqliteSchemaSql } from './schemaSql'
 
 export { MOST, namesOf, PER_LABELS, SAMPLE_ROWS }
+// For the stores' own tests of the sample, which Neo4j and FalkorDB fall back to.
+export { SAMPLED }
 
 /**
  * What a connection's graph is made of, for the Cypher editor to complete: its labels, relationship types and property
@@ -40,9 +42,11 @@ const KEPT = {
 const SAMPLED = {
   labels: `MATCH (n) WITH n LIMIT ${SAMPLE_ROWS} UNWIND labels(n) AS label RETURN DISTINCT label`,
   relationshipTypes: `MATCH ()-[r]->() WITH r LIMIT ${SAMPLE_ROWS} RETURN DISTINCT type(r) AS relationshipType`,
+  // Each branch of the UNION names its own variable, returned as `key`: an engine stricter than Neo4j refuses one name
+  // bound in both (Neo.ClientError.Statement.SyntaxError, 42001).
   propertyKeys:
-    `CALL { MATCH (n) WITH n LIMIT ${SAMPLE_ROWS} UNWIND keys(n) AS key RETURN key ` +
-    `UNION MATCH ()-[r]->() WITH r LIMIT ${SAMPLE_ROWS} UNWIND keys(r) AS key RETURN key } RETURN DISTINCT key`,
+    `CALL { MATCH (n) WITH n LIMIT ${SAMPLE_ROWS} UNWIND keys(n) AS nodeKey RETURN nodeKey AS key ` +
+    `UNION MATCH ()-[r]->() WITH r LIMIT ${SAMPLE_ROWS} UNWIND keys(r) AS relationshipKey RETURN relationshipKey AS key } RETURN DISTINCT key`,
 }
 
 async function listed(connection: Connection, statements: typeof KEPT): Promise<GraphSchema> {

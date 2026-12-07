@@ -8,7 +8,7 @@ import type { StartedTestContainer } from 'testcontainers'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { Connection } from './connections'
 import { forget, providerFor, run } from './datasources'
-import { readSchema } from './schema'
+import { readSchema, SAMPLED } from './schema'
 
 /** Nodes in the big graph: about a million, with four relationships each. */
 const NODES = Number(process.env.DRIVINE_SCHEMA_NODES ?? 1_100_000)
@@ -155,5 +155,12 @@ describe.each([
     expect(await readSchema(connection)).toEqual({
       labels: ['Movie', 'Person'], relationshipTypes: ['ACTED_IN'], propertyKeys: ['born', 'name', 'roles', 'title'],
     })
+  }, 60_000)
+
+  // The sample, which Neo4j and FalkorDB fall back to where they won't say what they keep, and Memgraph always reads.
+  it('samples the same property keys, nodes\' and relationships\' together', async () => {
+    const { rows } = await run(connection, SAMPLED.propertyKeys, {}, 100)
+    const keys = rows.map(row => (row[0] as { value?: unknown }).value).sort()
+    expect(keys).toEqual(['born', 'name', 'roles', 'title'])
   }, 60_000)
 })
