@@ -1,5 +1,5 @@
-// preload.cjs: what the desktop app lends the studio's page. On a Mac, the page's menus become the Mac's own: the page
-// describes them, main.cjs draws them, and the id of the item chosen comes back. And on any system, the system's own
+// preload.cjs: what the desktop app lends the studio's page. On any system, the page's menus become the app's menu bar
+// (#134): the page describes them, main.cjs draws them, and the id of the item chosen comes back. And the system's own
 // folder picker, so a project can be linked by choosing it: the path chosen comes back, and nothing else crosses. And
 // the appearance chosen, so the app's own menus and dialogs are light or dark as the page is.
 const { contextBridge, ipcRenderer } = require('electron');

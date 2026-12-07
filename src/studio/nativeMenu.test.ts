@@ -1,7 +1,7 @@
 import { DeskCommands } from '@liberation-data/desk'
 import { menuAction, menuCommand, menuHeader, menuSeparator } from '@liberation-data/desk/react'
-import { describe, expect, it, vi } from 'vitest'
-import { acceleratorOf, describeMenus } from './nativeMenu'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { acceleratorOf, describeMenus, nativeMenus, onMac } from './nativeMenu'
 
 describe('acceleratorOf', () => {
   it('writes a desk shortcut as Electron writes an accelerator', () => {
@@ -80,5 +80,27 @@ describe('describeMenus ids', () => {
     const ids = menus[0]!.items.map(item => (item.type === 'item' ? item.id : ''))
     expect(new Set(ids).size).toBe(ids.length)
     expect(chosen.size).toBe(3)
+  })
+})
+
+describe('the desktop app’s menus', () => {
+  const bridge = (platform: string) => ({ platform, setMenus: () => {}, onMenu: () => () => {} })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it.each(['darwin', 'linux', 'win32'])('are the app’s one menu bar on %s, so the page draws none of its own (#134)', platform => {
+    const native = bridge(platform)
+    vi.stubGlobal('window', { studioNative: native })
+    expect(nativeMenus()).toBe(native)
+  })
+
+  it('are none in a browser, where the page draws its own', () => {
+    vi.stubGlobal('window', {})
+    expect(nativeMenus()).toBeUndefined()
+  })
+
+  it('keep the Mac’s own About and traffic lights on a Mac alone', () => {
+    expect(onMac(bridge('darwin'))).toBe(true)
+    expect(onMac(bridge('linux'))).toBe(false)
+    expect(onMac(undefined)).toBe(false)
   })
 })

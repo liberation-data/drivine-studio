@@ -5,9 +5,10 @@ import { useEffect, useRef } from 'react'
 import type { Appearance } from './appearance'
 
 /*
- * In the desktop app on a Mac, the studio's menus are the Mac's own: the app's menu merges into the one named for the
- * app, and the rest stand beside Edit and View in the menu bar at the top of the screen, rather than in a strip of the
- * window. The page describes its menus; the app (main.cjs, through preload.cjs) draws them and says which was chosen.
+ * In the desktop app, the studio's menus are the app's own menu bar: on a Mac the app's menu merges into the one named for
+ * the app, and the rest stand beside Edit and View in the menu bar at the top of the screen; on Linux and Windows they
+ * are the window's menu bar, so the page draws no strip of its own (#134). The page describes its menus; the app
+ * (main.cjs, through preload.cjs) draws them and says which was chosen.
  */
 
 /** A menu item as the app draws it: plain data, as it crosses from the page to the app. */
@@ -17,17 +18,17 @@ export type NativeItem =
 
 export interface NativeMenu {
   readonly label: string
-  /** The app's own menu, whose items join the one the Mac names for the app. */
+  /** The app's own menu, whose items join the one the app names for itself, first in the menu bar. */
   readonly app: boolean
   /**
    * A status menu, at the trailing end of the page's menu bar: on a Mac, a menu bar extra, at the right of the menu
-   * bar as the page has it, titled with its label.
+   * bar as the page has it, titled with its label; on Linux and Windows, the menu bar's last menu (#134).
    */
   readonly status?: boolean
   readonly items: readonly NativeItem[]
 }
 
-/** What the desktop app's preload lends the page: only on a Mac, where the menus are the Mac's. */
+/** What the desktop app's preload lends the page, on every system. */
 export interface StudioNative {
   readonly platform: string
   setMenus(menus: readonly NativeMenu[]): void
@@ -58,11 +59,14 @@ declare global {
   }
 }
 
-/** The app's bridge, when the page is in the desktop app on a Mac, where the menus move to the top of the screen. */
-export const nativeMenus = (): StudioNative | undefined => {
-  const native = typeof window === 'undefined' ? undefined : window.studioNative
-  return native?.platform === 'darwin' ? native : undefined
-}
+/**
+ * The app's bridge, when the page is in the desktop app: its menus are the app's one menu bar, at the top of the screen
+ * on a Mac and of the window elsewhere, and the page draws none of its own, or there would be two (#134).
+ */
+export const nativeMenus = (): StudioNative | undefined => (typeof window === 'undefined' ? undefined : window.studioNative)
+
+/** Whether the desktop app runs on a Mac, which keeps an About of its own and lays the window's traffic lights over the page. */
+export const onMac = (native: StudioNative | undefined): boolean => native?.platform === 'darwin'
 
 const KEYS: Record<string, string> = { mod: 'CmdOrCtrl', cmd: 'Command', meta: 'Command', ctrl: 'Control', alt: 'Alt', option: 'Alt', shift: 'Shift' }
 
@@ -132,7 +136,7 @@ export function useNativeMenus(native: StudioNative | undefined, menus: readonly
     const send = () => {
       cancelAnimationFrame(frame)
       // Once a frame at most, and only when they read differently: the desk changes on every step of a window's drag,
-      // and the app builds the Mac's menus again each time it is sent them.
+      // and the app builds its menu bar again when they change, on any system.
       frame = requestAnimationFrame(() => {
         const described = describeMenus(menus, command => canPerform(desk, command), status)
         chosen.current = described.chosen

@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const { answers, waitForServer } = require('./server-start.cjs');
 const { aboutOptions, drivineVersion } = require('./about.cjs');
-const { showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
+const { menuTemplate, rebuildsBar, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
 const PORT = process.env.PORT ?? '5187';
 const URL = `http://localhost:${PORT}`;
@@ -140,9 +140,8 @@ function createWindow() {
 }
 
 /*
- * The studio's own menus, as its page describes them (src/studio/nativeMenu.ts): on a Mac the page has no menu bar of
- * its own, and these are drawn in the Mac's. The app's menu joins the one named for the app; the rest stand after View,
- * and a Window menu of the studio's leads the Mac's own Window menu.
+ * The studio's own menus, as its page describes them (src/studio/nativeMenu.ts): in the desktop app the page has no
+ * menu bar of its own on any system, and these are drawn in the app's (menuTemplate, native-menus.cjs).
  */
 const sublabels = showsSublabels(process.platform, process.getSystemVersion?.() ?? '');
 function studioItems(win, items) {
@@ -181,90 +180,44 @@ function setTray(win, menu) {
 }
 
 function setMenu(win = null, studioMenus = []) {
-  const isMac = process.platform === 'darwin';
-  const appMenu = studioMenus.find(menu => menu.app);
-  const studioWindow = studioMenus.find(menu => !menu.app && !menu.status && menu.label === 'Window');
-  const fileMenu = studioMenus.find(menu => !menu.app && !menu.status && menu.label === 'File');
-  const others = studioMenus.filter(menu => menu !== appMenu && menu !== studioWindow && menu !== fileMenu && !menu.status);
-  if (isMac) setTray(win, studioMenus.find(menu => menu.status));
-  const template = [
-    ...(isMac ? [{
-      label: app.getName(),
-      submenu: [
-        { role: 'about' },
-        { type: 'separator' },
-        ...(appMenu ? [...studioItems(win, appMenu.items), { type: 'separator' }] : []),
-        { label: 'Open Log File', click: () => shell.showItemInFolder(logPath) },
-        { type: 'separator' },
-        { role: 'services' },
-        { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
-        { type: 'separator' },
-        { role: 'quit' },
-      ],
-    }] : []),
-    // File first after the app's menu, as a Mac app has it; then Edit and View, the app's own, and Window.
-    ...(fileMenu ? [{ label: 'File', submenu: studioItems(win, fileMenu.items) }] : []),
-    {
-      label: 'Edit',
-      submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
-        { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        ...(isMac
-          ? [{ role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }]
-          : [{ role: 'delete' }, { type: 'separator' }, { role: 'selectAll' }]),
-      ],
-    },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
-        { role: 'toggleDevTools' },
-        { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-      ],
-    },
-    ...others.map(menu => ({ label: String(menu.label), submenu: studioItems(win, menu.items) })),
-    {
-      label: 'Window',
-      submenu: [
-        ...(studioWindow ? [...studioItems(win, studioWindow.items), { type: 'separator' }] : []),
-        { role: 'minimize' },
-        { role: 'zoom' },
-        ...(isMac
-          ? [{ type: 'separator' }, { role: 'front' }, { type: 'separator' }, { role: 'window' }]
-          : [{ role: 'close' }]),
-      ],
-    },
-  ];
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  const template = menuTemplate({
+    platform: process.platform,
+    name: app.getName(),
+    menus: studioMenus,
+    items: items => studioItems(win, items),
+    showLog: () => shell.showItemInFolder(logPath),
+  });
+  if (process.platform === 'darwin') {
+    setTray(win, studioMenus.find(menu => menu.status));
+    Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  } else {
+    bar.set(template);
+  }
 }
 
-// Only from the studio's own page, and only on a Mac, where the page draws no menu bar of its own.
-// The menu bar is built again only when its own menus change, not when only the status menu does: that changes every
-// time a connection goes up or down, and rebuilding the menu bar then would close a menu open in it.
+/*
+ * Elsewhere the status menu is in the menu bar, and changes as connections go up and down: the bar is drawn again only
+ * while none of its menus is open, so one isn't swapped from under the person reading it (native-menus.cjs).
+ */
+const bar = whileClosed(template => {
+  const built = Menu.buildFromTemplate(template);
+  for (const item of built.items) {
+    item.submenu?.on('menu-will-show', () => bar.opened());
+    item.submenu?.on('menu-will-close', () => bar.closed());
+  }
+  Menu.setApplicationMenu(built);
+});
+
+// Only from the studio's own page, which draws no menu bar of its own in the desktop app (#134). The menu bar is built
+// again only when it must (rebuildsBar, native-menus.cjs); else, on a Mac, only the status menu is changed.
 let drawn = { win: null, bar: null, status: null };
 ipcMain.on('studio:menus', (event, menus) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (process.platform !== 'darwin' || !win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
+  if (!win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
   const status = menus.find(menu => menu?.status);
   const next = { win, bar: JSON.stringify(menus.filter(menu => menu !== status)), status: JSON.stringify(status ?? null) };
-  if (next.win === drawn.win && next.bar === drawn.bar) {
-    if (next.status !== drawn.status) setTray(win, status);
-  } else {
-    setMenu(win, menus);
-  }
+  if (rebuildsBar(drawn, next, process.platform)) setMenu(win, menus);
+  else if (next.status !== drawn.status) setTray(win, status);
   drawn = next;
 });
 
