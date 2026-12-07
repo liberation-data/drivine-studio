@@ -268,7 +268,8 @@ It writes the launch to stdin as one line of JSON:
   database (below). The launch stays in the server's memory: never in its environment, nor its log.
 
 The registration a host gives it: `{ id: 'drivine-studio', title: 'Drivine Studio', origin, icon` (a `data:` URI of
-`resources/app/build/icon.png`)`, start: 'lazy', restart: 'backoff', restartLimits: { tries: 5, withinMs: 60000 },
+`resources/app/build/icon.png`, 512px, within a host's 256 KB for an icon; the 1024px `build/icon-1024.png` is the
+packages' own)`, start: 'lazy', restart: 'backoff', restartLimits: { tries: 5, withinMs: 60000 },
 stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It downloads nothing and publishes
 nothing.
 

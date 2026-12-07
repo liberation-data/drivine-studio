@@ -74,7 +74,7 @@
   "build": {
     "appId": "org.drivine.studio",
     "productName": "Drivine Studio",
-    "icon": "build/icon.png",
+    "icon": "build/icon-1024.png",
     "npmRebuild": false,
     "buildDependenciesFromSource": false,
     "asar": false,
