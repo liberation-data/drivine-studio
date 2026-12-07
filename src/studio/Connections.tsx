@@ -284,6 +284,9 @@ export function inputOf(draft: Draft): ConnectionInput {
   }
 }
 
+/** What the editor says of a read-only connection, in place of Allow writes. */
+export const READ_ONLY_NOTE = 'Read-only: the studio only reads this connection. A statement that writes is refused before it is sent.'
+
 /**
  * What the editor says under Allow writes, once it is on. Hosted, the world's connection only reads and can't be made to
  * write: one that writes is the person's own, added beside it, and what it writes is theirs to answer for.
@@ -520,6 +523,10 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
           {GRAPH_TYPES.includes(draft.type) && (
             <TextField label="Graph" help={graphHelp(draft.graph)} value={draft.graph} onChange={e => set({ graph: e.target.value })} />
           )}
+          {/* Read-only (hosted, the world's graph): never written, so there is no Allow writes to show. */}
+          {fixed && editing.readOnly ? (
+            <p className="studio-wide desk-text-small desk-text-muted" role="note">{READ_ONLY_NOTE}</p>
+          ) : (
           <div className="studio-wide">
             <Checkbox
               label="Allow writes"
@@ -534,6 +541,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onDirty, onSave
               onChange={allowWrites => set({ allowWrites })}
             />
           </div>
+          )}
           {draft.allowWrites && (
             <p className="studio-wide studio-warn desk-text-small" role="note">{writesWarning(hosted)}</p>
           )}

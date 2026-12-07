@@ -24,6 +24,11 @@ export interface LaunchDatabase {
   readonly graph?: string
   /** What the connection is called in the studio: the world's name, say. */
   readonly label?: string
+  /**
+   * Whether the studio only reads it: true unless the host says false. Read-only, the connection is named so, the
+   * studio never lets it write, and a statement that writes is refused before it is sent.
+   */
+  readonly readOnly?: boolean
 }
 
 /** What a Desk host hands the studio at launch (schema 1). */
@@ -63,6 +68,7 @@ export function settings(env: Env = process.env, launch: DeskLaunch | undefined 
           ...(database.name !== undefined ? { DATABASE_NAME: database.name } : {}),
           ...(database.graph !== undefined ? { DATABASE_DEFAULT_GRAPH_PATH: database.graph } : {}),
           ...(database.label !== undefined ? { DRIVINE_STUDIO_CONNECTION_NAME: database.label } : {}),
+          ...(database.readOnly !== undefined ? { DATABASE_READ_ONLY: String(database.readOnly) } : {}),
         }
       : {}),
   }

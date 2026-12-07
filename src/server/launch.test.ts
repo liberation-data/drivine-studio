@@ -42,6 +42,13 @@ describe('settings', () => {
     })
   })
 
+  it("take the launch's readOnly to DATABASE_READ_ONLY, and leave it out where the launch says nothing", () => {
+    expect(settings({}, LAUNCHED)).not.toHaveProperty('DATABASE_READ_ONLY')
+    for (const readOnly of [true, false]) {
+      expect(settings({}, { ...LAUNCHED, database: { ...LAUNCHED.database!, readOnly } })).toMatchObject({ DATABASE_READ_ONLY: String(readOnly) })
+    }
+  })
+
   it('give no world connection where the launch has no database', () => {
     const { database: _, ...rest } = LAUNCHED
     expect(settings({}, rest)).not.toHaveProperty('DATABASE_TYPE')
@@ -72,7 +79,7 @@ describe('the launch, read where it is kept', () => {
 
   it("gives the world's connection, password and all, kept on the server, without any DATABASE_* in the environment", () => {
     launched(LAUNCHED)
-    expect(fromEnvironment()).toMatchObject({ id: 'environment', name: 'My world', type: 'NEO4J', host: 'bolt://127.0.0.1', port: 7687, password: 'world-password' })
+    expect(fromEnvironment()).toMatchObject({ id: 'environment', name: 'My world (read-only)', type: 'NEO4J', host: 'bolt://127.0.0.1', port: 7687, password: 'world-password', readOnly: true })
     // Read-only, as the world's connection always is: nothing in the launch turns writes on.
     expect(fromEnvironment()).not.toHaveProperty('allowWrites')
   })
