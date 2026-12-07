@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { graphHelp, inputOf, writesWarning } from './Connections'
+import { clashOf, graphHelp, inputOf, writesWarning } from './Connections'
+import type { StudioConnection } from './database'
+import type { Container, DockerStatus } from './docker'
 
 const draft = {
   name: 'Local', type: 'NEO4J' as const, host: 'localhost', port: '', user: '', password: '', clearPassword: false, database: '', graph: '',
@@ -58,5 +60,29 @@ describe('writesWarning', () => {
   it('says a write is committed with no undo, and hosted, that the connection is the person\'s own, apart from the world\'s', () => {
     expect(writesWarning(false)).toBe('Statements run in the Cypher window on this connection will change the database. Each is committed as it runs, and there is no undo.')
     expect(writesWarning(true)).toBe(`${writesWarning(false)} This is your own connection, apart from the world's, which only reads: what it writes is at your own risk.`)
+  })
+})
+
+describe('clashOf', () => {
+  const status = (container: Container): DockerStatus => ({ docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null })
+  const first = { id: 'a', name: 'Postgres in Docker', type: 'POSTGRES', host: 'localhost', port: 5432, hasPassword: true, source: 'studio', madeInDocker: true } as StudioConnection
+
+  it('lets New in Docker run one where the studio has no container for it, or one it did not make', () => {
+    expect(clashOf(status({ kind: 'missing' }), 'POSTGRES', [first])).toBeNull()
+    expect(clashOf(status({ kind: 'running', ours: false, port: 5432 }), 'POSTGRES', [first])).toBeNull()
+  })
+
+  it('refuses another where the studio\'s container is there, naming the connection it is for, never to point at it or remove it', () => {
+    for (const kind of ['running', 'stopped'] as const) {
+      const why = clashOf(status({ kind, ours: true, port: 5432 }), 'POSTGRES', [first])
+      expect(why).toBe("The studio's Postgres container is already there on port 5432, for Postgres in Docker. Use that connection, or remove its container there first.")
+      expect(why).not.toMatch(/Set Port/)
+    }
+  })
+
+  it('refuses it still where no connection is for it, saying so', () => {
+    expect(clashOf(status({ kind: 'running', ours: true, port: 5432 }), 'POSTGRES', [])).toMatch(/^The studio's Postgres container is already there on port 5432\. Remove it/)
+    expect(clashOf(status({ kind: 'running', ours: true, port: 5432 }), 'POSTGRES', [{ ...first, madeInDocker: false }])).not.toMatch(/for Postgres in Docker/)
+    expect(clashOf(status({ kind: 'stopped', ours: true, port: null }), 'POSTGRES', [])).toMatch(/already there\. Remove/)
   })
 })

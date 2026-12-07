@@ -168,7 +168,7 @@ export function Connections() {
       </Split>
       {makingInDocker && (
         <NewInDocker
-          taken={(connections ?? []).map(c => c.name)}
+          connections={connections ?? []}
           onCancel={() => setMakingInDocker(false)}
           onMade={saved => {
             setMakingInDocker(false)
@@ -736,7 +736,12 @@ const IN_DOCKER = DATABASE_TYPES.filter(type => type !== 'NEPTUNE' && type !== '
  * the container is made with (Drivine's tests' own), and its container started as it opens, so the person picks a kind
  * and has a database to read.
  */
-function NewInDocker({ taken, onMade, onCancel }: { taken: string[]; onMade: (saved: StudioConnection) => void; onCancel: () => void }) {
+function NewInDocker({ connections, onMade, onCancel }: {
+  connections: readonly StudioConnection[]
+  onMade: (saved: StudioConnection) => void
+  onCancel: () => void
+}) {
+  const taken = connections.map(c => c.name)
   const [type, setType] = useState<DatabaseType>('NEO4J')
   const named = (t: DatabaseType) => {
     const base = `${DATABASE_NAMES[t]} in Docker`
@@ -760,10 +765,24 @@ function NewInDocker({ taken, onMade, onCancel }: { taken: string[]; onMade: (sa
   const fill = made.kind === 'command' ? made.fill : {}
   const settings = [fill.user && `user ${fill.user}`, fill.password && `password ${fill.password}`, fill.database && `database ${fill.database}`].filter(Boolean)
 
-  const make = () => {
+  /*
+   * The container is started before the connection is kept: one that can't start, as where the studio's container for
+   * this database is already there for another connection, is said here, and nothing is kept. Once its start is under
+   * way, the connection's editor shows how it goes, and the same start is not begun twice.
+   */
+  const make = async () => {
     if (made.kind !== 'command') return setProblem(made.why)
     setBusy(true)
     setProblem(null)
+    const draft = { type, host: 'localhost', port, user: fill.user ?? '', password: fill.password ?? '', database: fill.database ?? '' }
+    try {
+      const clash = clashOf(await dockerStatus(draft), type, connections)
+      if (clash) throw new Error(clash)
+      await dockerAction('start', draft)
+    } catch (e) {
+      setBusy(false)
+      return setProblem(message(e))
+    }
     const portNumber = Number(port)
     addConnection({
       name: name.trim(),
@@ -810,4 +829,19 @@ function NewInDocker({ taken, onMade, onCancel }: { taken: string[]; onMade: (sa
       </form>
     </Sheet>
   )
+}
+
+/**
+ * Why New in Docker can't run another database of this kind, or null where it can: the studio's container for it is
+ * already there, made for another port, as for another connection New in Docker made. Its name is said, so the person
+ * uses that connection, rather than point this one at its database or remove its container, and with it its data.
+ */
+export function clashOf(here: DockerStatus, type: DatabaseType, connections: readonly StudioConnection[]): string | null {
+  const container = here.container
+  if (container.kind === 'missing' || !container.ours) return null
+  const owner = connections.find(c => c.madeInDocker && c.type === type && c.port === container.port)
+  const where = container.port === null ? '' : ` on port ${container.port}`
+  return owner
+    ? `The studio's ${DATABASE_NAMES[type]} container is already there${where}, for ${owner.name}. Use that connection, or remove its container there first.`
+    : `The studio's ${DATABASE_NAMES[type]} container is already there${where}. Remove it from the connection it was made for before making another.`
 }
