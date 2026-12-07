@@ -403,7 +403,8 @@ interface Unmade { connectUnjudged?: () => Promise<DrivineConnection> }
 /**
  * A session of the provider's that makes nothing, on Postgres and Oracle, or one to the SQLite file, opened to write only
  * where the statement `writes` (see sqliteSession). Drivine's `connect()` makes the graph's tables and may give an empty
- * graph another layout, which the studio never does, even on a connection that allows writes.
+ * graph another layout, which the studio never does, even on a connection that allows writes, but once, first, in a
+ * database New in Docker made (see ensureMadeInDocker).
  */
 async function sqlSession(type: SqlStore, provider: ConnectionProvider, writes = false): Promise<DrivineConnection> {
   if (type === 'SQLITE') return sqliteSession(provider, writes)
