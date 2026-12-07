@@ -257,6 +257,13 @@ describe('underApi', () => {
     path => expect(underApi(path)).toBe(false),
   )
 
+  it.each(['/_next/image?url=%2Fapi%2Fconnections&w=64&q=75', '/_next/image', '/_NEXT/Image', '//_next//image', '/x/../_next/image'])(
+    'takes Next\'s image optimizer, %s, as one, as it fetches what it is given from the studio',
+    path => expect(underApi(path.split('?')[0] as string)).toBe(true),
+  )
+
+  it.each(['/_next/static/media/image.png', '/_next/imagery', '/image', '/x/_next/image'])('takes %s as neither', path => expect(underApi(path)).toBe(false))
+
   it.each(API_SPELLINGS)('needs the cookie for %s, hosted', path => {
     expect(gate({ path, host: HOST_HOST, origin: null, cookie: undefined }, hostedEnv())).toMatchObject({ status: 401 })
   })
