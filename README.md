@@ -236,7 +236,7 @@ a terminal with `PORT` set to another port. To update, `git pull`, `npm ci` and 
 ## Hosted in a Desk app
 
 A Desk host, such as Embabel Worlds, can run the studio as one of its workspaces. The installed app says it can be
-hosted with `"deskHost": { "protocol": 1 }` in its `package.json` (Studio 0.3.6 and later), and the host starts it
+hosted with `"deskHost": { "protocol": 1 }` in its `package.json` (Studio 0.4.0 and later), and the host starts it
 with its own Node:
 
     node desk-server.cjs        (in resources/app/.next/standalone, with nothing secret in argv or env)
@@ -275,7 +275,8 @@ The server refuses to start where only some of these are set, or where it would 
   against the secret, by desk's `checkToken`.
 - **Every `/api` route needs that cookie** (any copy of it, where a request carries more than one). Every request's
   Host must be the registered origin's, port included, and an Origin, where one is sent, must be that origin.
-- **Every response is attested** (desk's README, "A hosted app's backend"): a request whose Host isn't the studio's
+- **Every response is attested** where `desk-server.cjs` started it (from the environment, it attests nothing; desk's
+  README, "A hosted app's backend"): a request whose Host isn't the studio's
   own, or that has a foreign Origin and isn't a GET, HEAD or OPTIONS, is refused with a 403; otherwise, where it
   carries one good `X-Desk-Challenge` made with the launch's secret, its response carries the answer in
   `X-Desk-Attestation`, with `Cache-Control: no-store`, whatever Next writes after (`desk-attest.cjs`). The checks
