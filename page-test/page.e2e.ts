@@ -701,8 +701,8 @@ test('in a browser, offers no log or Quit: those are the desktop app\'s', async 
 })
 
 /*
- * Hosted by a Desk host with a theme, the host sets its wallpaper as --desk-wallpaper on the page's root, as Desk's stage
- * draws it: the studio's water gives way to it, centred and covering, as Desk draws it (worlds#4659). With none, the water.
+ * Hosted by a Desk host with a theme, the host sets its wallpaper as --desk-wallpaper on the page's root: the studio's
+ * water gives way to it, centred and covering, as Desk's stage draws it (worlds#4659). With none, the water.
  */
 test('draws its own water with no host wallpaper, and the host\'s wallpaper where one is set', async ({ studio: page }) => {
   const ground = () => page.locator('.studio').evaluate(e => {
