@@ -174,9 +174,6 @@ export type PortHere =
       kind: 'taken'
       /** The container that publishes it, when Docker's does: "the container drivine-studio-pg". */
       by: string | null
-      /** That container's name alone, as `docker start` takes it, and the image it was made from. */
-      container?: string | null
-      image?: string | null
       /** What answers there, when its greeting or its image says. */
       runs: Found | null
     }

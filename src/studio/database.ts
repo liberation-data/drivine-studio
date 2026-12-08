@@ -56,8 +56,8 @@ export interface StudioConnection {
   allowWrites?: boolean
   /** Made by New in Docker: the studio runs its container, and makes the empty Drivine graph in it on Postgres and Oracle. */
   madeInDocker?: boolean
-  /** The Docker container the person linked it to, one the studio didn't make: the studio offers to start it (#193). */
-  dockerContainer?: string
+  /** The container the person linked it to, one the studio didn't make, by name and whole id: offered to be started (#193). */
+  dockerContainer?: { readonly name: string; readonly id: string }
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: a type or host that is no good. */

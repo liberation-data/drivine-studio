@@ -35,9 +35,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return Response.json(await dockerOf(await findConnection(id)))
     }
     if (action === 'link') {
-      const name = await linkable(connection)
-      if (name === null) return refuse(400, 'No Docker container serves this connection\'s port now: start it, then link it.')
-      return Response.json(toPublic(await linkContainer(id, name, connection)))
+      const link = await linkable(connection)
+      if (link === null) return refuse(400, 'No Docker container serves this connection\'s port now: start it, then link it.')
+      return Response.json(toPublic(await linkContainer(id, link, connection)))
     }
     if (action === 'unlink') return Response.json(toPublic(await linkContainer(id, null)))
     return refuse(400, 'Say whether to start, link or unlink the container.')

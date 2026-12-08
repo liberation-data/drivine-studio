@@ -4,6 +4,8 @@ import { isAbsolute, join } from 'node:path'
 
 import { DATABASE_TYPES } from '../studio/database'
 import type { DatabaseType } from '../studio/database'
+import { WHOLE_ID } from './containerLink'
+import type { ContainerLink } from './containerLink'
 import { readHomeFile, serially, writeHomeFile } from './home'
 import { settings } from './launch'
 
@@ -32,11 +34,11 @@ export interface Connection {
    */
   madeInDocker?: boolean
   /**
-   * The Docker container the person linked the connection to, one the studio didn't make, found publishing its port when
-   * linked (#193): the studio offers to start it where it is stopped, and never makes or removes it. Set only by linking,
+   * The container the person linked the connection to, one the studio didn't make, by its name and whole id, found running
+   * and publishing its port when linked (#193): the studio offers to start it where it is stopped, and never makes or removes it. Set only by linking,
    * never by an edit, and dropped as madeInDocker is, when the connection's type, host or port changes.
    */
-  dockerContainer?: string
+  dockerContainer?: ContainerLink
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: see environmentProblem. */
@@ -67,6 +69,14 @@ export const toPublic = ({ password, ...rest }: Connection): PublicConnection =>
 /** A Docker container's name, as Docker allows one. */
 const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 
+/** A link as the file keeps it, where it is one: a container's name, as Docker allows one, and its whole id. */
+const linkOf = (value: unknown): ContainerLink | null => {
+  const it = value as { name?: unknown; id?: unknown } | null | undefined
+  return it && typeof it.name === 'string' && CONTAINER_NAME.test(it.name) && typeof it.id === 'string' && WHOLE_ID.test(it.id)
+    ? { name: it.name, id: it.id }
+    : null
+}
+
 /** The studio's connections, passwords and all: see writeHomeFile. */
 const FILE = 'connections.json'
 
@@ -77,7 +87,7 @@ async function readStored(): Promise<Connection[]> {
     ...c,
     ...(allowWrites === true ? { allowWrites } : {}),
     ...(madeInDocker === true ? { madeInDocker } : {}),
-    ...(typeof dockerContainer === 'string' && CONTAINER_NAME.test(dockerContainer) ? { dockerContainer } : {}),
+    ...(linkOf(dockerContainer) ? { dockerContainer: linkOf(dockerContainer) as ContainerLink } : {}),
     source: 'studio' as const,
   }))
 }
@@ -295,18 +305,18 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<Co
  * and a connection whose type, host or port has changed since is not linked, as an edit would have dropped the link.
  * Not the environment's, nor one New in Docker made, whose container is the studio's own.
  */
-export const linkContainer = (id: string, name: string | null, seen?: Pick<Connection, 'type' | 'host' | 'port'>): Promise<Connection> => serially(async () => {
+export const linkContainer = (id: string, link: ContainerLink | null, seen?: Pick<Connection, 'type' | 'host' | 'port'>): Promise<Connection> => serially(async () => {
   if (id === 'environment') throw new ConnectionError('The environment\'s connection has no container of the studio\'s.')
   const stored = await readStored()
   const current = stored.find(c => c.id === id)
   if (!current) throw new ConnectionError(`There is no connection ${id}.`)
   if (current.madeInDocker === true) throw new ConnectionError('New in Docker made this connection\'s container: it is the studio\'s own already.')
-  if (name !== null && !CONTAINER_NAME.test(name)) throw new ConnectionError(`${name} is not a Docker container's name.`)
-  if (name !== null && (seen === undefined || (['type', 'host', 'port'] as const).some(key => seen[key] !== current[key]))) {
+  if (link !== null && linkOf(link) === null) throw new ConnectionError(`${link.name} is not a Docker container's name, or ${link.id} not its whole id.`)
+  if (link !== null && (seen === undefined || (['type', 'host', 'port'] as const).some(key => seen[key] !== current[key]))) {
     throw new ConnectionError('The connection has changed since its container was found: look again, then link it.')
   }
   const { dockerContainer: _, ...rest } = current
-  const updated: Connection = name === null ? rest : { ...rest, dockerContainer: name }
+  const updated: Connection = link === null ? rest : { ...rest, dockerContainer: { name: link.name, id: link.id } }
   await writeStored(stored.map(c => (c.id === id ? updated : c)))
   return updated
 })

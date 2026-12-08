@@ -686,7 +686,7 @@ function DockerLink({ connection, passed, onLinked }: { connection: StudioConnec
   const [servedBy, setServedBy] = useState<{ name: string; image: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const linked = connection.dockerContainer ?? null
+  const linked = connection.dockerContainer?.name ?? null
   useEffect(() => {
     if (linked !== null || !passed) return
     let current = true
