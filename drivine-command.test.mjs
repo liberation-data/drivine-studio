@@ -275,6 +275,22 @@ describe('re-pointing from Install drivine Command…', () => {
     const gone = join(root, 'Gone', 'Drivine Studio.app', 'Contents', 'Resources', 'cli', 'drivine')
     expect(repointQuestion({ found: { file, target: gone }, bundled: here })).toBeNull()
   })
+
+  it('asks nothing where the link can\'t be changed, so no Point at This Copy is answered by leaving it as it is', () => {
+    if (process.getuid?.() === 0) return
+    const here = app('Applications/Drivine Studio.app').binary
+    const other = app('Other/Drivine Studio.app').binary
+    const bin = join(root, 'user')
+    mkdirSync(bin)
+    const file = join(bin, 'drivine')
+    symlinkSync(other, file)
+    chmodSync(bin, 0o555)
+    try {
+      expect(repointQuestion({ found: { file, target: other }, bundled: here })).toBeNull()
+    } finally {
+      chmodSync(bin, 0o755)
+    }
+  })
 })
 
 describe('the menu\'s item', () => {

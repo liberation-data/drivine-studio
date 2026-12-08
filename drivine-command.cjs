@@ -141,10 +141,11 @@ const shellQuote = value => `'${value.replace(/'/g, "'\\''")}'`;
 
 /**
  * The question Install drivine Command… asks before pointing Studio's link at this copy, where the copy it points at
- * now is still there (one gone is followed with no question, as at launch); null where there is nothing to ask.
+ * now is still there (one gone is followed with no question, as at launch); null where there is nothing to ask, and
+ * where this user can't change the link (notYours), so no Point at This Copy is answered by leaving it as it is.
  */
 function repointQuestion({ found, bundled, exists = fs.existsSync }) {
-  if (!exists(found.target)) return null;
+  if (!exists(found.target) || !writable(path.dirname(found.file))) return null;
   return {
     message: 'Point the drivine command at this copy of Drivine Studio?',
     detail: `${found.file} runs the drivine of another copy of Drivine Studio, which is still there:\n${found.target}\n\nIt would run this one’s instead:\n${bundled}`,
