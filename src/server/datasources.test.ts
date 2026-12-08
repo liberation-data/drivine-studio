@@ -19,7 +19,7 @@ describe('run', () => {
   ] as const)('refuses a statement that writes on %s, before connecting: %s', async (type, statement) => {
     const connection: Connection = { id: type, name: type, type, host: 'nowhere.invalid', database: 'db', source: 'studio' }
     await expect(run(connection, statement)).rejects.toThrow(StatementError)
-    await expect(run(connection, statement)).rejects.toThrow(/^The studio reads and never writes.* a statement that writes .* is not sent\.$/)
+    await expect(run(connection, statement)).rejects.toThrow(/^This connection is read-only: a statement that writes is not sent\.$/)
   })
 
   it.each(['POSTGRES', 'ORACLE', 'SQLITE'] as const)('refuses a write in a UNION on %s, which Drivine does not compile', async type => {
@@ -86,7 +86,7 @@ describe('run', () => {
       })
     try {
       await expect(run(connection, 'MATCH (n) RETURN n')).rejects.toThrow(StatementError)
-      await expect(run(connection, 'MATCH (n) RETURN n')).rejects.toThrow(/^The studio reads and never writes.* read-only transaction$/)
+      await expect(run(connection, 'MATCH (n) RETURN n')).rejects.toThrow(/^This connection is read-only:.* read-only transaction$/)
       expect(rollback).toHaveBeenCalled()
     } finally {
       spy.mockRestore()

@@ -21,12 +21,18 @@ export const DATABASE_NAMES: Record<DatabaseType, string> = {
 /** The databases the studio runs Cypher on: on Postgres, Oracle and SQLite, Drivine (TypeScript) compiles it to SQL. */
 export const RUNS_CYPHER: readonly DatabaseType[] = ['NEO4J', 'MEMGRAPH', 'NEPTUNE', 'FALKORDB', 'POSTGRES', 'ORACLE', 'SQLITE']
 
-/** Said before a database's refusal to write, so the person knows the refusal is the studio's doing. */
-export const READS_ONLY = 'The studio reads and never writes, and runs each statement where it cannot.'
+/** Said before a database's own refusal to write, where a statement that writes reached it on a connection that only reads. */
+export const READS_ONLY = 'This connection is read-only:'
 
-/** Said where a statement that writes is run on a read-only connection: refused before it is sent, on every store. */
-export const readOnlyRefusal = (name: string): string =>
-  `${name} only reads: a statement that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH) is not sent. Write on a connection of your own that allows writes.`
+/**
+ * Said where a statement that writes is run on a connection that doesn't allow writes, before it is sent, on every store:
+ * one of the person's own is made writeable in Connections (Allow writes); the one the studio was started with, or given
+ * when hosted (the world's graph), only reads, by design, and has nothing to turn on.
+ */
+export const writeRefusal = (connection: { name: string; source: 'studio' | 'environment' }): string =>
+  connection.source === 'environment'
+    ? `${connection.name} is read-only by design: it is the connection this studio was given, and the studio never writes to it.`
+    : 'This connection is read-only. Open it in Connections and turn on Allow writes to make it writeable.'
 
 /** Said where a connection allows writes, as the Cypher window says before each statement is run. */
 export const ALLOWS_WRITES = 'This connection allows writes: a statement run in the Cypher window changes the database, and is committed.'
