@@ -1,5 +1,5 @@
 import type { GraphEdge, GraphNode, Result } from './api'
-import { chipText, collapsedCell } from './largeValues'
+import { chipText, collapsedValue } from './largeValues'
 import { CHANGES } from './database'
 import type { Cell, Change, CypherGraph, CypherNode, CypherResult, CypherRelationship } from './database'
 import { captionOf } from './GraphView'
@@ -96,7 +96,7 @@ export function cellText(cell: Cell): string {
     }
     case 'list': {
       // A large one, as an embedding is, by its size alone (#195).
-      const collapsed = collapsedCell(cell)
+      const collapsed = collapsedValue(plainOf(cell))
       return collapsed ? chipText(collapsed) : `[${cell.items.map(cellText).join(', ')}]`
     }
     case 'map':

@@ -19,8 +19,7 @@ import { LiveSql } from './LiveSql'
 import { compilesToSql, useLiveCompile } from './liveCompile'
 import { page } from './backend'
 import { cellText, graphOf, parametersOf, plainOf, withConnections, writtenText } from './results'
-import { collapsedCell, holdsCollapsed } from './largeValues'
-import { HeldValues, LargeValue } from './LargeValue'
+import { Value } from './LargeValue'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
 import type { Connected } from './connect'
 import { useSchema } from './schema'
@@ -491,11 +490,15 @@ function Rows({ result }: { result: CypherResult }) {
           render: (row: Row) => {
             const cell = row.cells[i]
             const text = cell ? cellText(cell) : ''
-            const collapsed = cell ? collapsedCell(cell) : null
-            if (cell?.kind === 'list' && collapsed) return <LargeValue values={cell.items.map(plainOf)} collapsed={collapsed} name={column} />
-            // One holding a large list shows that list as its chip, and opens the whole of it (#195).
-            if (cell && holdsCollapsed(cell)) return <HeldValues value={plainOf(cell)} text={text} name={column} />
-            return <span className={cell?.kind === 'null' ? 'studio-cell desk-text-muted' : 'studio-cell'} title={text}>{text}</span>
+            // A large list, or one held in a list or a map, is a chip that opens the whole cell (#195).
+            return (
+              <Value
+                value={cell ? plainOf(cell) : null}
+                text={text}
+                name={column}
+                plain={t => <span className={cell?.kind === 'null' ? 'studio-cell desk-text-muted' : 'studio-cell'} title={t}>{t}</span>}
+              />
+            )
           },
         }))}
       />

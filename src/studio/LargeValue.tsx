@@ -1,27 +1,33 @@
 import { Button, Sheet } from '@liberation-data/desk/react'
 import { useMemo, useState } from 'react'
-import { chipText } from './largeValues'
-import type { Collapsed } from './largeValues'
+import type { ReactNode } from 'react'
+import { chipText, collapsedValue, holdsLarge } from './largeValues'
 
 /**
- * A large list collapsed to a chip (#195): `[embedding · 1536 dims]`, `[1536 numbers]` or `[200 items]`. Chosen, it
- * opens every value, scrollable, with how many there are, and Copy as JSON. `name` says whose it is, as the sheet's title.
+ * A value as a view shows it (#195), decided in one place for the Cypher table and the inspector alike, from the whole
+ * plain value: a large list is a chip, `[embedding · 1536 dims]`, `[1536 numbers]` or `[200 items]`; a list or a map
+ * holding one is a button with the view's own `text` (which shows that list as its chip); anything else is `plain(text)`.
+ * Either button opens the whole of `value`, with how many there are, and Copy as JSON copies exactly `value`. `vector` is
+ * the model's word that this is a vector property; `name` says whose it is, as the sheet's title.
  */
-export function LargeValue({ values, collapsed, name }: { values: readonly unknown[]; collapsed: Collapsed; name: string }) {
-  const count = `${collapsed.count} ${collapsed.vector ? 'dimensions' : collapsed.numbers ? 'numbers' : 'items'}`
-  return <Opens label={chipText(collapsed)} value={values} name={name} count={count} vector={collapsed.vector} />
-}
-
-/**
- * A list or a map that holds a large list, whose text (`text`) shows that list as its chip: a row's cell, or a property
- * of a node or a relationship. Chosen, it opens the whole of it, so no value is kept out of reach, and copies it as it is:
- * a map as a map. `value` is the whole list or map, as plain values.
- */
-export function HeldValues({ value, text, name }: { value: unknown; text: string; name: string }) {
-  const count = Array.isArray(value)
-    ? `${value.length} items`
-    : `${Object.keys(value as object).length} ${Object.keys(value as object).length === 1 ? 'entry' : 'entries'}`
-  return <Opens label={text} value={value} name={name} count={count} vector={false} className="studio-chip studio-held" />
+export function Value({ value, text, name, vector = false, plain = t => t }: {
+  value: unknown
+  text: string
+  name: string
+  vector?: boolean
+  plain?: (text: string) => ReactNode
+}) {
+  const collapsed = collapsedValue(value, vector)
+  if (collapsed) {
+    const count = `${collapsed.count} ${collapsed.vector ? 'dimensions' : collapsed.numbers ? 'numbers' : 'items'}`
+    return <Opens label={chipText(collapsed)} value={value} name={name} count={count} vector={collapsed.vector} />
+  }
+  if (holdsLarge(value)) {
+    const size = Array.isArray(value) ? value.length : Object.keys(value as object).length
+    const count = Array.isArray(value) ? `${size} ${size === 1 ? 'item' : 'items'}` : `${size} ${size === 1 ? 'entry' : 'entries'}`
+    return <Opens label={text} value={value} name={name} count={count} vector={false} className="studio-chip studio-held" />
+  }
+  return <>{plain(text)}</>
 }
 
 function Opens({ label, value, name, count, vector, className = 'studio-chip' }: {

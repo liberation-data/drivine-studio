@@ -1,5 +1,4 @@
 import type { Fragment } from './api'
-import type { Cell } from './database'
 
 /*
  * Large values, such as an embedding's 1,536 numbers, collapsed to a chip that expands (#195). By size alone, so nothing
@@ -23,25 +22,14 @@ export interface Collapsed {
 const collapse = (count: number, numbers: boolean): Omit<Collapsed, 'vector'> | null =>
   (numbers && count > NUMBERS_OVER) || count > ITEMS_OVER ? { count, numbers } : null
 
-/** A value as the graph gives it (a node's property), collapsed where it is a large list; else null. */
+/**
+ * A plain value, collapsed where it is a large list; else null. The one rule: a node's property, and a row's cell as its
+ * plain value (`plainOf`), are told by it alike, so what a view shows, what it opens and what it copies can't drift.
+ */
 export function collapsedValue(value: unknown, vector = false): Collapsed | null {
   if (!Array.isArray(value)) return null
   const shape = collapse(value.length, value.length > 0 && value.every(v => typeof v === 'number'))
   return shape ? { ...shape, vector: vector && shape.numbers } : null
-}
-
-/** A cell of a result, collapsed where it is a large list; else null. A cell names no property, so it is no vector here. */
-export function collapsedCell(cell: Cell): Collapsed | null {
-  if (cell.kind !== 'list') return null
-  const numbers = cell.items.length > 0 && cell.items.every(item => item.kind === 'value' && typeof item.value === 'number')
-  const shape = collapse(cell.items.length, numbers)
-  return shape ? { ...shape, vector: false } : null
-}
-
-/** Whether a list or a map of a row, not collapsed itself, holds a list that is, at any depth: its text shows only the chip. */
-export function holdsCollapsed(cell: Cell): boolean {
-  const inner = cell.kind === 'list' ? cell.items : cell.kind === 'map' ? cell.entries.map(e => e.value) : []
-  return inner.some(item => collapsedCell(item) !== null || holdsCollapsed(item))
 }
 
 /** Whether a list or a map of plain values, not collapsed itself, holds a list that is, at any depth (a property's value). */

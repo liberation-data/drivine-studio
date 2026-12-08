@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Fragment, Property } from './api'
 import type { Cell } from './database'
-import { graphOf, plainOf } from './results'
-import { chipText, collapsedCell, collapsedValue, holdsCollapsed, ITEMS_OVER, NUMBERS_OVER, vectorProperty } from './largeValues'
+import { cellText, graphOf, plainOf } from './results'
+import { chipText, collapsedValue, holdsLarge, ITEMS_OVER, NUMBERS_OVER, vectorProperty } from './largeValues'
 
 const numbers = (n: number) => Array.from({ length: n }, (_, i) => i / 10)
 const cells = (values: unknown[]): Cell => ({ kind: 'list', items: values.map(value => (value === null ? { kind: 'null' } : { kind: 'value', value: value as number | string })) })
@@ -11,7 +11,7 @@ describe('a large list, collapsed by its size alone (#195)', () => {
   it('collapses more than NUMBERS_OVER numbers, and keeps that many inline', () => {
     expect(collapsedValue(numbers(NUMBERS_OVER))).toBeNull()
     expect(collapsedValue(numbers(NUMBERS_OVER + 1))).toEqual({ count: NUMBERS_OVER + 1, numbers: true, vector: false })
-    expect(collapsedCell(cells(numbers(1536)))).toEqual({ count: 1536, numbers: true, vector: false })
+    expect(cellText(cells(numbers(1536)))).toBe('[1536 numbers]')
   })
 
   it('collapses more than ITEMS_OVER items of any kind, and keeps that many inline', () => {
@@ -19,14 +19,14 @@ describe('a large list, collapsed by its size alone (#195)', () => {
     expect(collapsedValue(words)).toBeNull()
     expect(collapsedValue([...words, 'one more'])).toEqual({ count: ITEMS_OVER + 1, numbers: false, vector: false })
     // A list mostly of numbers, with one that isn't, is items: no shape is guessed at.
-    expect(collapsedCell(cells([...numbers(40), 'x']))).toBeNull()
+    expect(cellText(cells([...numbers(40), 'x']))).toMatch(/^\[0, 0\.1, .*, x\]$/)
     expect(collapsedValue([...numbers(40), null])).toBeNull()
   })
 
   it('collapses no value that isn\'t a list', () => {
     expect(collapsedValue('x'.repeat(10_000))).toBeNull()
     expect(collapsedValue({ a: numbers(100) })).toBeNull()
-    expect(collapsedCell({ kind: 'value', value: 1 })).toBeNull()
+    expect(collapsedValue(1)).toBeNull()
   })
 
   it('says an embedding only where it is told the property is a vector, and only of numbers', () => {
@@ -90,9 +90,11 @@ describe('a large list\'s values, for Copy as JSON', () => {
 describe('a list or a map of a row holding a large list', () => {
   it('is told at any depth, so its cell opens the whole of it', () => {
     const large = cells(numbers(40))
-    expect(holdsCollapsed({ kind: 'map', entries: [{ key: 'v', value: large }] })).toBe(true)
-    expect(holdsCollapsed({ kind: 'list', items: [{ kind: 'map', entries: [{ key: 'v', value: large }] }] })).toBe(true)
-    expect(holdsCollapsed({ kind: 'list', items: [cells(numbers(3))] })).toBe(false)
-    expect(holdsCollapsed(large)).toBe(false)
+    const held: Cell = { kind: 'map', entries: [{ key: 'v', value: large }] }
+    expect(holdsLarge(plainOf(held))).toBe(true)
+    expect(cellText(held)).toBe('{v: [40 numbers]}')
+    expect(holdsLarge(plainOf({ kind: 'list', items: [held] }))).toBe(true)
+    expect(holdsLarge(plainOf({ kind: 'list', items: [cells(numbers(3))] }))).toBe(false)
+    expect(holdsLarge(plainOf(large))).toBe(false)
   })
 })
