@@ -215,6 +215,17 @@ describe('a connection linked to a Docker container the studio didn\'t make (#19
     }
   })
 
+  it('takes from a hand-edited file only a link that is a container\'s name, never an option or anything else', async () => {
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    await mkdir(join(home, 'studio'), { recursive: true })
+    const given = ['--rm', '-a', 'a b', 'x;rm -rf ~', '', 7, 'my-pg.1_x']
+    await writeFile(join(home, 'studio', 'connections.json'), JSON.stringify({
+      connections: given.map((dockerContainer, n) => ({ ...pg, id: `c${n}`, name: `C${n}`, dockerContainer })),
+    }))
+    const kept = (await listConnections()).map(c => c.dockerContainer)
+    expect(kept).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 'my-pg.1_x'])
+  })
+
   it('links no container to the environment\'s connection, nor to one New in Docker made, and takes only a container\'s name', async () => {
     await expect(linkContainer('environment', 'my-pg')).rejects.toThrow('The environment\'s connection has no container of the studio\'s.')
     const made = await addConnection(validate({ ...pg, madeInDocker: true }))

@@ -313,6 +313,36 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
     expect(calls.some(args => args[0] === 'start')).toBe(false)
   })
 
+  it('starts the very container it inspected, by its id, so one put in its place under the same name is not started', async () => {
+    answer = dockerWith({ container: JSON.stringify([{ Id: 'abc123', State: { Running: false }, HostConfig: { PortBindings: { '5432/tcp': [{ HostPort: '55433' }] } } }]) })
+    await startLinked(linked)
+    expect(calls).toContainEqual(['start', 'abc123'])
+    expect(calls).not.toContainEqual(['start', 'my-pg'])
+  })
+
+  it('links, and starts, no container here for a connection to another machine, nor for Neptune', async () => {
+    const server = createServer().listen(0, '127.0.0.1')
+    await new Promise(resolve => server.once('listening', resolve))
+    const port = (server.address() as AddressInfo).port
+    try {
+      answer = args =>
+        args[0] === 'version' ? { code: 0, out: '27.0.0' }
+          : args[0] === 'ps' ? { code: 0, out: 'my-pg\n' }
+          : args[0] === 'container' && args[2] === '--format' ? { code: 0, out: 'postgres:16\n' }
+          : args[0] === 'container' ? { code: 0, out: theirs(false, String(port)) }
+          : { code: 0 }
+      const remote = { ...linked, dockerContainer: undefined, host: 'db.example.com', port }
+      expect(await dockerOf(remote)).toMatchObject({ servedBy: null, container: null })
+      expect(await linkable(remote)).toBeNull()
+      await expect(startLinked({ ...remote, dockerContainer: 'my-pg' })).rejects.toThrow()
+      const neptune = { ...linked, dockerContainer: undefined, type: 'NEPTUNE' as const, port }
+      expect(await linkable(neptune)).toBeNull()
+      expect(calls.some(args => args[0] === 'start')).toBe(false)
+    } finally {
+      server.close()
+    }
+  })
+
   it('starts no container for a connection with no link of its own, the environment\'s or New in Docker\'s', async () => {
     for (const connection of [{ ...linked, dockerContainer: undefined }, { ...linked, source: 'environment' as const }, { ...made, dockerContainer: 'my-pg' }]) {
       await expect(startLinked(connection)).rejects.toThrow('This connection is linked to no Docker container of its own.')

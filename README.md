@@ -107,8 +107,15 @@ the studio makes its empty graph, with Drivine's `connect()`, before the connect
 studio's own container is running on the connection's port, and only while the connection still points where New in
 Docker made it (changing its type, host, port or database makes it an ordinary connection). A container made before
 may hold a graph in an earlier Drivine's layout: `connect()` gives an empty one the current layout, and refuses one
-that holds anything. Such a connection's editor starts, stops and removes its container; any other connection only
-connects, to a database already running, a Docker one included.
+that holds anything. Such a connection's editor starts, stops and removes its container, and where its test fails
+because the container is stopped or gone, or Docker isn't running, it says so and offers to start or make it again.
+
+Any other connection only connects, to a database already running, a Docker one included. Once a connection to this
+machine passes its test, its editor names the Docker container that publishes its port and serves its kind, with the
+image it was made from, and **Link It** links the connection to it. A linked container is only ever started: where the
+connection's test fails because it is stopped, the editor offers to start it (`docker start`, and only while it still
+publishes the connection's port), and the studio never stops, removes, replaces or makes it. Changing the connection's
+type, host or port forgets the link, as **Forget It** does. The environment's connection is never linked.
 
 A SQLite connection is a file, with no host, port, user or password: its **File** is the file's whole path, from the
 root or from `~` (in the desktop app, **Choose…** picks it), and its graph names its tables in the file, as on
