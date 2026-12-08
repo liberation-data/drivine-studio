@@ -87,9 +87,11 @@ describe('the pictures', () => {
 })
 
 describe('the Settings sections, hosted', () => {
-  it('leaves out Appearance where a host gives the theme, and keeps both on its own', () => {
+  it('leaves out Appearance where a host gives the theme, and Containers where it runs none (#193)', () => {
     expect(sectionsOf(true)).toEqual(['icons'])
-    expect(sectionsOf(false)).toEqual(['appearance', 'icons'])
+    expect(sectionsOf(false)).toEqual(['appearance', 'icons', 'containers'])
+    // In a browser's page there is no server of the studio's to run containers.
+    expect(sectionsOf(false, false)).toEqual(['appearance', 'icons'])
   })
 
   it('opens on the first section there is, where none was used last', () => {

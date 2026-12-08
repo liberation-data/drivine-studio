@@ -32,7 +32,7 @@ export const DRIVINE_VERSION = process.env.NEXT_PUBLIC_DRIVINE_VERSION
 export const hostedByDesk = (): boolean => findDeskHost() !== null
 
 /** The Settings window's sections, as the host's one Settings lists them. */
-const SECTION_TITLES: Record<StudioSection, string> = { appearance: 'Appearance', icons: 'Icons' }
+const SECTION_TITLES: Record<StudioSection, string> = { appearance: 'Appearance', icons: 'Icons', containers: 'Containers' }
 
 /** What the studio's About says, for a bug report: its version and the Drivine library's. */
 export const studioFacts = (): AboutSection[] => [{

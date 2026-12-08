@@ -3,6 +3,8 @@ import { Pane, SegmentedControl, Sidebar, Split, useWindowRoute } from '@liberat
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { appearance, onAppearanceChange, setAppearance } from './appearance'
 import type { Appearance } from './appearance'
+import { page } from './backend'
+import { ContainerSettings } from './ContainerSettings'
 import { IconSettings } from './IconSettings'
 import { Icon } from './IconPicker'
 
@@ -12,16 +14,18 @@ import { Icon } from './IconPicker'
  * The databases are not here: they have a window of their own, Connections.
  */
 
-export const SECTIONS = ['appearance', 'icons'] as const
+export const SECTIONS = ['appearance', 'icons', 'containers'] as const
 export type SettingsSection = (typeof SECTIONS)[number]
 
 const isSection = (it: string | null | undefined): it is SettingsSection => SECTIONS.includes(it as SettingsSection)
 
 /**
  * The sections there are: hosted by a Desk host, not Appearance, as the studio then wears the host's theme (see
- * hostedDesk.ts), and a light or dark of its own would fight it.
+ * hostedDesk.ts), and a light or dark of its own would fight it; and Containers only on a server of the studio's own,
+ * not hosted nor in a browser's page, where it runs no containers (#193).
  */
-export const sectionsOf = (hosted: boolean): readonly SettingsSection[] => (hosted ? SECTIONS.filter(s => s !== 'appearance') : SECTIONS)
+export const sectionsOf = (hosted: boolean, served: boolean = page() === undefined): readonly SettingsSection[] =>
+  SECTIONS.filter(s => !(hosted && s === 'appearance') && !(s === 'containers' && (hosted || !served)))
 
 // The section used last, kept in this browser only: a convenience, and lost without harm. One no longer here, such as
 // Connections before it had its own window again, or Appearance where a host gives the theme, opens on the first one.
@@ -65,6 +69,7 @@ export function Settings() {
       sections={[{ id: 'settings', items: [
         { id: 'appearance', label: 'Appearance', icon: <Icon name="sun-moon" size="small" /> },
         { id: 'icons', label: 'Icons', icon: <Icon name="shapes" size="small" /> },
+        { id: 'containers', label: 'Containers', icon: <Icon name="container" size="small" /> },
       ].filter(item => here.includes(item.id as SettingsSection)) }]}
     />
   )
@@ -76,6 +81,9 @@ export function Settings() {
       </div>
       <div className="studio-settings-section" hidden={section !== 'icons'}>
         {shown.has('icons') && <IconSettings />}
+      </div>
+      <div className="studio-settings-section" hidden={section !== 'containers'}>
+        {shown.has('containers') && <ContainerSettings />}
       </div>
     </Split>
   )

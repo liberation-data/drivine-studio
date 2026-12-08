@@ -66,15 +66,28 @@ export const dockerArgs = (run: DockerRun): string[] => [
   run.image,
 ]
 
-/** The same, as a person pastes it into a terminal. */
-const written = (run: DockerRun) =>
+/**
+ * An image's name as a container tool pulls it: as written for Docker, which reads a short name as Docker Hub's; for
+ * Podman, whole, as Podman asks which registry a short name is from unless it is set up to know (`postgres:16` is
+ * `docker.io/library/postgres:16`, `pgvector/pgvector:pg16` is `docker.io/pgvector/pgvector:pg16`). A name that already
+ * names its registry (a first part with a dot or a port, or `localhost`) is left as it is.
+ */
+export function qualifiedImage(tool: 'docker' | 'podman', image: string): string {
+  if (tool === 'docker') return image
+  const [first, ...rest] = image.split('/')
+  if (rest.length > 0 && (first?.includes('.') || first?.includes(':') || first === 'localhost')) return image
+  return rest.length === 0 ? `docker.io/library/${image}` : `docker.io/${image}`
+}
+
+/** The same, as a person pastes it into a terminal, for the container tool the studio runs it with (#193). */
+export const written = (run: DockerRun, tool: 'docker' | 'podman' = 'docker') =>
   [
     // A short first line: the code block's Copy button sits at its end.
-    `docker run -d --name ${run.name}`,
+    `${tool} run -d --name ${run.name}`,
     `--label ${STUDIO_LABEL}=1`,
     `-p ${run.port}:${run.inside}`,
     ...Object.entries(run.env).map(([key, value]) => `-e ${shellWord(`${key}=${value}`)}`),
-    run.image,
+    qualifiedImage(tool, run.image),
   ].join(' \\\n  ')
 
 const command = (run: DockerRun, rest: { note?: string; fill: Fill }): DockerCommand => ({ kind: 'command', run, command: written(run), ...rest })
@@ -159,6 +172,8 @@ export interface Job {
   started: number
   milliseconds?: number
   error?: string
+  /** The container tool the start runs with, which New in Docker's connection then keeps (#193). */
+  tool?: 'docker' | 'podman'
 }
 
 /** Whether something on this machine already listens on the port, and what, when Docker can say. */
@@ -186,6 +201,8 @@ export const sameKind = (found: Found | null, type: DatabaseType): boolean =>
 export const foundName = (found: Found): string => (found === 'BOLT' ? 'a Bolt database (Neo4j or Memgraph)' : DATABASE_NAMES[found])
 
 export interface DockerStatus {
+  /** The container tool asked, Docker or Podman, which a start runs with and the command shown names. */
+  tool: 'docker' | 'podman'
   docker: DockerHere
   container: Container
   /** The port, when the container is not the one on it. */
@@ -198,6 +215,8 @@ export interface DockerStatus {
  * one the person linked it to, or none; and whether a container serves its port now that it isn't linked to.
  */
 export interface DockerOfConnection {
+  /** The container tool its container is asked after with, Docker or Podman: see the server's containerTool. */
+  readonly tool: 'docker' | 'podman'
   readonly docker: DockerHere
   /** Made by New in Docker: the studio's own container, worked out from the connection's settings. */
   readonly made: boolean

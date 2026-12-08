@@ -58,6 +58,8 @@ export interface StudioConnection {
   madeInDocker?: boolean
   /** The container the person linked it to, one the studio didn't make, by name and whole id: offered to be started (#193). */
   dockerContainer?: { readonly name: string; readonly id: string }
+  /** The container tool its container was made or linked with, Docker where none is said (#193). */
+  containerTool?: 'docker' | 'podman'
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: a type or host that is no good. */
@@ -183,8 +185,8 @@ export const makeGraph = (id: string): Promise<{ graph: string }> =>
   ask(`${API}/connections/${encodeURIComponent(id)}/graph`, json('POST')).then(r => read<{ graph: string }>(r))
 
 /** How Docker and the container for these settings stand. Never the password: the status needs only type and port. */
-export const dockerStatus = (draft: Pick<DockerDraft, 'type' | 'host' | 'port'>): Promise<DockerStatus> =>
-  ask(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port })}`, { cache: 'no-store' })
+export const dockerStatus = (draft: Pick<DockerDraft, 'type' | 'host' | 'port'>, id?: string): Promise<DockerStatus> =>
+  ask(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port, ...(id ? { id } : {}) })}`, { cache: 'no-store' })
     .then(r => read<DockerStatus>(r))
 
 /** A port to start a new database of this kind on in Docker: its usual one, or the next free. */
@@ -194,6 +196,19 @@ export const freeDockerPort = (type: DatabaseType): Promise<number> =>
 /** Starts, stops or removes the container for these settings; a saved connection's id lends it the kept password. */
 export const dockerAction = (action: 'start' | 'stop' | 'remove', draft: DockerDraft, id?: string): Promise<unknown> =>
   ask(`${API}/docker`, json('POST', { action, draft, ...(id ? { id } : {}) })).then(r => read<unknown>(r))
+
+/** The Containers setting (#193): Docker, Podman, or the studio's choice; the tool used now; whether the environment fixes it. */
+export interface ContainerSettingNow {
+  readonly setting: 'auto' | 'docker' | 'podman'
+  readonly tool: 'docker' | 'podman'
+  readonly fixed: boolean
+}
+
+export const containerSettingNow = (): Promise<ContainerSettingNow> =>
+  ask(`${API}/settings/containers`, { cache: 'no-store' }).then(r => read<ContainerSettingNow>(r))
+
+export const chooseContainers = (setting: ContainerSettingNow['setting']): Promise<ContainerSettingNow> =>
+  ask(`${API}/settings/containers`, json('PUT', { setting })).then(r => read<ContainerSettingNow>(r))
 
 /** How a connection's Docker container stands, for its editor to offer the fix that applies (#193). */
 export const connectionDocker = (id: string): Promise<DockerOfConnection> =>

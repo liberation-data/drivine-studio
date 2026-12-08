@@ -78,7 +78,7 @@ describe('MakeGraph', () => {
 })
 
 describe('clashOf', () => {
-  const status = (container: Container): DockerStatus => ({ docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null })
+  const status = (container: Container): DockerStatus => ({ tool: 'docker', docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null })
   const first = { id: 'a', name: 'Postgres in Docker', type: 'POSTGRES', host: 'localhost', port: 5432, hasPassword: true, source: 'studio', madeInDocker: true } as StudioConnection
 
   it('lets New in Docker run one where the studio has no container for it, or one it did not make', () => {
@@ -105,6 +105,15 @@ describe('clashOf', () => {
     expect(clashOf(status({ kind: 'stopped', ours: true, port: null }), 'POSTGRES', [], '5433')).toBe(
       "The studio's Postgres container is already there, for no connection. Remove it in a terminal (docker rm -f drivine-postgres), and its data, to make a new one.",
     )
+    // With the tool the container is in: Podman's is removed with podman (#193).
+    expect(clashOf({ ...status({ kind: 'stopped', ours: true, port: null }), tool: 'podman' }, 'POSTGRES', [], '5433')).toMatch(/\(podman rm -f drivine-postgres\)/)
+  })
+
+  it('names as its owner only a connection made with the tool it was found with, as Docker and Podman each may have one (#193)', () => {
+    const podman = { ...status({ kind: 'stopped', ours: true, port: 5432 }), tool: 'podman' as const }
+    expect(clashOf(podman, 'POSTGRES', [first], '5433')).toMatch(/for no connection\. .*\(podman rm -f drivine-postgres\)/)
+    expect(clashOf(podman, 'POSTGRES', [{ ...first, containerTool: 'podman' }], '5433')).toMatch(/for Postgres in Docker\./)
+    expect(clashOf(status({ kind: 'stopped', ours: true, port: 5432 }), 'POSTGRES', [{ ...first, containerTool: 'podman' }], '5433')).toMatch(/for no connection/)
   })
 })
 
@@ -117,7 +126,7 @@ describe('makeInDocker', () => {
     const started: unknown[] = []
     return {
       calls, started,
-      dockerStatus: async () => (calls.push('status'), { docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null } as DockerStatus),
+      dockerStatus: async () => (calls.push('status'), { tool: 'docker', docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null } as DockerStatus),
       dockerAction: async (action: string, draft: unknown) => (calls.push(action), started.push(draft), start()),
       addConnection: async (given: ConnectionInput) => (calls.push(`add ${given.name}`), saved),
     }

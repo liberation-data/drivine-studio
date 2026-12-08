@@ -8,7 +8,10 @@ import type { DatabaseType } from '../studio/database'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
 import { check, forget, StatementError } from './datasources'
+import { readHomeFile, serially, writeHomeFile } from './home'
 import { hostPorts, inspectedAll, linkEligible, serves, WHOLE_ID } from './containerLink'
+import { chooseTool, CONTAINER_TOOLS, qualifiedImage, toolName } from './containerTool'
+import type { ContainerSetting, ContainerTool, ToolHere } from './containerTool'
 import type { ContainerLink, Inspected } from './containerLink'
 
 /*
@@ -24,14 +27,15 @@ const WAIT_DEFAULT_MS = 2 * 60_000
 const POLL_MS = 2_000
 
 /**
- * Where Docker's command is, as well as the PATH given. The desktop app, opened from the Finder, is given the system's
- * PATH only, which has neither Docker Desktop's nor Homebrew's directory in it.
+ * Where Docker's and Podman's commands are, as well as the PATH given. The desktop app, opened from the Finder, is given
+ * the system's PATH only, which has neither Docker Desktop's, Homebrew's nor Podman's installer's directory in it.
  */
 const PATH = [
   process.env.PATH ?? '',
   '/usr/local/bin',
   '/opt/homebrew/bin',
   '/Applications/Docker.app/Contents/Resources/bin',
+  '/opt/podman/bin',
 ].filter(Boolean).join(':')
 
 interface Ran {
@@ -40,14 +44,20 @@ interface Ran {
   err: string
 }
 
-/** Runs `docker` with these arguments, each line it prints given to `line` as it comes. Never through a shell. */
-export function docker(args: readonly string[], line?: (text: string) => void): Promise<Ran> {
+/** Runs Docker's command with these arguments: see run. */
+export const docker = (args: readonly string[], line?: (text: string) => void): Promise<Ran> => runTool('docker', args, line)
+
+/**
+ * Runs a container tool's command, Docker's or Podman's, with these arguments, each line it prints given to `line` as it
+ * comes. Never through a shell.
+ */
+export function runTool(tool: ContainerTool, args: readonly string[], line?: (text: string) => void): Promise<Ran> {
   return new Promise(resolve => {
     let out = ''
     let err = ''
     let child
     try {
-      child = spawn('docker', args, { env: { ...process.env, PATH }, stdio: ['ignore', 'pipe', 'pipe'] })
+      child = spawn(tool, args, { env: { ...process.env, PATH }, stdio: ['ignore', 'pipe', 'pipe'] })
     } catch (e) {
       resolve({ code: -1, out: '', err: e instanceof Error ? e.message : String(e) })
       return
@@ -65,15 +75,105 @@ export function docker(args: readonly string[], line?: (text: string) => void): 
   })
 }
 
-/** Whether Docker is installed, and its engine running. */
-export async function dockerHere(): Promise<DockerHere> {
-  const ran = await docker(['version', '--format', '{{.Server.Version}}'])
+/** Whether a tool is installed, and its engine answering: Docker's daemon, or Podman's machine off Linux. */
+export async function dockerHere(tool: ContainerTool = 'docker', platform: string = process.platform): Promise<DockerHere> {
+  const ran = await runTool(tool, engineArgs(tool))
   if (ran.code === 0) return { kind: 'ready' }
+  if (tool === 'podman') {
+    if (ran.err === 'ENOENT') return { kind: 'absent', installed: false, why: 'Podman is not installed here. Install it (podman.io), and try again.' }
+    // On Linux Podman runs with no machine: what it said is the reason.
+    if (platform === 'linux') return { kind: 'absent', installed: true, why: `Podman is installed but did not answer: ${lastLine(ran.err) || 'no reason given'}` }
+    return { kind: 'absent', installed: true, why: 'Podman is installed but its machine is not running. Start it (podman machine start), and try again.' }
+  }
   if (ran.err === 'ENOENT') {
     return { kind: 'absent', installed: false, why: 'Docker is not installed here. Install Docker Desktop (docker.com), start it, and try again.' }
   }
   return { kind: 'absent', installed: true, why: 'Docker is installed but its engine is not running. Start Docker Desktop, and try again.' }
 }
+
+/** What asks a tool's engine to answer: Docker's server version, or Podman's host, which needs its machine off Linux. */
+const engineArgs = (tool: ContainerTool): string[] =>
+  tool === 'docker' ? ['version', '--format', '{{.Server.Version}}'] : ['info', '--format', '{{.Host.Arch}}']
+
+/**
+ * What a tool says of itself here (chooseTool): installed, its engine answering, Podman under Docker's name, and how many
+ * of the studio's containers it keeps, by the studio's label.
+ */
+export async function toolHere(tool: ContainerTool): Promise<ToolHere> {
+  const version = await runTool(tool, ['--version'])
+  if (version.code !== 0 && version.err === 'ENOENT') return { installed: false, engine: false, podman: false, studio: 0 }
+  const podman = tool === 'docker' && /podman/i.test(version.out)
+  const engine = (await runTool(tool, engineArgs(tool))).code === 0
+  const kept = engine ? await runTool(tool, ['ps', '-a', '-q', '--filter', `label=${STUDIO_LABEL}=1`]) : null
+  const studio = kept?.code === 0 ? kept.out.split(/\r?\n/).filter(line => line.trim()).length : 0
+  return { installed: true, engine, podman, studio }
+}
+
+/** The Containers setting the environment fixes, DRIVINE_STUDIO_CONTAINERS (docker or podman), or null. */
+export const containerSettingOfEnvironment = (env: Record<string, string | undefined> = process.env): ContainerTool | null => {
+  const given = env.DRIVINE_STUDIO_CONTAINERS?.trim().toLowerCase()
+  return given === 'docker' || given === 'podman' ? given : null
+}
+
+/** The Containers setting as chosen in Settings, kept in the studio's home: see SETTINGS. */
+const SETTINGS = 'settings.json'
+
+/** The Containers setting: the environment's, else the one chosen in Settings, else the studio's choice. */
+export async function containerSetting(): Promise<ContainerSetting> {
+  const fixed = containerSettingOfEnvironment()
+  if (fixed !== null) return fixed
+  const kept = (await readSettings()).containers
+  return kept === 'docker' || kept === 'podman' ? kept : 'auto'
+}
+
+/**
+ * The settings file, or none where it is not there or can't be read as an object: a broken one is the studio's choice,
+ * and the next setting chosen is written over it, so Settings can mend it and no Docker route fails for it.
+ */
+async function readSettings(): Promise<Record<string, unknown>> {
+  try {
+    const kept = await readHomeFile<unknown>(SETTINGS)
+    return kept !== null && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, unknown>) : {}
+  } catch (e) {
+    if (e instanceof SyntaxError) return {}
+    throw e
+  }
+}
+
+/** Keeps the Containers setting chosen in Settings, and asks again which tool to use. */
+export async function chooseContainerSetting(setting: ContainerSetting): Promise<void> {
+  // One change to the studio's files at a time, as each is read, changed and written over.
+  await serially(async () => writeHomeFile(SETTINGS, { ...(await readSettings()), containers: setting }))
+  forgetChosenTool()
+}
+
+/**
+ * The tool chosen a moment ago, asked again after a while, as a tool may be installed or started meanwhile. On
+ * globalThis, as the jobs are: Next may give each route its own copy of this module, and the setting's route forgets it
+ * for the Docker routes too.
+ */
+const chosenTool = globalThis as typeof globalThis & { __studioChosenTool?: { tool: ContainerTool; at: number } | null }
+const CHOSEN_FOR_MS = 30_000
+
+/** The tool the studio makes and finds containers with now (chooseTool), from the setting and what each says here. */
+export async function containerTool(given?: ContainerSetting, platform: string = process.platform): Promise<ContainerTool> {
+  const setting = given ?? (await containerSetting())
+  if (setting !== 'auto') return setting
+  const chosen = chosenTool.__studioChosenTool
+  if (chosen && Date.now() - chosen.at < CHOSEN_FOR_MS) return chosen.tool
+  const [docker, podman] = await Promise.all([toolHere('docker'), toolHere('podman')])
+  const now = { tool: chooseTool({ docker, podman }, platform, setting), at: Date.now() }
+  chosenTool.__studioChosenTool = now
+  return now.tool
+}
+
+/** Forgets the tool chosen, so the next asks again: for tests, and once the setting changes. */
+export const forgetChosenTool = (): void => {
+  chosenTool.__studioChosenTool = null
+}
+
+/** The tool a connection's container was made or linked with: Docker for one made before the studio said which. */
+export const toolOf = (connection: Pick<Connection, 'containerTool'>): ContainerTool => connection.containerTool ?? 'docker'
 
 /** What `docker inspect` says of a container, as far as the studio needs it. */
 export function containerOf(inspected: unknown, run: Pick<DockerRun, 'inside'>): Container {
@@ -89,8 +189,8 @@ export function containerOf(inspected: unknown, run: Pick<DockerRun, 'inside'>):
   }
 }
 
-async function container(run: DockerRun): Promise<Container> {
-  const ran = await docker(['container', 'inspect', run.name])
+async function container(run: DockerRun, tool: ContainerTool = 'docker'): Promise<Container> {
+  const ran = await runTool(tool, ['container', 'inspect', run.name])
   if (ran.code !== 0) return { kind: 'missing' }
   try {
     return containerOf(JSON.parse(ran.out), run)
@@ -101,6 +201,9 @@ async function container(run: DockerRun): Promise<Container> {
 
 // One start at a time for each container, kept across the dev server's reloads of this module.
 const jobs: Map<string, Job> = ((globalThis as { __studioDockerJobs?: Map<string, Job> }).__studioDockerJobs ??= new Map())
+
+/** A start's key among the jobs: by tool as well as name, as Docker and Podman each may have a container of one name. */
+const jobOf = (tool: ContainerTool, name: string): string => `${tool} ${name}`
 
 const active = (job: Job | undefined) => job !== undefined && job.state !== 'ready' && job.state !== 'failed'
 
@@ -126,17 +229,17 @@ export async function runsInOwnContainer(connection: Connection): Promise<boolea
     database: connection.database ?? '',
   })
   if (made.kind === 'none') return false
-  const there = await container(made.run)
+  const there = await container(made.run, toolOf(connection))
   return there.kind === 'running' && there.ours && there.port === made.run.port
 }
 
-export async function status(draft: DockerDraft): Promise<DockerStatus> {
+export async function status(draft: DockerDraft, tool: ContainerTool = 'docker'): Promise<DockerStatus> {
   const { run } = runOf(draft)
-  const here = await dockerHere()
-  const there: Container = here.kind === 'ready' ? await container(run) : { kind: 'missing' }
+  const here = await dockerHere(tool)
+  const there: Container = here.kind === 'ready' ? await container(run, tool) : { kind: 'missing' }
   // The container's own port is not taken from it: only something else on it is said.
   const own = there.kind === 'running' && there.port === run.port
-  return { docker: here, container: there, port: own ? { kind: 'free' } : await portHere(run.port, here.kind === 'ready'), job: jobs.get(run.name) ?? null }
+  return { tool, docker: here, container: there, port: own ? { kind: 'free' } : await portHere(run.port, here.kind === 'ready' ? tool : null), job: jobs.get(jobOf(tool, run.name)) ?? null }
 }
 
 /**
@@ -155,32 +258,32 @@ export async function firstFreeFrom(usual: number): Promise<number> {
   return usual
 }
 
-export async function portHere(port: number, askDocker: boolean): Promise<PortHere> {
+export async function portHere(port: number, tool: ContainerTool | null): Promise<PortHere> {
   if (!(await listening(port))) return { kind: 'free' }
   let by: string | null = null
   let runs: Found | null = null
-  if (askDocker) {
-    // Said, not acted on: who holds the port, for a message. `publish=` matches a container's own port as well as the one
-    // it publishes here, so each is inspected, and only one that holds this port here is named: one made to publish it,
-    // or one Docker picked it for. Which container a connection may be linked to is linkEligible's, not this.
-    const ran = await docker(['ps', '--filter', `publish=${port}`, '--format', '{{.Names}}'])
-    const names = ran.code === 0 ? ran.out.split(/\r?\n/).map(n => n.trim()).filter(Boolean) : []
-    for (const name of names) {
-      const made = await docker(['container', 'inspect', name])
-      if (made.code !== 0) continue
-      let inspected: unknown
-      try {
-        inspected = JSON.parse(made.out) as unknown
-      } catch {
-        continue
-      }
-      const it = (Array.isArray(inspected) ? inspected[0] : inspected) as
+  if (tool !== null) {
+    // Said, not acted on: who holds the port, for a message. Every running container is read by its whole id, by Docker's
+    // or Podman's inspect alike, and one is named where it holds this port here: one made to publish it, or one the tool
+    // picked it for. Which container a connection may be linked to is linkEligible's, not this.
+    const ran = await runTool(tool, ['ps', '--no-trunc', '--format', '{{.ID}}'])
+    const ids = ran.code === 0 ? ran.out.split(/\r?\n/).map(id => id.trim()).filter(id => WHOLE_ID.test(id)) : []
+    const all = ids.length === 0 ? null : await runTool(tool, ['container', 'inspect', ...ids])
+    let records: unknown[] = []
+    try {
+      const parsed = all ? (JSON.parse(all.out) as unknown) : []
+      records = Array.isArray(parsed) ? parsed : [parsed]
+    } catch {
+      records = []
+    }
+    for (const record of records) {
+      const it = record as
         | { Name?: unknown; Config?: { Image?: unknown }; HostConfig?: { PortBindings?: Bindings }; NetworkSettings?: { Ports?: Bindings } }
-        | undefined
-      if (!it || it.Name !== `/${name}`) continue
+        | null
+      if (!it || typeof it.Name !== 'string' || it.Name.replace(/^\//, '') === '') continue
       if (!hostPorts(it.HostConfig?.PortBindings).includes(port) && !hostPorts(it.NetworkSettings?.Ports).includes(port)) continue
-      by = `the container ${name}`
-      // The image it was made from, by name: `docker ps` gives an id once the name has moved to a newer image.
+      by = `the container ${it.Name.replace(/^\//, '')}`
+      // The image it was made from, by name: a tool may give an id once the name has moved to a newer image.
       const image = typeof it.Config?.Image === 'string' ? it.Config.Image.trim() : ''
       if (image) runs = kindOfImage(image)
       break
@@ -257,13 +360,13 @@ export function draftOf(input: unknown): DockerDraft {
  * once; the job says how it is going. A container the studio made before is started again as it is, provided it was
  * made for the same port; one it did not make is left alone.
  */
-export async function start(draft: DockerDraft): Promise<Job> {
+export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'): Promise<Job> {
   const { run, fill } = runOf(draft)
-  const current = jobs.get(run.name)
+  const current = jobs.get(jobOf(tool, run.name))
   if (active(current)) return current!
-  const here = await dockerHere()
+  const here = await dockerHere(tool)
   if (here.kind === 'absent') throw new ConnectionError(here.why)
-  const there = await container(run)
+  const there = await container(run, tool)
   if (there.kind !== 'missing' && !there.ours) {
     throw new ConnectionError(`A container named ${run.name} is here that the studio did not make. Remove it, or start it yourself.`)
   }
@@ -272,7 +375,7 @@ export async function start(draft: DockerDraft): Promise<Job> {
   }
   // Something else on the port would only make Docker's start fail, after a download: said before anything is done.
   if (!(there.kind === 'running' && there.port === run.port)) {
-    const port = await portHere(run.port, true)
+    const port = await portHere(run.port, tool)
     if (port.kind === 'taken') {
       throw new ConnectionError(
         sameKind(port.runs, draft.type)
@@ -281,34 +384,48 @@ export async function start(draft: DockerDraft): Promise<Job> {
       )
     }
   }
-  const job: Job = { state: 'starting', detail: '', started: Date.now() }
-  jobs.set(run.name, job)
-  void startIn(job, run, { ...draft, ...fill }, there).catch((e: unknown) => {
+  const job: Job = { state: 'starting', detail: '', started: Date.now(), tool }
+  jobs.set(jobOf(tool, run.name), job)
+  void startIn(job, run, { ...draft, ...fill }, there, tool).catch((e: unknown) => {
     job.state = 'failed'
     job.error = e instanceof Error ? e.message : String(e)
   })
   return job
 }
 
-async function startIn(job: Job, run: DockerRun, settings: DockerDraft, there: Container) {
+/**
+ * The tool the start of a draft's container ran with, while its job is kept: the one New in Docker's connection keeps,
+ * as the tool chosen now may be another than the one chosen for the start a moment ago (#193). Null where none is kept.
+ */
+export function startedWith(connection: ConnectionSettings): ContainerTool | null {
+  const made = dockerCommand(draftFor(connection))
+  if (made.kind !== 'command') return null
+  // The latest start of either tool's container of that name.
+  const kept = CONTAINER_TOOLS.map(tool => jobs.get(jobOf(tool, made.run.name))).filter((job): job is Job => job !== undefined)
+  return kept.sort((a, b) => b.started - a.started)[0]?.tool ?? null
+}
+
+async function startIn(job: Job, given: DockerRun, settings: DockerDraft, there: Container, tool: ContainerTool) {
   const say = (text: string) => {
     job.detail = text
   }
+  // Podman is given an image's whole name, as it asks which registry a short one is from.
+  const run: DockerRun = { ...given, image: qualifiedImage(tool, given.image) }
   if (there.kind === 'missing') {
-    if ((await docker(['image', 'inspect', run.image])).code !== 0) {
+    if ((await runTool(tool, ['image', 'inspect', run.image])).code !== 0) {
       job.state = 'pulling'
       say(`Downloading ${run.image}`)
-      const pulled = await docker(['pull', run.image], say)
-      if (pulled.code !== 0) throw new Error(`Docker could not download ${run.image}: ${lastLine(pulled.err) || 'no reason given'}`)
+      const pulled = await runTool(tool, ['pull', run.image], say)
+      if (pulled.code !== 0) throw new Error(`${toolName(tool)} could not download ${run.image}: ${lastLine(pulled.err) || 'no reason given'}`)
     }
     job.state = 'starting'
     say(`Starting ${run.name}`)
-    const ran = await docker(dockerArgs(run))
+    const ran = await runTool(tool, dockerArgs(run))
     if (ran.code !== 0) throw new Error(portTaken(ran.err) ? portTakenBy(run.port, null) : lastLine(ran.err))
   } else if (there.kind === 'stopped') {
     job.state = 'starting'
     say(`Starting ${run.name} again`)
-    const ran = await docker(['start', run.name])
+    const ran = await runTool(tool, ['start', run.name])
     if (ran.code !== 0) throw new Error(portTaken(ran.err) ? portTakenBy(run.port, null) : lastLine(ran.err))
   }
   job.state = 'waiting'
@@ -366,23 +483,23 @@ async function waitFor(settings: DockerDraft, run: DockerRun, say: (text: string
 }
 
 /** Stops the studio's container, keeping its data, or removes it, data and all. Never one the studio did not make. */
-export async function stop(draft: DockerDraft, remove: boolean): Promise<Container> {
+export async function stop(draft: DockerDraft, remove: boolean, tool: ContainerTool = 'docker'): Promise<Container> {
   const { run } = runOf(draft)
-  const there = await container(run)
+  const there = await container(run, tool)
   if (there.kind === 'missing') return there
   if (!there.ours) throw new ConnectionError(`The studio did not make ${run.name}, so it leaves it alone.`)
-  const ran = await docker(remove ? ['rm', '-f', run.name] : ['stop', run.name])
+  const ran = await runTool(tool, remove ? ['rm', '-f', run.name] : ['stop', run.name])
   if (ran.code !== 0) throw new Error(lastLine(ran.err))
-  jobs.delete(run.name)
-  return container(run)
+  jobs.delete(jobOf(tool, run.name))
+  return container(run, tool)
 }
 
 type Bindings = Record<string, { HostIp?: string; HostPort?: string }[] | null> | null | undefined
 
 /** The containers `container inspect` gives for these ids or names, as read (inspectedAll); none where it fails. */
-async function inspectAll(refs: readonly string[]): Promise<Inspected[]> {
+async function inspectAll(refs: readonly string[], tool: ContainerTool): Promise<Inspected[]> {
   if (refs.length === 0) return []
-  const ran = await docker(['container', 'inspect', ...refs])
+  const ran = await runTool(tool, ['container', 'inspect', ...refs])
   // One that isn't there fails the whole call, with the others still given on its standard output.
   try {
     return inspectedAll(JSON.parse(ran.out) as unknown)
@@ -395,23 +512,26 @@ async function inspectAll(refs: readonly string[]): Promise<Inspected[]> {
  * The container a connection is linked to, as one inspection of it by its whole id gives it, or null where it is gone. A
  * whole id is matched before any name, so no other container is found by it.
  */
-async function linkedNow(link: ContainerLink): Promise<Inspected | null> {
-  return (await inspectAll([link.id])).find(it => it.id === link.id) ?? null
+async function linkedNow(link: ContainerLink, tool: ContainerTool): Promise<Inspected | null> {
+  return (await inspectAll([link.id], tool)).find(it => it.id === link.id) ?? null
 }
 
 /**
  * The one running container to offer to link to a connection on `port` of kind `type` (linkEligible), from an inspection
  * of every running container by its whole id: none where none is, or where more than one is, as which is meant can't be told.
  */
-async function eligible(port: number, type: DatabaseType): Promise<Inspected | null> {
-  const ran = await docker(['ps', '--no-trunc', '--format', '{{.ID}}'])
+async function eligible(port: number, type: DatabaseType, tool: ContainerTool): Promise<Inspected | null> {
+  const ran = await runTool(tool, ['ps', '--no-trunc', '--format', '{{.ID}}'])
   const ids = ran.code === 0 ? ran.out.split(/\r?\n/).map(id => id.trim()).filter(id => WHOLE_ID.test(id)) : []
-  const found = (await inspectAll(ids)).filter(it => linkEligible(it, port, type, kindOfImage))
+  const found = (await inspectAll(ids, tool)).filter(it => linkEligible(it, port, type, kindOfImage))
   return found.length === 1 ? (found[0] as Inspected) : null
 }
 
+/** A connection's settings, saved or about to be, as far as its container is worked out from them. */
+type ConnectionSettings = Pick<Connection, 'type' | 'host' | 'port' | 'user' | 'password' | 'database'>
+
 /** A connection's settings as its container is worked out from them. */
-const draftFor = (connection: Connection): DockerDraft => ({
+const draftFor = (connection: ConnectionSettings): DockerDraft => ({
   type: connection.type,
   host: connection.host,
   port: connection.port ? String(connection.port) : '',
@@ -436,53 +556,59 @@ const portOf = (connection: Connection): number | null => {
  * the environment's connection, which has no container of the studio's (#181), nor a SQLite file.
  */
 export async function dockerOf(connection: Connection): Promise<DockerOfConnection> {
-  const none: DockerOfConnection = { docker: { kind: 'ready' }, made: false, linked: null, container: null, servedBy: null }
+  const none: DockerOfConnection = { tool: 'docker', docker: { kind: 'ready' }, made: false, linked: null, container: null, servedBy: null }
   if (connection.source === 'environment' || connection.type === 'SQLITE') return none
-  const here = await dockerHere()
   const made = connection.madeInDocker === true
   const link = made ? null : (connection.dockerContainer ?? null)
+  // A connection's own container is asked after with the tool it was made or linked with; one to link, with the one chosen.
+  const tool = made || link !== null ? toolOf(connection) : await containerTool()
+  const here = await dockerHere(tool)
   const port = portOf(connection)
-  if (here.kind !== 'ready' || port === null) return { ...none, docker: here, made, linked: link?.name ?? null }
-  if (made) return { docker: here, made, linked: null, container: await container(runOf(draftFor(connection)).run), servedBy: null }
+  if (here.kind !== 'ready' || port === null) return { ...none, tool, docker: here, made, linked: link?.name ?? null }
+  if (made) return { tool, docker: here, made, linked: null, container: await container(runOf(draftFor(connection)).run, tool), servedBy: null }
   if (link !== null) {
-    const it = await linkedNow(link)
+    const it = await linkedNow(link, tool)
     const state: Container = it === null
       ? { kind: 'missing' }
       : { kind: it.running ? 'running' : 'stopped', ours: false, port: serves(it, link, port) ? port : null }
-    return { docker: here, made, linked: link.name, container: state, servedBy: null }
+    return { tool, docker: here, made, linked: link.name, container: state, servedBy: null }
   }
   // On the connection's port exactly, of its kind: named with its image, so it can't be mistaken for another.
-  const offered = await eligible(port, connection.type)
-  return { ...none, docker: here, servedBy: offered === null ? null : { name: offered.name, id: offered.id, image: offered.image } }
+  const offered = await eligible(port, connection.type, tool)
+  return { ...none, tool, docker: here, servedBy: offered === null ? null : { name: offered.name, id: offered.id, image: offered.image } }
 }
 
 /**
- * Starts the container a connection is linked to, one the person made: only `docker start` by its whole id, never a run
- * or a removal, and only while it is the very container linked and publishes the connection's port (serves).
+ * Starts the container a connection is linked to, one the person made: only `start` by its whole id, with the tool it was
+ * linked with, never a run or a removal, and only while it is the very container linked and publishes the connection's
+ * port (serves).
  */
 export async function startLinked(connection: Connection): Promise<void> {
   const link = connection.madeInDocker === true || connection.source === 'environment' ? undefined : connection.dockerContainer
-  if (!link) throw new ConnectionError('This connection is linked to no Docker container of its own.')
-  const here = await dockerHere()
+  if (!link) throw new ConnectionError('This connection is linked to no container of its own.')
+  const tool = toolOf(connection)
+  const here = await dockerHere(tool)
   if (here.kind !== 'ready') throw new ConnectionError(here.why)
   const port = portOf(connection)
   if (port === null) throw new ConnectionError('The studio starts a container only for a database on this machine.')
-  const it = await linkedNow(link)
+  const it = await linkedNow(link, tool)
   if (it === null) throw new ConnectionError(`The container ${link.name} is no longer here.`)
   if (!serves(it, link, port)) throw new ConnectionError(`The container ${link.name} no longer publishes port ${port}, so the studio leaves it alone.`)
   if (it.running) return
-  const ran = await docker(['start', link.id])
+  const ran = await runTool(tool, ['start', link.id])
   if (ran.code !== 0) throw new Error(lastLine(ran.err))
 }
 
 /**
- * The container to link a connection to (#193), by its name and whole id: the one eligible on its port, and only where it
- * is the very one the person was shown (`shown`, its whole id), not another found there since; else none.
+ * The container to link a connection to (#193), by its name and whole id, and the tool that found it, which the link
+ * keeps: the one eligible on its port, and only where it is the very one the person was shown (`shown`, its whole id),
+ * not another found there since; else none.
  */
-export async function linkable(connection: Connection, shown: string): Promise<ContainerLink | null> {
+export async function linkable(connection: Connection, shown: string): Promise<{ link: ContainerLink; tool: ContainerTool } | null> {
   if (connection.madeInDocker === true || connection.source === 'environment' || connection.type === 'SQLITE') return null
   const port = portOf(connection)
-  if (port === null || (await dockerHere()).kind !== 'ready') return null
-  const it = await eligible(port, connection.type)
-  return it === null || it.id !== shown ? null : { name: it.name, id: it.id }
+  const tool = await containerTool()
+  if (port === null || (await dockerHere(tool)).kind !== 'ready') return null
+  const it = await eligible(port, connection.type, tool)
+  return it === null || it.id !== shown ? null : { link: { name: it.name, id: it.id }, tool }
 }

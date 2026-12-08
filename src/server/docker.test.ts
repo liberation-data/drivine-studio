@@ -3,16 +3,22 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { check } from './datasources'
-import { containerOf, dockerHere, dockerOf, draftOf, firstFreeFrom, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startLinked, stop } from './docker'
+import { containerOf, containerTool, dockerHere, dockerOf, draftOf, firstFreeFrom, forgetChosenTool, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startedWith, startLinked, status, stop, toolHere } from './docker'
 
 // What `docker` answers, by its arguments: the test sets it, and every call is recorded.
 type Answer = { code: number; out?: string; err?: string; enoent?: boolean }
 let answer: (args: string[]) => Answer
 const calls: string[][] = []
+/** The command each call ran: docker, or podman. */
+const commands: string[] = []
+/** The PATH each call was given. */
+let lastPath = ''
 
 vi.mock('node:child_process', () => ({
-  spawn: (_command: string, args: string[]) => {
+  spawn: (command: string, args: string[], options?: { env?: Record<string, string | undefined> }) => {
     calls.push(args)
+    commands.push(command)
+    lastPath = options?.env?.PATH ?? ''
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() })
     const given = answer(args)
     setTimeout(() => {
@@ -63,6 +69,10 @@ const dockerWith = ({ container, image = true, run }: { container?: string; imag
 
 beforeEach(() => {
   calls.length = 0
+  commands.length = 0
+  // Docker, unless a test asks the studio to choose: see the container tool's own tests below.
+  process.env.DRIVINE_STUDIO_CONTAINERS = 'docker'
+  forgetChosenTool()
   vi.mocked(check).mockClear()
   answer = dockerWith({})
 })
@@ -164,19 +174,29 @@ describe('a port something else holds', () => {
   it('is said to be taken, by the container that publishes it when there is one', async () => {
     const { server, port } = await held()
     try {
-      // Its image says what it is: by name, as `docker ps` may give only an id.
+      // Every running container, by its whole id; its image says what it is, by name.
       answer = args =>
-        args[0] === 'ps' ? { code: 0, out: 'drivine-studio-pg\n' }
-          : args[0] === 'container' ? { code: 0, out: publishing('drivine-studio-pg', 'pgvector/pgvector:pg16', { '5432/tcp': String(port) }) }
+        args[0] === 'ps' ? { code: 0, out: `${'1'.repeat(64)}\n${'2'.repeat(64)}\n` }
+          : args[0] === 'container' ? { code: 0, out: JSON.stringify([
+            ...JSON.parse(publishing('other', 'neo4j:5', { '7687/tcp': '17687' })),
+            ...JSON.parse(publishing('drivine-studio-pg', 'pgvector/pgvector:pg16', { '5432/tcp': String(port) })),
+          ]) }
           : { code: 0 }
-      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: 'the container drivine-studio-pg', runs: 'POSTGRES' })
+      expect(await portHere(port, 'docker')).toEqual({ kind: 'taken', by: 'the container drivine-studio-pg', runs: 'POSTGRES' })
+      // Podman gives a name without Docker's slash.
+      answer = args =>
+        args[0] === 'ps' ? { code: 0, out: `${'1'.repeat(64)}\n` }
+          : args[0] === 'container' ? { code: 0, out: JSON.stringify(JSON.parse(publishing('their-pg', 'docker.io/library/postgres:16', { '5432/tcp': String(port) })).map((c: { Name: string }) => ({ ...c, Name: c.Name.slice(1) }))) }
+          : { code: 0 }
+      expect(await portHere(port, 'podman')).toEqual({ kind: 'taken', by: 'the container their-pg', runs: 'POSTGRES' })
+      expect(commands.at(-1)).toBe('podman')
       // No container, and a port that answers no greeting: taken, by something unknown.
       answer = args => (args[0] === 'ps' ? { code: 0, out: '' } : { code: 0 })
-      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: null, runs: null })
+      expect(await portHere(port, 'docker')).toEqual({ kind: 'taken', by: null, runs: null })
     } finally {
       server.close()
     }
-    expect(await portHere(port, true)).toEqual({ kind: 'free' })
+    expect(await portHere(port, 'docker')).toEqual({ kind: 'free' })
   })
 
   it('is said to be held by a container that Docker gave the port to, as with `-p 5432` or `-P`, but offers none to link', async () => {
@@ -190,10 +210,10 @@ describe('a port something else holds', () => {
         NetworkSettings: { Ports: { '5432/tcp': [{ HostIp: '0.0.0.0', HostPort: String(port) }, { HostIp: '::', HostPort: String(port) }] } },
       }])
       answer = args =>
-        args[0] === 'ps' ? { code: 0, out: 'their-pg\n' }
+        args[0] === 'ps' ? { code: 0, out: `${'3'.repeat(64)}\n` }
           : args[0] === 'container' ? { code: 0, out: ephemeral }
           : { code: 0 }
-      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: 'the container their-pg', runs: 'POSTGRES' })
+      expect(await portHere(port, 'docker')).toEqual({ kind: 'taken', by: 'the container their-pg', runs: 'POSTGRES' })
     } finally {
       server.close()
     }
@@ -300,7 +320,7 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
   it('offers to link the one running container that publishes exactly the connection\'s port and is of its kind, with its image', async () => {
     answer = running(record({ name: 'their-pg' }), record({ id: OTHER, name: 'their-neo', image: 'neo4j:5' }))
     expect(await dockerOf(plain)).toMatchObject({ servedBy: { name: 'their-pg', id: ID, image: 'postgres:16' } })
-    expect(await linkable(plain, ID)).toEqual({ name: 'their-pg', id: ID })
+    expect(await linkable(plain, ID)).toEqual({ link: { name: 'their-pg', id: ID }, tool: 'docker' })
   })
 
   it('links only the very container the person was shown, never another found in its place since', async () => {
@@ -376,10 +396,125 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
 
   it('starts no container for a connection with no link of its own, the environment\'s, New in Docker\'s, or one to another machine', async () => {
     for (const connection of [plain, { ...linked, source: 'environment' as const }, { ...made, dockerContainer: { name: 'my-pg', id: ID } }]) {
-      await expect(startLinked(connection)).rejects.toThrow('This connection is linked to no Docker container of its own.')
+      await expect(startLinked(connection)).rejects.toThrow('This connection is linked to no container of its own.')
     }
     answer = running(record({ running: false }))
     await expect(startLinked({ ...linked, host: 'db.example' })).rejects.toThrow('The studio starts a container only for a database on this machine.')
     expect(calls.some(args => args[0] === 'start')).toBe(false)
+  })
+})
+
+describe('the container tool, Docker or Podman (#193)', () => {
+  /** What each tool answers, by its command: whether it is here, its engine answers, and the studio's containers it keeps. */
+  const tools = (spec: Record<string, { here?: boolean; engine?: boolean; version?: string; studio?: number }>) => {
+    const by: string[] = []
+    answer = args => {
+      const tool = commands.at(-1) as string
+      const it = spec[tool] ?? {}
+      by.push(tool)
+      if (it.here === false) return { code: -1, enoent: true }
+      if (args[0] === '--version') return { code: 0, out: it.version ?? `${tool} version 5` }
+      if (args[0] === 'version' || args[0] === 'info') return it.engine === false ? { code: 1, err: 'cannot connect' } : { code: 0, out: 'x' }
+      if (args[0] === 'ps') return { code: 0, out: Array.from({ length: it.studio ?? 0 }, (_, n) => `id${n}`).join('\n') }
+      return { code: 0 }
+    }
+    return by
+  }
+  beforeEach(() => {
+    delete process.env.DRIVINE_STUDIO_CONTAINERS
+    forgetChosenTool()
+  })
+
+  it('reads what each tool says of itself, Podman\'s engine by its own info', async () => {
+    tools({ docker: { engine: false }, podman: { studio: 2 } })
+    expect(await toolHere('docker')).toEqual({ installed: true, engine: false, podman: false, studio: 0 })
+    expect(await toolHere('podman')).toEqual({ installed: true, engine: true, podman: false, studio: 2 })
+    expect(calls).toContainEqual(['info', '--format', '{{.Host.Arch}}'])
+    tools({ docker: { version: 'podman version 5.2.0' } })
+    expect((await toolHere('docker')).podman).toBe(true)
+    tools({ podman: { here: false } })
+    expect(await toolHere('podman')).toEqual({ installed: false, engine: false, podman: false, studio: 0 })
+  })
+
+  it('chooses Podman where Docker is installed with its daemon stopped and Podman works, and remembers it a while', async () => {
+    tools({ docker: { engine: false }, podman: {} })
+    expect(await containerTool('auto', 'darwin')).toBe('podman')
+    tools({ docker: {}, podman: { here: false } })
+    expect(await containerTool('auto', 'darwin')).toBe('podman')
+    forgetChosenTool()
+    expect(await containerTool('auto', 'darwin')).toBe('docker')
+  })
+
+  it('forgets the tool chosen for every copy of this module, as Next may give each route its own, once the setting changes', async () => {
+    tools({ docker: { engine: false }, podman: {} })
+    expect(await containerTool('auto', 'darwin')).toBe('podman')
+    vi.resetModules()
+    const other = await import('./docker')
+    other.forgetChosenTool()
+    tools({ docker: {}, podman: { here: false } })
+    expect(await containerTool('auto', 'darwin')).toBe('docker')
+  })
+
+  it('takes the setting over what it finds', async () => {
+    const asked = tools({ docker: { engine: false }, podman: {} })
+    process.env.DRIVINE_STUDIO_CONTAINERS = 'docker'
+    expect(await containerTool()).toBe('docker')
+    expect(asked).toEqual([])
+  })
+
+  it('says how to start Podman\'s machine, or install it', async () => {
+    tools({ podman: { engine: false } })
+    expect(await dockerHere('podman', 'darwin')).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/podman machine start/) })
+    // On Linux there is no machine to start: what Podman said is given instead.
+    const linux = await dockerHere('podman', 'linux')
+    expect(linux).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/cannot connect/) })
+    expect(JSON.stringify(linux)).not.toMatch(/machine/)
+    tools({ podman: { here: false } })
+    expect(await dockerHere('podman')).toMatchObject({ kind: 'absent', installed: false, why: expect.stringMatching(/Podman is not installed/) })
+  })
+
+  it('makes a container with Podman by its image\'s whole name, and starts, stops and removes it with Podman', async () => {
+    answer = args => (args[0] === 'container' ? { code: 1 } : args[0] === 'image' ? { code: 1 } : { code: 0 })
+    await start(postgres, 'podman')
+    await vi.waitFor(() => expect(calls.some(args => args[0] === 'run')).toBe(true))
+    const ran = calls.find(args => args[0] === 'run') as string[]
+    expect(ran.at(-1)).toBe('docker.io/pgvector/pgvector:pg16')
+    expect(calls).toContainEqual(['pull', 'docker.io/pgvector/pgvector:pg16'])
+    expect(new Set(commands)).toEqual(new Set(['podman']))
+  })
+
+  it('finds Podman where its installer for the Mac puts it, which the desktop app opened from the Finder isn\'t told', async () => {
+    tools({ podman: {} })
+    await toolHere('podman')
+    expect(lastPath.split(':')).toContain('/opt/podman/bin')
+  })
+
+  it('keeps each tool\'s start apart, as each has a container of the same name: its state, a stop, and which ran last', async () => {
+    const memgraph = { ...postgres, type: 'MEMGRAPH' as const, user: '', password: '', database: '' }
+    const settings = { type: 'MEMGRAPH' as const, host: 'localhost', port: Number(postgres.port) }
+    answer = args => (args[0] === 'container' ? { code: 1 } : { code: 0 })
+    const job = await start(memgraph, 'podman')
+    await vi.waitFor(() => expect(job.state).toBe('ready'))
+    expect((await status(memgraph, 'docker')).job).toBeNull()
+    expect((await status(memgraph, 'podman')).job).toEqual(job)
+    // Docker's container of that name stopped: Podman's start is still said.
+    answer = dockerWith({ container: inspected(true, { 'org.drivine.studio': '1' }, postgres.port) })
+    await stop(memgraph, false, 'docker')
+    expect((await status(memgraph, 'podman')).job).toEqual(job)
+    expect(startedWith(settings)).toBe('podman')
+    answer = args => (args[0] === 'container' ? { code: 1 } : { code: 0 })
+    const later = await start(memgraph, 'docker')
+    await vi.waitFor(() => expect(later.state).toBe('ready'))
+    expect(startedWith(settings)).toBe('docker')
+  })
+
+  it('says which tool a container\'s start ran with, for New in Docker\'s connection to keep, whatever is chosen since', async () => {
+    const settings = { type: 'POSTGRES' as const, host: 'localhost', port: Number(postgres.port), user: 'studio', password: 'secret', database: 'studio' }
+    answer = args => (args[0] === 'container' ? { code: 1 } : { code: 0 })
+    await start(postgres, 'podman')
+    process.env.DRIVINE_STUDIO_CONTAINERS = 'docker'
+    expect(await containerTool()).toBe('docker')
+    expect(startedWith(settings)).toBe('podman')
+    expect(startedWith({ ...settings, type: 'NEO4J' })).toBeNull()
   })
 })

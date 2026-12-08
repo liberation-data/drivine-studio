@@ -5,7 +5,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useStudio } from './App'
-import { dockerCommand, dockerFix, fillFor, foundName, listed, sameKind } from './docker'
+import { dockerCommand, dockerFix, fillFor, foundName, listed, sameKind, written } from './docker'
 import type { DockerFix, DockerStatus } from './docker'
 import { addConnection, connectionDocker, connectionDockerAction, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, makeGraph, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
 import type { ConnectionInput, DatabaseType, StudioConnection } from './database'
@@ -752,8 +752,8 @@ function RunInDocker({ draft, connectionId, passwordKept, onFill, ask }: {
 
   // Read while it is open, and again every second and a half while a start is under way.
   const refresh = useCallback(() => {
-    dockerStatus(draft).then(setHere, (e: unknown) => setProblem(message(e)))
-  }, [draft.type, draft.host, draft.port])
+    dockerStatus(draft, connectionId).then(setHere, (e: unknown) => setProblem(message(e)))
+  }, [draft.type, draft.host, draft.port, connectionId])
   useEffect(() => {
     if (open && made.kind === 'command') refresh()
   }, [open, made.kind, refresh])
@@ -856,7 +856,7 @@ function RunInDocker({ draft, connectionId, passwordKept, onFill, ask }: {
           <p className="desk-text-small desk-text-muted">
             Or run it yourself, in a terminal{shown !== made ? ', with the connection’s password for YOUR-PASSWORD' : ''}:
           </p>
-          {shown.kind === 'command' && <CodeBlock code={shown.command} language="shell" />}
+          {shown.kind === 'command' && <CodeBlock code={written(shown.run, here?.tool)} language="shell" />}
           {/* Only what is empty, and said: a button that changed fields it did not name would be a surprise. */}
           {filled.length > 0 && (
             <div>
@@ -1006,7 +1006,8 @@ export async function makeInDocker(
 export function clashOf(here: DockerStatus, type: DatabaseType, connections: readonly StudioConnection[], port: string): string | null {
   const container = here.container
   if (container.kind === 'missing' || !container.ours) return null
-  const owner = connections.find(c => c.madeInDocker && c.type === type && c.port === container.port)
+  // Its owner made it with the tool it was found with: Docker's and Podman's each may have one of the name (#193).
+  const owner = connections.find(c => c.madeInDocker && (c.containerTool ?? 'docker') === here.tool && c.type === type && c.port === container.port)
   const where = container.port === null ? '' : ` on port ${container.port}`
   if (owner) {
     return `The studio's ${DATABASE_NAMES[type]} container is already there${where}, for ${owner.name}. Use that connection, or remove its container there first.`
@@ -1015,7 +1016,7 @@ export function clashOf(here: DockerStatus, type: DatabaseType, connections: rea
   if (container.port !== null && String(container.port) === port.trim()) return null
   const name = dockerCommand({ type, host: 'localhost', port, user: '', password: '', database: '' })
   const named = name.kind === 'command' ? name.run.name : 'it'
-  const remove = `in a terminal (docker rm -f ${named}), and its data, to make a new one.`
+  const remove = `in a terminal (${here.tool} rm -f ${named}), and its data, to make a new one.`
   const reuse = container.port === null ? 'Remove it' : `Set Port to ${container.port} to use it again, with what it holds, or remove it`
   return `The studio's ${DATABASE_NAMES[type]} container is already there${where}, for no connection. ${reuse} ${remove}`
 }

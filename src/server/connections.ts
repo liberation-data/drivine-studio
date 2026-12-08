@@ -6,6 +6,7 @@ import { DATABASE_TYPES } from '../studio/database'
 import type { DatabaseType } from '../studio/database'
 import { WHOLE_ID } from './containerLink'
 import type { ContainerLink } from './containerLink'
+import type { ContainerTool } from './containerTool'
 import { readHomeFile, serially, writeHomeFile } from './home'
 import { settings } from './launch'
 
@@ -39,6 +40,11 @@ export interface Connection {
    * never by an edit, and dropped as madeInDocker is, when the connection's type, host or port changes.
    */
   dockerContainer?: ContainerLink
+  /**
+   * The container tool its container was made or linked with, Docker or Podman (#193), always asked after with that one;
+   * Docker for a connection made before the studio said. Set by the server, never by an edit; dropped with the container.
+   */
+  containerTool?: ContainerTool
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: see environmentProblem. */
@@ -83,8 +89,9 @@ const FILE = 'connections.json'
 async function readStored(): Promise<Connection[]> {
   const parsed = await readHomeFile<{ connections?: Connection[] }>(FILE)
   // A connection allows writes only where the file says true, so the browser is told what the server does.
-  return (parsed?.connections ?? []).map(({ allowWrites, madeInDocker, dockerContainer, ...c }) => ({
+  return (parsed?.connections ?? []).map(({ allowWrites, madeInDocker, dockerContainer, containerTool, ...c }) => ({
     ...c,
+    ...(containerTool === 'docker' || containerTool === 'podman' ? { containerTool } : {}),
     ...(allowWrites === true ? { allowWrites } : {}),
     ...(madeInDocker === true ? { madeInDocker } : {}),
     ...(linkOf(dockerContainer) ? { dockerContainer: linkOf(dockerContainer) as ContainerLink } : {}),
@@ -266,10 +273,14 @@ export function sqlitePath(given: string | undefined): string {
 
 const settled = ({ clearPassword: _, ...input }: ConnectionInput): Omit<Connection, 'id' | 'source'> => input
 
-/** Adds a connection to the file, under an id of its own. */
-export const addConnection = (input: ConnectionInput): Promise<Connection> => serially(async () => {
+/**
+ * Adds a connection to the file, under an id of its own. One New in Docker made keeps the container tool that made its
+ * container (`tool`, the server's, never the page's), and only such a one.
+ */
+export const addConnection = (input: ConnectionInput, tool?: ContainerTool): Promise<Connection> => serially(async () => {
   const stored = await readStored()
-  const added: Connection = { ...settled(input), id: randomUUID(), source: 'studio' }
+  const { containerTool: _, ...given } = settled(input)
+  const added: Connection = { ...given, ...(given.madeInDocker === true && tool ? { containerTool: tool } : {}), id: randomUUID(), source: 'studio' }
   await writeStored([...stored, added])
   return added
 })
@@ -282,7 +293,7 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<Co
   if (!current) throw new ConnectionError(`There is no connection ${id}.`)
   const password = input.password ?? (input.clearPassword ? undefined : current.password)
   // Still the database New in Docker made only while it points where it was made: the editor never says either way.
-  const { madeInDocker: _, dockerContainer: __, ...given } = settled(input)
+  const { madeInDocker: _, dockerContainer: __, containerTool: ___, ...given } = settled(input)
   const stays = current.madeInDocker === true && (['type', 'host', 'port', 'database'] as const).every(key => given[key] === current[key])
   // A container linked to it is still its own while the connection still reaches it: the same kind, host and port.
   const linked = current.dockerContainer !== undefined && (['type', 'host', 'port'] as const).every(key => given[key] === current[key])
@@ -290,6 +301,8 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<Co
     ...given,
     ...(stays ? { madeInDocker: true } : {}),
     ...(linked ? { dockerContainer: current.dockerContainer } : {}),
+    // The tool its container was made or linked with, while it still has that container.
+    ...((stays || linked) && current.containerTool ? { containerTool: current.containerTool } : {}),
     ...(password ? { password } : {}),
     id,
     source: 'studio',
@@ -305,7 +318,7 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<Co
  * and a connection whose type, host or port has changed since is not linked, as an edit would have dropped the link.
  * Not the environment's, nor one New in Docker made, whose container is the studio's own.
  */
-export const linkContainer = (id: string, link: ContainerLink | null, seen?: Pick<Connection, 'type' | 'host' | 'port'>): Promise<Connection> => serially(async () => {
+export const linkContainer = (id: string, link: ContainerLink | null, seen?: Pick<Connection, 'type' | 'host' | 'port'>, tool: ContainerTool = 'docker'): Promise<Connection> => serially(async () => {
   if (id === 'environment') throw new ConnectionError('The environment\'s connection has no container of the studio\'s.')
   const stored = await readStored()
   const current = stored.find(c => c.id === id)
@@ -315,8 +328,8 @@ export const linkContainer = (id: string, link: ContainerLink | null, seen?: Pic
   if (link !== null && (seen === undefined || (['type', 'host', 'port'] as const).some(key => seen[key] !== current[key]))) {
     throw new ConnectionError('The connection has changed since its container was found: look again, then link it.')
   }
-  const { dockerContainer: _, ...rest } = current
-  const updated: Connection = link === null ? rest : { ...rest, dockerContainer: { name: link.name, id: link.id } }
+  const { dockerContainer: _, containerTool: __, ...rest } = current
+  const updated: Connection = link === null ? rest : { ...rest, dockerContainer: { name: link.name, id: link.id }, containerTool: tool }
   await writeStored(stored.map(c => (c.id === id ? updated : c)))
   return updated
 })
