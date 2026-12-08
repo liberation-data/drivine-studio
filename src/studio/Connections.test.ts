@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { clashOf, graphHelp, inputOf, MakeGraph, makeInDocker, writesWarning } from './Connections'
+import { clashOf, dockerOffers, graphHelp, inputOf, MakeGraph, makeInDocker, writesWarning } from './Connections'
 import type { ConnectionInput, StudioConnection } from './database'
 import type { Container, DockerStatus } from './docker'
 
@@ -140,5 +140,21 @@ describe('makeInDocker', () => {
     const fake = api({ kind: 'missing' }, async () => { throw new Error('Port 5433 is in use by something else on this machine.') })
     await expect(makeInDocker(input, [first], fake)).rejects.toThrow(/Port 5433 is in use/)
     expect(fake.calls).toEqual(['status', 'start'])
+  })
+})
+
+describe('dockerOffers', () => {
+  const saved = { fixed: false, file: false, changed: false, ranInDocker: false, linked: false }
+
+  it('offers the fix for the studio\'s own or a linked container, and the link for one the studio didn\'t make (#193)', () => {
+    expect(dockerOffers(saved)).toEqual({ fix: false, link: true })
+    expect(dockerOffers({ ...saved, linked: true })).toEqual({ fix: true, link: true })
+    expect(dockerOffers({ ...saved, ranInDocker: true })).toEqual({ fix: true, link: false })
+  })
+
+  it('offers neither for the environment\'s connection, a SQLite file, or settings not yet saved', () => {
+    for (const not of [{ fixed: true }, { file: true }, { changed: true }]) {
+      expect(dockerOffers({ ...saved, linked: true, ...not })).toEqual({ fix: false, link: false })
+    }
   })
 })

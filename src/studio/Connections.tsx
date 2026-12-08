@@ -509,7 +509,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
         <div className="studio-test-failed">
           <p className="desk-text-small studio-bad" role="alert">{test.message}</p>
           {/* Its container stopped, gone, or Docker not running: Docker says which, on any kind of database (#193). */}
-          {!isNew && !fixed && !file && !changed && (ranInDocker || editing.dockerContainer) && (
+          {!isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).fix && (
             <DockerFixOffer key={test.message} connection={editing} onMake={() => setDockerAsk(n => n + 1)} onStarted={() => onTest(editing)} onLinked={onSaved} />
           )}
           {!isNew && test.noGraph && !fixed && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
@@ -600,7 +600,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
       {ranInDocker && !file && (
         <RunInDocker draft={draft} connectionId={editing.id} passwordKept={hadPassword && !draft.clearPassword} onFill={set} ask={dockerAsk} />
       )}
-      {!isNew && !ranInDocker && !fixed && !file && (
+      {!isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).link && (
         <DockerLink key={`${editing.id} ${test?.state ?? ''}`} connection={editing} passed={test?.state === 'passed'} onLinked={onSaved} />
       )}
       {!ranInDocker && !fixed && !file && (
@@ -610,6 +610,22 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
       )}
     </Pane>
   )
+}
+
+/**
+ * Which of a saved connection's Docker offers its editor shows (#193): the fix where its own or linked container is
+ * behind a failed test, and the link to one that serves it. Neither while its settings are being changed: each acts on
+ * the connection as it is saved, and the link, saving it, would end the editor's unsaved changes' guard.
+ */
+export const dockerOffers = ({ fixed, file, changed, ranInDocker, linked }: {
+  fixed: boolean
+  file: boolean
+  changed: boolean
+  ranInDocker: boolean
+  linked: boolean
+}): { fix: boolean; link: boolean } => {
+  const may = !fixed && !file && !changed
+  return { fix: may && (ranInDocker || linked), link: may && !ranInDocker }
 }
 
 /**
