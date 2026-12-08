@@ -17,6 +17,8 @@ beforeEach(async () => {
   process.env.DRIVINE_STUDIO_HOME = home
   delete process.env.DATABASE_TYPE
   delete process.env.DRIVINE_STUDIO_ALLOWED_HOSTS
+  // The container tool is the setting's, so no test asks this machine which it has.
+  process.env.DRIVINE_STUDIO_CONTAINERS = 'docker'
 })
 
 afterEach(async () => {

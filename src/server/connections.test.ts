@@ -243,6 +243,19 @@ describe('a connection linked to a Docker container the studio didn\'t make (#19
     expect(kept).toEqual([...Array(9).fill(undefined), { name: 'my-pg.1_x', id }])
   })
 
+  it('keeps the container tool its container was made or linked with, set by the server alone, and drops it with the container', async () => {
+    const made = await addConnection(validate({ ...pg, madeInDocker: true, containerTool: 'docker' }), 'podman')
+    expect(made.containerTool).toBe('podman')
+    expect(await findConnection(made.id)).toMatchObject({ containerTool: 'podman' })
+    // The page never says which: not on an add, nor an edit; and one New in Docker didn't make keeps none.
+    expect(await addConnection(validate({ ...pg, containerTool: 'podman' }), 'podman')).not.toHaveProperty('containerTool')
+    expect(await updateConnection(made.id, validate({ ...pg, name: 'Renamed', containerTool: 'docker' }))).toMatchObject({ containerTool: 'podman' })
+    expect(await updateConnection(made.id, validate({ ...pg, port: 5433 }))).not.toHaveProperty('containerTool')
+    const plain = await addConnection(validate(pg))
+    expect(await linkContainer(plain.id, LINK, plain, 'podman')).toMatchObject({ dockerContainer: LINK, containerTool: 'podman' })
+    expect(await linkContainer(plain.id, null)).not.toHaveProperty('containerTool')
+  })
+
   it('links no container to the environment\'s connection, nor to one New in Docker made, and takes only a container\'s name', async () => {
     await expect(linkContainer('environment', LINK, validate(pg))).rejects.toThrow('The environment\'s connection has no container of the studio\'s.')
     const made = await addConnection(validate({ ...pg, madeInDocker: true }))

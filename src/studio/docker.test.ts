@@ -117,7 +117,7 @@ describe('what is found on a port, against the connection', () => {
 
 describe('the fix offered where a Docker-backed connection didn\'t answer (#193)', () => {
   const ready = { kind: 'ready' } as const
-  const of = (over: Partial<DockerOfConnection>): DockerOfConnection => ({ docker: ready, made: false, linked: null, container: null, servedBy: null, ...over })
+  const of = (over: Partial<DockerOfConnection>): DockerOfConnection => ({ tool: 'docker', docker: ready, made: false, linked: null, container: null, servedBy: null, ...over })
 
   it('offers nothing for a connection with no container, the studio\'s or linked', () => {
     expect(dockerFix(of({ docker: { kind: 'absent', installed: true, why: 'x' } }))).toEqual({ kind: 'none' })

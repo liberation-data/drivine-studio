@@ -7,6 +7,8 @@ import { POST } from './route'
 vi.mock('../../../server/docker', async original => ({
   ...(await original<typeof import('../../../server/docker')>()),
   start: vi.fn(async () => ({ state: 'starting', detail: '', started: 0 })),
+  // The tool chosen here is the test's, not this machine's: nothing is asked of a real docker or podman.
+  containerTool: vi.fn(async () => 'docker'),
   stop: vi.fn(async () => ({ kind: 'missing' })),
 }))
 
@@ -34,7 +36,7 @@ describe('POST /api/docker', () => {
     expect((await post({ action: 'start', draft }, { origin: 'http://evil.example' })).status).toBe(403)
     expect(start).not.toHaveBeenCalled()
     expect((await post({ action: 'start', draft }, { origin: 'http://localhost:5187' })).status).toBe(200)
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({ type: 'POSTGRES', port: '55432' }))
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ type: 'POSTGRES', port: '55432' }), 'docker')
   })
 
   it('asks what to do', async () => {
@@ -78,7 +80,7 @@ describe('POST /api/docker', () => {
   it('gives a start the password kept for a saved connection of the studio\'s own', async () => {
     vi.mocked(start).mockClear()
     expect((await post({ action: 'start', draft, id: 'made' }, { origin: 'http://localhost:5187' })).status).toBe(200)
-    expect(start).toHaveBeenCalledWith(expect.objectContaining({ password: 'kept' }))
+    expect(start).toHaveBeenCalledWith(expect.objectContaining({ password: 'kept' }), 'docker')
   })
 
   it('drops a saved connection\'s provider, so a container removed and started again gets its graph made again', async () => {

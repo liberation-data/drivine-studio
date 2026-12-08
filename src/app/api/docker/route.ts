@@ -1,11 +1,19 @@
 import { findConnection } from '../../../server/connections'
 import { forget } from '../../../server/datasources'
-import { draftOf, freePort, start, status, stop } from '../../../server/docker'
+import { containerTool, draftOf, freePort, start, status, stop, toolOf } from '../../../server/docker'
+import type { ContainerTool } from '../../../server/containerTool'
 import { body, failure, foreign, refuse } from '../../../server/http'
 
 export const dynamic = 'force-dynamic'
 
-/** How Docker and the container for a connection's type stand: `?type=POSTGRES&port=55432`. */
+/**
+ * The container tool to act with (#193): a saved connection's, the one its container was made with, else the one the
+ * studio chooses now, which a new connection New in Docker makes then keeps.
+ */
+const toolFor = async (id: unknown): Promise<ContainerTool> =>
+  typeof id === 'string' && id !== '' ? toolOf(await findConnection(id)) : containerTool()
+
+/** How the container tool and the container for a connection's type stand: `?type=POSTGRES&port=55432`, and `&id=` for a saved one. */
 export async function GET(request: Request) {
   const refused = foreign(request)
   if (refused) return refused
@@ -13,7 +21,7 @@ export async function GET(request: Request) {
     const query = new URL(request.url).searchParams
     // ?type=NEO4J&free: a port to start a new one on.
     if (query.has('free')) return Response.json({ port: await freePort(draftOf(Object.fromEntries(query)).type) })
-    return Response.json(await status(draftOf(Object.fromEntries(query))))
+    return Response.json(await status(draftOf(Object.fromEntries(query)), await toolFor(query.get('id'))))
   } catch (e) {
     return failure(e)
   }
@@ -46,9 +54,9 @@ export async function POST(request: Request) {
         const kept = await findConnection(given.id)
         if (kept.password) draft.password = kept.password
       }
-      return Response.json(await start(draft))
+      return Response.json(await start(draft, await toolFor(given.id)))
     }
-    if (given?.action === 'stop' || given?.action === 'remove') return Response.json(await stop(draft, given.action === 'remove'))
+    if (given?.action === 'stop' || given?.action === 'remove') return Response.json(await stop(draft, given.action === 'remove', await toolFor(given?.id)))
     return refuse(400, 'Say whether to start, stop or remove the container.')
   } catch (e) {
     return failure(e)

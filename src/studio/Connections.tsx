@@ -5,7 +5,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useStudio } from './App'
-import { dockerCommand, dockerFix, fillFor, foundName, listed, sameKind } from './docker'
+import { dockerCommand, dockerFix, fillFor, foundName, listed, sameKind, written } from './docker'
 import type { DockerFix, DockerStatus } from './docker'
 import { addConnection, connectionDocker, connectionDockerAction, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, makeGraph, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
 import type { ConnectionInput, DatabaseType, StudioConnection } from './database'
@@ -752,8 +752,8 @@ function RunInDocker({ draft, connectionId, passwordKept, onFill, ask }: {
 
   // Read while it is open, and again every second and a half while a start is under way.
   const refresh = useCallback(() => {
-    dockerStatus(draft).then(setHere, (e: unknown) => setProblem(message(e)))
-  }, [draft.type, draft.host, draft.port])
+    dockerStatus(draft, connectionId).then(setHere, (e: unknown) => setProblem(message(e)))
+  }, [draft.type, draft.host, draft.port, connectionId])
   useEffect(() => {
     if (open && made.kind === 'command') refresh()
   }, [open, made.kind, refresh])
@@ -856,7 +856,7 @@ function RunInDocker({ draft, connectionId, passwordKept, onFill, ask }: {
           <p className="desk-text-small desk-text-muted">
             Or run it yourself, in a terminal{shown !== made ? ', with the connection’s password for YOUR-PASSWORD' : ''}:
           </p>
-          {shown.kind === 'command' && <CodeBlock code={shown.command} language="shell" />}
+          {shown.kind === 'command' && <CodeBlock code={written(shown.run, here?.tool)} language="shell" />}
           {/* Only what is empty, and said: a button that changed fields it did not name would be a surprise. */}
           {filled.length > 0 && (
             <div>

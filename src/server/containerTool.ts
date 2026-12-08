@@ -50,18 +50,8 @@ export function chooseTool(here: Readonly<Record<ContainerTool, ToolHere>>, plat
   return installed.length === 2 ? usualTool(platform) : 'docker'
 }
 
-/**
- * An image's name as a tool pulls it: as written for Docker, which reads a short name as Docker Hub's; for Podman, whole,
- * as Podman asks which registry a short name is from unless it is set up to know (`postgres:16` is
- * `docker.io/library/postgres:16`, `pgvector/pgvector:pg16` is `docker.io/pgvector/pgvector:pg16`). A name that already
- * names its registry (a first part with a dot or a port, or `localhost`) is left as it is.
- */
-export function qualifiedImage(tool: ContainerTool, image: string): string {
-  if (tool === 'docker') return image
-  const [first, ...rest] = image.split('/')
-  if (rest.length > 0 && (first?.includes('.') || first?.includes(':') || first === 'localhost')) return image
-  return rest.length === 0 ? `docker.io/library/${image}` : `docker.io/${image}`
-}
+/** An image's name as a tool pulls it: shared with the page, which writes the command (studio/docker.ts). */
+export { qualifiedImage } from '../studio/docker'
 
 /** A tool's name as the person reads it. */
 export const toolName = (tool: ContainerTool): string => (tool === 'docker' ? 'Docker' : 'Podman')

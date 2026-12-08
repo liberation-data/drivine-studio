@@ -183,8 +183,8 @@ export const makeGraph = (id: string): Promise<{ graph: string }> =>
   ask(`${API}/connections/${encodeURIComponent(id)}/graph`, json('POST')).then(r => read<{ graph: string }>(r))
 
 /** How Docker and the container for these settings stand. Never the password: the status needs only type and port. */
-export const dockerStatus = (draft: Pick<DockerDraft, 'type' | 'host' | 'port'>): Promise<DockerStatus> =>
-  ask(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port })}`, { cache: 'no-store' })
+export const dockerStatus = (draft: Pick<DockerDraft, 'type' | 'host' | 'port'>, id?: string): Promise<DockerStatus> =>
+  ask(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port, ...(id ? { id } : {}) })}`, { cache: 'no-store' })
     .then(r => read<DockerStatus>(r))
 
 /** A port to start a new database of this kind on in Docker: its usual one, or the next free. */

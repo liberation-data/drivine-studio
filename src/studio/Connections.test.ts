@@ -78,7 +78,7 @@ describe('MakeGraph', () => {
 })
 
 describe('clashOf', () => {
-  const status = (container: Container): DockerStatus => ({ docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null })
+  const status = (container: Container): DockerStatus => ({ tool: 'docker', docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null })
   const first = { id: 'a', name: 'Postgres in Docker', type: 'POSTGRES', host: 'localhost', port: 5432, hasPassword: true, source: 'studio', madeInDocker: true } as StudioConnection
 
   it('lets New in Docker run one where the studio has no container for it, or one it did not make', () => {
