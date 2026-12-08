@@ -105,7 +105,8 @@ export async function dockerHere(tool: ContainerTool = 'docker', platform: strin
  * Linux has Docker Engine as a system service more often than Docker Desktop, so both are said.
  */
 const START_DOCKER: Record<string, string> = {
-  darwin: 'Open Docker Desktop (or run open -a Docker)',
+  // Colima and OrbStack serve Docker's command too: so the one used is said as well.
+  darwin: 'Open Docker Desktop (or run open -a Docker), or start Colima or OrbStack if that is what you use',
   win32: 'Start Docker Desktop from the Start menu',
   linux: 'Start it: sudo systemctl start docker for Docker Engine, or systemctl --user start docker-desktop for Docker Desktop',
 }

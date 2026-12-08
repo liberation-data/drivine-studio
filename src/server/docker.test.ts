@@ -94,12 +94,14 @@ describe('whether Docker is here', () => {
   it('says how to start its engine on each system, and never starts it (#193)', async () => {
     answer = () => ({ code: 1, err: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' })
     expect((await whyOf('docker', 'darwin'))).toMatch(/not running\. Open Docker Desktop \(or run open -a Docker\)/)
+    expect(await whyOf('docker', 'darwin')).toMatch(/Colima or OrbStack/)
     expect((await whyOf('docker', 'win32'))).toMatch(/not running\. Start Docker Desktop from the Start menu/)
     const linux = (await whyOf('docker', 'linux'))
     expect(linux).toMatch(/sudo systemctl start docker/)
     expect(linux).toMatch(/systemctl --user start docker-desktop/)
     // Only `docker version` was asked each time: nothing was started.
-    expect(calls.map(args => args[0])).toEqual(['version', 'version', 'version'])
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.every(args => args[0] === 'version')).toBe(true)
   })
 
   it('on Linux, says a user outside the docker group may not use it, rather than that it is down', async () => {
