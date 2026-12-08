@@ -160,17 +160,27 @@ export async function portHere(port: number, askDocker: boolean): Promise<PortHe
   let image: string | null = null
   let runs: Found | null = null
   if (askDocker) {
+    // `publish=` matches a container's own port as well as the one it publishes here: each is inspected, and only one
+    // that publishes this port here holds it.
     const ran = await docker(['ps', '--filter', `publish=${port}`, '--format', '{{.Names}}'])
-    const name = ran.code === 0 ? (ran.out.trim().split(/\r?\n/)[0] ?? '') : ''
-    if (name) {
+    const names = ran.code === 0 ? ran.out.split(/\r?\n/).map(n => n.trim()).filter(Boolean) : []
+    for (const name of names) {
+      const made = await docker(['container', 'inspect', name])
+      if (made.code !== 0) continue
+      let inspected: unknown
+      try {
+        inspected = JSON.parse(made.out) as unknown
+      } catch {
+        continue
+      }
+      const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { Name?: unknown; Config?: { Image?: unknown } } | undefined
+      if (!it || it.Name !== `/${name}` || !publishedPorts(inspected).includes(port)) continue
       by = `the container ${name}`
       container = name
       // The image it was made from, by name: `docker ps` gives an id once the name has moved to a newer image.
-      const made = await docker(['container', 'inspect', '--format', '{{.Config.Image}}', name])
-      if (made.code === 0) {
-        image = made.out.trim() || null
-        runs = kindOfImage(made.out.trim())
-      }
+      image = typeof it.Config?.Image === 'string' && it.Config.Image.trim() ? it.Config.Image.trim() : null
+      if (image) runs = kindOfImage(image)
+      break
     }
   }
   return { kind: 'taken', by, container, image, runs: runs ?? (await greeted(port)) }

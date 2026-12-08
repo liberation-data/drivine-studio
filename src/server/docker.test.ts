@@ -35,6 +35,10 @@ vi.mock('./datasources', async original => ({
   forget: vi.fn(async () => undefined),
 }))
 
+/** A running container as `docker container inspect` gives it: its name, its image, and the ports it publishes here. */
+const publishing = (name: string, image: string, ports: Record<string, string>) =>
+  JSON.stringify([{ Name: `/${name}`, State: { Running: true }, Config: { Image: image, Labels: null }, HostConfig: { PortBindings: Object.fromEntries(Object.entries(ports).map(([inside, host]) => [inside, [{ HostPort: host }]])) } }])
+
 const inspected = (running: boolean, labels: Record<string, string> | null, port: string) =>
   JSON.stringify([{ State: { Running: running }, Config: { Labels: labels }, HostConfig: { PortBindings: { '5432/tcp': [{ HostPort: port }] } } }])
 
@@ -163,7 +167,7 @@ describe('a port something else holds', () => {
       // Its image says what it is: by name, as `docker ps` may give only an id.
       answer = args =>
         args[0] === 'ps' ? { code: 0, out: 'drivine-studio-pg\n' }
-          : args[0] === 'container' ? { code: 0, out: 'pgvector/pgvector:pg16\n' }
+          : args[0] === 'container' ? { code: 0, out: publishing('drivine-studio-pg', 'pgvector/pgvector:pg16', { '5432/tcp': String(port) }) }
           : { code: 0 }
       expect(await portHere(port, true)).toEqual({ kind: 'taken', by: 'the container drivine-studio-pg', container: 'drivine-studio-pg', image: 'pgvector/pgvector:pg16', runs: 'POSTGRES' })
       // No container, and a port that answers no greeting: taken, by something unknown.
@@ -279,7 +283,7 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
       answer = args =>
         args[0] === 'version' ? { code: 0, out: '27.0.0' }
           : args[0] === 'ps' ? { code: 0, out: 'my-pg\n' }
-          : args[0] === 'container' ? { code: 0, out: 'postgres:16\n' }
+          : args[0] === 'container' ? { code: 0, out: publishing('my-pg', 'postgres:16', { '5432/tcp': String(port) }) }
           : { code: 0 }
       expect(await dockerOf(plain)).toMatchObject({ made: false, linked: null, servedBy: { name: 'my-pg', image: 'postgres:16' } })
       expect(await linkable(plain)).toBe('my-pg')
@@ -287,14 +291,24 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
       answer = args =>
         args[0] === 'version' ? { code: 0, out: '27.0.0' }
           : args[0] === 'ps' ? { code: 0, out: 'my-neo\n' }
-          : args[0] === 'container' ? { code: 0, out: 'neo4j:5\n' }
+          : args[0] === 'container' ? { code: 0, out: publishing('my-neo', 'neo4j:5', { '7687/tcp': String(port) }) }
           : { code: 0 }
       expect(await dockerOf(plain)).toMatchObject({ servedBy: null })
       expect(await linkable(plain)).toBeNull()
+      // `docker ps --filter publish=` matches a container's own port too: one that publishes the port inside it on
+      // another port here does not serve the connection, and is neither offered nor said to hold the port.
+      answer = args =>
+        args[0] === 'version' ? { code: 0, out: '27.0.0' }
+          : args[0] === 'ps' ? { code: 0, out: 'other-pg\n' }
+          : args[0] === 'container' ? { code: 0, out: publishing('other-pg', 'postgres:16', { [`${port}/tcp`]: '1' }) }
+          : { code: 0 }
+      expect(await dockerOf(plain)).toMatchObject({ servedBy: null })
+      expect(await linkable(plain)).toBeNull()
+      expect(await portHere(port, true)).toMatchObject({ kind: 'taken', by: null, container: null })
     } finally {
       server.close()
     }
-  })
+  }, 30_000)
 
   it('asks nothing of the environment\'s connection, nor of a SQLite file', async () => {
     expect(await dockerOf({ ...linked, source: 'environment' })).toMatchObject({ made: false, linked: null, servedBy: null })
@@ -347,7 +361,6 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
       answer = args =>
         args[0] === 'version' ? { code: 0, out: '27.0.0' }
           : args[0] === 'ps' ? { code: 0, out: 'my-pg\n' }
-          : args[0] === 'container' && args[2] === '--format' ? { code: 0, out: 'postgres:16\n' }
           : args[0] === 'container' ? { code: 0, out: theirs(false, String(port)) }
           : { code: 0 }
       const remote = { ...linked, dockerContainer: undefined, host: 'db.example.com', port }
