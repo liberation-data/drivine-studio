@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import type { GraphEdge, GraphNode } from './api'
+import type { Fragment, GraphEdge, GraphNode } from './api'
 import { Inspector } from './Inspector'
 
 const numbers = (n: number) => Array.from({ length: n }, (_, i) => i + 1)
@@ -28,5 +28,31 @@ describe('the inspector, of a property holding a large list (#195)', () => {
     const html = renderToStaticMarkup(<Inspector selection={{ kind: 'node', node: node({ m: { v: [1, 2] } }) }} nodes={[]} fragments={[]} />)
     expect(html).toContain('{&quot;v&quot;:[1,2]}')
     expect(html).not.toContain('<button')
+  })
+})
+
+/*
+ * A node's large list is called an embedding, with its dimensions, only where the model declares the property a vector
+ * on a fragment whose labels the node carries; else it is its neutral chip (#195).
+ */
+describe('the inspector, of a node\'s vector property (#195)', () => {
+  const model = [{
+    id: 'f1', name: 'Doc', module: 'm', labels: ['Doc'],
+    properties: [{ name: 'embedding', stored: 'embedding', type: 'list', nullable: true, vector: { similarity: 'cosine' } }],
+  }] as unknown as Fragment[]
+
+  it('shows the embedding\'s chip where the model declares it, saying how many dimensions it opens', () => {
+    const html = renderToStaticMarkup(<Inspector selection={{ kind: 'node', node: node({ embedding: numbers(100) }) }} nodes={[]} fragments={[]} model={model} />)
+    expect(html).toMatch(/<button[^>]*title="Show all 100 dimensions"[^>]*>\[embedding · 100 dims\]<\/button>/)
+  })
+
+  it('shows the neutral chip where no model declares it, and on a node without the fragment\'s labels', () => {
+    for (const html of [
+      renderToStaticMarkup(<Inspector selection={{ kind: 'node', node: node({ embedding: numbers(100) }) }} nodes={[]} fragments={[]} />),
+      renderToStaticMarkup(<Inspector selection={{ kind: 'node', node: { ...node({ embedding: numbers(100) }), labels: ['Other'] } }} nodes={[]} fragments={[]} model={model} />),
+    ]) {
+      expect(html).toMatch(/<button[^>]*title="Show all 100 numbers"[^>]*>\[100 numbers\]<\/button>/)
+      expect(html).not.toContain('embedding ·')
+    }
   })
 })

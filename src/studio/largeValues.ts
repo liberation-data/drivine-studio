@@ -32,7 +32,10 @@ export function collapsedValue(value: unknown, vector = false): Collapsed | null
   return shape ? { ...shape, vector: vector && shape.numbers } : null
 }
 
-/** Whether a list or a map of plain values, not collapsed itself, holds a list that is, at any depth (a property's value). */
+/**
+ * Whether a list or a map of plain values, not collapsed itself, holds a list that is, at any depth: a property's value,
+ * or a cell's as `plainOf` gives it.
+ */
 export function holdsLarge(value: unknown): boolean {
   const inner = Array.isArray(value) ? value : value !== null && typeof value === 'object' ? Object.values(value) : []
   return inner.some(item => collapsedValue(item) !== null || holdsLarge(item))
