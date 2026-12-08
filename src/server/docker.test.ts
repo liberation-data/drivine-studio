@@ -122,6 +122,34 @@ describe('starting one', () => {
     expect(check).toHaveBeenCalledWith(expect.objectContaining({ type: 'POSTGRES', host: 'localhost', port: Number(postgres.port), user: 'studio', password: 'secret', database: 'studio' }))
   })
 
+  it('refuses a start for another port while one of that kind is under way, and gives a start for the same port that one (#198)', async () => {
+    // The database never answers here: the first start stays under way.
+    vi.mocked(check).mockImplementation(() => new Promise(() => {}))
+    try {
+      answer = dockerWith({ image: true })
+      const first = await start(postgres)
+      await vi.waitFor(() => expect(first.state).toBe('waiting'))
+      expect(first.port).toBe(Number(postgres.port))
+      // Free while the first container isn't on it yet, as here: nothing is said of the port, only of the start.
+      const other = String(Number(postgres.port) + 1)
+      const runs = calls.filter(args => args[0] === 'run').length
+      await expect(start({ ...postgres, port: other })).rejects.toThrow(`drivine-postgres is being started for port ${postgres.port}. Wait for it, then Set Port to ${postgres.port}, or remove it to make one for ${other}.`)
+      expect(calls.filter(args => args[0] === 'run')).toHaveLength(runs)
+      expect(await start(postgres)).toBe(first)
+      // The tool a connection then keeps is the start's for its own port, and none for another.
+      expect(startedWith({ type: 'POSTGRES', host: 'localhost', port: Number(postgres.port) })).toBe('docker')
+      expect(startedWith({ type: 'POSTGRES', host: 'localhost', port: Number(other) })).toBeNull()
+      // Nor does a draft for another port show that start as its own.
+      expect((await status(postgres)).job).toBe(first)
+      expect((await status({ ...postgres, port: other })).job).toBeNull()
+    } finally {
+      vi.mocked(check).mockImplementation(async () => ({ milliseconds: 1 }))
+      // Removed, so its start is forgotten for the tests after this one.
+      answer = dockerWith({ container: inspected(true, { 'org.drivine.studio': '1' }, postgres.port) })
+      await stop(postgres, true)
+    }
+  })
+
   it('starts the studio’s stopped container again, as it is', async () => {
     answer = dockerWith({ container: inspected(false, { 'org.drivine.studio': '1' }, postgres.port) })
     const job = await start({ ...postgres, user: 'ada' })

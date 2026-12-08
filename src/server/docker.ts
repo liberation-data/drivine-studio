@@ -207,6 +207,13 @@ const jobOf = (tool: ContainerTool, name: string): string => `${tool} ${name}`
 
 const active = (job: Job | undefined) => job !== undefined && job.state !== 'ready' && job.state !== 'failed'
 
+/**
+ * The start kept for a container, where it is for this port: one for another port is not this draft's, so the page
+ * neither shows its progress as this one's nor fills the connection in when it answers (#198). One kept from before
+ * starts said their port is taken as for any.
+ */
+const forPort = (job: Job | undefined, port: number): Job | null => (job !== undefined && (job.port === undefined || job.port === port) ? job : null)
+
 /** The container for a draft, or why there is none. */
 function runOf(draft: DockerDraft): { run: DockerRun; fill: Partial<DockerDraft> } {
   const made = dockerCommand(draft)
@@ -239,7 +246,7 @@ export async function status(draft: DockerDraft, tool: ContainerTool = 'docker')
   const there: Container = here.kind === 'ready' ? await container(run, tool) : { kind: 'missing' }
   // The container's own port is not taken from it: only something else on it is said.
   const own = there.kind === 'running' && there.port === run.port
-  return { tool, docker: here, container: there, port: own ? { kind: 'free' } : await portHere(run.port, here.kind === 'ready' ? tool : null), job: jobs.get(jobOf(tool, run.name)) ?? null }
+  return { tool, docker: here, container: there, port: own ? { kind: 'free' } : await portHere(run.port, here.kind === 'ready' ? tool : null), job: forPort(jobs.get(jobOf(tool, run.name)), run.port) }
 }
 
 /**
@@ -363,7 +370,14 @@ export function draftOf(input: unknown): DockerDraft {
 export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'): Promise<Job> {
   const { run, fill } = runOf(draft)
   const current = jobs.get(jobOf(tool, run.name))
-  if (active(current)) return current!
+  if (active(current)) {
+    // The studio's container of this kind, already being started for another port: one is made per kind, so this one
+    // would get that one's database, on a port its connection doesn't reach (#198).
+    if (current!.port !== undefined && current!.port !== run.port) {
+      throw new ConnectionError(`${run.name} is being started for port ${current!.port}. Wait for it, then Set Port to ${current!.port}, or remove it to make one for ${run.port}.`)
+    }
+    return current!
+  }
   const here = await dockerHere(tool)
   if (here.kind === 'absent') throw new ConnectionError(here.why)
   const there = await container(run, tool)
@@ -384,7 +398,7 @@ export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'):
       )
     }
   }
-  const job: Job = { state: 'starting', detail: '', started: Date.now(), tool }
+  const job: Job = { state: 'starting', detail: '', started: Date.now(), tool, port: run.port }
   jobs.set(jobOf(tool, run.name), job)
   void startIn(job, run, { ...draft, ...fill }, there, tool).catch((e: unknown) => {
     job.state = 'failed'
@@ -400,8 +414,8 @@ export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'):
 export function startedWith(connection: ConnectionSettings): ContainerTool | null {
   const made = dockerCommand(draftFor(connection))
   if (made.kind !== 'command') return null
-  // The latest start of either tool's container of that name.
-  const kept = CONTAINER_TOOLS.map(tool => jobs.get(jobOf(tool, made.run.name))).filter((job): job is Job => job !== undefined)
+  // The latest start of either tool's container of that name, for the connection's port.
+  const kept = CONTAINER_TOOLS.map(tool => forPort(jobs.get(jobOf(tool, made.run.name)), made.run.port)).filter((job): job is Job => job !== null)
   return kept.sort((a, b) => b.started - a.started)[0]?.tool ?? null
 }
 
