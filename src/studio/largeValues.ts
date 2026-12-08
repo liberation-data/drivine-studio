@@ -50,6 +50,7 @@ export const chipText = (collapsed: Collapsed): string =>
  * that may be another property's stored name.
  */
 export function vectorProperty(fragments: readonly Fragment[], node: { labels: readonly string[] }, key: string): boolean {
-  const own = fragments.filter(f => f.labels.length > 0 && f.labels.every(l => node.labels.includes(l)))
+  // One the code no longer declares (removed) declares nothing.
+  const own = fragments.filter(f => !f.removed && f.labels.length > 0 && f.labels.every(l => node.labels.includes(l)))
   return own.some(f => f.properties.some(p => p.vector !== undefined && p.stored === key))
 }

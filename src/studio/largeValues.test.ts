@@ -62,6 +62,10 @@ describe('whether the model declares a node\'s property a vector', () => {
     expect(vectorProperty([plain, special], { labels: ['Special', 'Doc'] }, 'embedding')).toBe(true)
   })
 
+  it('takes no vector from a fragment the code no longer declares', () => {
+    expect(vectorProperty([{ ...doc, removed: true } as Fragment], { labels: ['Doc'] }, 'embedding')).toBe(false)
+  })
+
   it('matches the property by the name it is stored under', () => {
     const stored = { ...doc, properties: [prop('embedding', { stored: 'emb', vector: { similarity: 'cosine' } })] } as unknown as Fragment
     expect(vectorProperty([stored], { labels: ['Doc'] }, 'emb')).toBe(true)
