@@ -33,14 +33,35 @@ async function waitForServer(url, { timeoutMs = 30000, intervalMs = 250, stopped
 /**
  * Whether a page's URL is the studio's own: the same origin (scheme, host and port) as the server it serves, compared
  * parsed, never as a prefix, which would let http://localhost:51870 or http://localhost:5187.example.com pass (#205).
- * A URL that doesn't parse isn't.
+ * A URL that doesn't parse isn't, nor one with no origin ('null': about:, data:, file:), which another such would equal.
  */
 function ownPage(url, studio) {
   try {
-    return typeof url === 'string' && new URL(url).origin === new URL(studio).origin;
+    const origin = typeof url === 'string' && new URL(url).origin;
+    return !!origin && origin !== 'null' && origin === new URL(studio).origin;
   } catch {
     return false;
   }
 }
 
-module.exports = { answers, ownPage, waitForServer };
+/**
+ * Keeps the studio's window on the studio's own pages (#205): a link to another origin, or a new window, opens in the
+ * browser instead. Only a web page or a mail address is handed to the system: a file: or another scheme could start a
+ * program, so it isn't opened at all.
+ */
+function guardWindow(contents, studio, openExternal) {
+  const outside = url => {
+    if (/^(https?|mailto):/i.test(url)) openExternal(url);
+  };
+  contents.setWindowOpenHandler(({ url }) => {
+    outside(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', event => {
+    if (ownPage(event.url, studio)) return;
+    event.preventDefault();
+    outside(event.url);
+  });
+}
+
+module.exports = { answers, guardWindow, ownPage, waitForServer };

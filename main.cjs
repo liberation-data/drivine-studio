@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeThem
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { answers, ownPage, waitForServer } = require('./server-start.cjs');
+const { answers, guardWindow, ownPage, waitForServer } = require('./server-start.cjs');
 const { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
 const PORT = process.env.PORT ?? '5187';
@@ -118,11 +118,8 @@ function createWindow() {
     callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } });
   });
 
-  // A link out of the studio opens in the browser, not in the studio's window.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  // A link out of the studio, or a new window, opens in the browser: the window stays on the studio's own pages.
+  guardWindow(win.webContents, URL, url => shell.openExternal(url));
 
   // Off a Mac the page draws the menu bar (#162): the keys the native bar's roles answered are answered here.
   if (process.platform !== 'darwin') {
