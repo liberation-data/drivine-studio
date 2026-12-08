@@ -62,9 +62,16 @@ describe('whether the model declares a node\'s property a vector', () => {
     expect(vectorProperty([plain, special], { labels: ['Special', 'Doc'] }, 'embedding')).toBe(true)
   })
 
-  it('matches the property by the name it is stored under too', () => {
+  it('matches the property by the name it is stored under', () => {
     const stored = { ...doc, properties: [prop('embedding', { stored: 'emb', vector: { similarity: 'cosine' } })] } as unknown as Fragment
     expect(vectorProperty([stored], { labels: ['Doc'] }, 'emb')).toBe(true)
+  })
+
+  it('matches no property by its declared name where that is not the name it is stored under, which a node is keyed by', () => {
+    // A node's properties come back keyed as the store holds them: `embedding` here is `legacy`'s, not the vector's.
+    const renamed = { ...doc, properties: [prop('embedding', { stored: 'vec', vector: { similarity: 'cosine' } }), prop('legacy', { stored: 'embedding' })] } as unknown as Fragment
+    expect(vectorProperty([renamed], { labels: ['Doc'] }, 'embedding')).toBe(false)
+    expect(vectorProperty([renamed], { labels: ['Doc'] }, 'vec')).toBe(true)
   })
 })
 

@@ -46,9 +46,10 @@ export const chipText = (collapsed: Collapsed): string =>
  * Whether the model declares a node's property a vector: each fragment whose labels the node carries, which takes in
  * the fragment a node was loaded as, as the Canvas loads it, and a node from Cypher alike, whose `fragment` is only its
  * first label (`graphOf`), so is never matched as a fragment's name. A fragment with no labels names no node. The
- * property is matched by its name or by the name it is stored under.
+ * property is matched by the name it is stored under, which a node's properties are keyed by, never its declared name:
+ * that may be another property's stored name.
  */
 export function vectorProperty(fragments: readonly Fragment[], node: { labels: readonly string[] }, key: string): boolean {
   const own = fragments.filter(f => f.labels.length > 0 && f.labels.every(l => node.labels.includes(l)))
-  return own.some(f => f.properties.some(p => p.vector !== undefined && (p.name === key || p.stored === key)))
+  return own.some(f => f.properties.some(p => p.vector !== undefined && p.stored === key))
 }
