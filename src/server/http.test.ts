@@ -56,11 +56,11 @@ describe('failure', () => {
     const write = Object.assign(new Error('Writing in read access mode not allowed.'), { code: 'Neo.ClientError.Statement.AccessMode' })
     const { status, error } = await answer(write)
     expect(status).toBe(400)
-    expect(error).toMatch(/^The studio reads and never writes.*Writing in read access mode not allowed\.$/)
+    expect(error).toMatch(/^This connection is read-only:.*Writing in read access mode not allowed\.$/)
     const memgraph = Object.assign(new Error('Accessor type READ and query type WRITE are misaligned!'), {
       code: 'Memgraph.ClientError.MemgraphError.MemgraphError',
     })
-    expect(await answer(memgraph)).toMatchObject({ status: 400, error: expect.stringMatching(/^The studio reads and never writes.*misaligned!$/) })
+    expect(await answer(memgraph)).toMatchObject({ status: 400, error: expect.stringMatching(/^This connection is read-only:.*misaligned!$/) })
   })
 
   it('says of a graph that isn\'t there whether the studio can make it, so the page can offer to (#176)', async () => {

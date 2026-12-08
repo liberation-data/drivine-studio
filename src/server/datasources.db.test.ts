@@ -124,7 +124,7 @@ describe('on FalkorDB', () => {
 
   it('writes nothing, and says why', async () => {
     await expect(run(connection, "CREATE (:Intruder {name: 'x'})")).rejects.toThrow(StatementError)
-    await expect(run(connection, "CREATE (:Intruder {name: 'x'})")).rejects.toThrow(/^The studio reads and never writes/)
+    await expect(run(connection, "CREATE (:Intruder {name: 'x'})")).rejects.toThrow(/^This connection is read-only:/)
     expect((await run(connection, 'MATCH (n:Intruder) RETURN count(n) AS n')).rows).toEqual([[{ kind: 'value', value: 0 }]])
   })
 
@@ -383,7 +383,7 @@ function onSqlStore(
         const before = await held()
         const query = vi.spyOn(Session.prototype, 'query')
         try {
-          await expect(run(connection, statement)).rejects.toThrow(/^The studio reads and never writes.* is not sent\.$/)
+          await expect(run(connection, statement)).rejects.toThrow(/^This connection is read-only:.* is not sent\.$/)
           expect(query).not.toHaveBeenCalled()
         } finally {
           query.mockRestore()
@@ -620,7 +620,7 @@ function onSqlStore(
       const before = await counts()
       for (const statement of ["CREATE (:Intruder {name: 'x'})", "MATCH (p:Person) SET p.name = 'Changed'", 'MATCH (n) DETACH DELETE n']) {
         await expect(run(connection, statement)).rejects.toThrow(StatementError)
-        await expect(run(connection, statement)).rejects.toThrow(/^The studio reads and never writes/)
+        await expect(run(connection, statement)).rejects.toThrow(/^This connection is read-only:/)
       }
       expect(await counts()).toEqual(before)
       const query = vi.spyOn(Session.prototype, 'query')

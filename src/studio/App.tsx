@@ -22,7 +22,7 @@ import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
 import { connectionChoices, connectionInUse } from './connectionMenu'
 import { connectionWidget } from './connectionWidget'
-import { ALLOWS_WRITES, listConnections } from './database'
+import { ALLOWS_WRITES, listConnections, writeRefusal } from './database'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
 import { nativeMenuBar, nativeMenus, onMac, useNativeMenus } from './nativeMenu'
@@ -100,7 +100,9 @@ export function infoOf(id: string, connection: StudioConnection | null, hosted: 
         <p>
           {connection?.allowWrites
             ? `${ALLOWS_WRITES} There is no undo.`
-            : 'Each statement runs where it cannot write. To change the database, turn on Allow writes for the connection in Connections.'}
+            : connection?.source === 'environment'
+              ? writeRefusal(connection)
+              : 'Each statement runs where it cannot write. To change the database, turn on Allow writes for the connection in Connections.'}
         </p>
       </>
     )

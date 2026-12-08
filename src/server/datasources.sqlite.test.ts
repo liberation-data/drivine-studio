@@ -330,11 +330,11 @@ describe('run, on SQLite', () => {
     const file = await graphFile()
     const before = written(file)
     const connection = on(file)
-    await expect(run(connection, "CREATE (:Intruder {name: 'x'})")).rejects.toThrow(/^The studio reads and never writes.* is not sent\.$/)
+    await expect(run(connection, "CREATE (:Intruder {name: 'x'})")).rejects.toThrow(/^This connection is read-only:.* is not sent\.$/)
     // The studio's own SQL is never sent a write, but the file is opened read-only all the same, which SQLite holds to.
     const insert = readSql(connection, `INSERT INTO drivine_node (labels, props) VALUES ('["Intruder"]', '{}')`)
     await expect(insert).rejects.toThrow(StatementError)
-    await expect(readSql(connection, 'DELETE FROM drivine_node')).rejects.toThrow(/^The studio reads and never writes.*readonly database/)
+    await expect(readSql(connection, 'DELETE FROM drivine_node')).rejects.toThrow(/^This connection is read-only:.*readonly database/)
     await run(connection, 'MATCH (n) RETURN n')
     await check(connection)
     expect(written(file)).toEqual(before)

@@ -99,9 +99,7 @@ export async function runSqlCypher<T>(
   }
   if (statementWrites(graph, statement, parameters)) {
     if (writes) return sqlWrite(host, columns, statement, parameters, limit, read)
-    throw new StatementError(
-      `${READS_ONLY} On ${DATABASE_NAMES[type]}, a statement that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH) is not sent.`,
-    )
+    throw new StatementError(`${READS_ONLY} a statement that writes is not sent.`)
   }
   if (columns.length > 0) {
     wrapped = whole(statement, columns)

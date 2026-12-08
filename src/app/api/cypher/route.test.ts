@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { addConnection, validate } from '../../../server/connections'
 import { hostedEachTest } from '../../../server/fixtures/hosted'
 import { run } from '../../../server/datasources'
-import { readOnlyRefusal } from '../../../studio/database'
+import { writeRefusal } from '../../../studio/database'
 import { POST } from './route'
 
 // The statement is not run here: what the route asks of `run` is what is tested.
@@ -65,13 +65,21 @@ describe('POST /api/cypher', () => {
     const reads = await addConnection(validate(neo4j))
     const writes = await addConnection(validate({ ...neo4j, name: 'Writes', allowWrites: true }))
     vi.mocked(run).mockClear()
-    expect((await post({ connection: reads.id, statement: 'CREATE (n)' })).status).toBe(200)
+    // One that doesn't allow writes is told so before the statement is sent, and what to do about it.
+    const refused = await post({ connection: reads.id, statement: 'CREATE (n)' })
+    expect(refused.status).toBe(403)
+    expect((await refused.json()).error).toBe('This connection is read-only. Open it in Connections and turn on Allow writes to make it writeable.')
     expect((await post({ connection: writes.id, statement: 'CREATE (n)', limit: 5 })).status).toBe(200)
     // What the browser sends cannot ask for writes: only the connection's own setting can.
-    expect((await post({ connection: reads.id, statement: 'CREATE (n)', writes: true, allowWrites: true })).status).toBe(200)
+    expect((await post({ connection: reads.id, statement: 'CREATE (n)', writes: true, allowWrites: true })).status).toBe(403)
+    expect((await post({ connection: reads.id, statement: 'MATCH (n) RETURN n' })).status).toBe(200)
+    // A read that only names a write, in a text or a comment, is sent; so is a procedure, which runs where it can't write.
+    expect((await post({ connection: reads.id, statement: "MATCH (n) WHERE n.note = 'SET x' RETURN n // CREATE (m)" })).status).toBe(200)
+    expect((await post({ connection: reads.id, statement: 'CALL db.labels() YIELD label RETURN label' })).status).toBe(200)
     expect(vi.mocked(run).mock.calls.map(([connection, , , limit, options]) => [connection.id, limit, options])).toEqual([
-      [reads.id, 1000, { writes: false }],
       [writes.id, 5, { writes: true }],
+      [reads.id, 1000, { writes: false }],
+      [reads.id, 1000, { writes: false }],
       [reads.id, 1000, { writes: false }],
     ])
   })
@@ -122,8 +130,22 @@ describe('POST /api/cypher, hosted on a world\'s database', () => {
     for (const statement of ['CREATE (n)', 'MATCH (n) SET n.x = 1', 'MATCH (n) DETACH DELETE n', 'MERGE (n:Person {name: "A"})']) {
       const answer = await post({ connection: 'environment', statement, writes: true, allowWrites: true })
       expect(answer.status, statement).toBe(403)
-      expect((await answer.json()).error, statement).toBe(readOnlyRefusal('World graph (read-only)'))
+      expect((await answer.json()).error, statement).toBe(writeRefusal({ name: 'World graph (read-only)', source: 'environment' }))
     }
+    expect(vi.mocked(run)).not.toHaveBeenCalled()
+  })
+
+  it('says the world\'s connection is read-only by design, with no switch to turn on', async () => {
+    const answer = await post({ connection: 'environment', statement: 'CREATE (n)' })
+    expect((await answer.json()).error).toBe('World graph (read-only) is read-only by design: it is the connection this studio was given, and the studio never writes to it.')
+  })
+
+  it('says so too where the environment\'s connection is set not to be read-only, as it still never writes', async () => {
+    process.env.DATABASE_READ_ONLY = 'false'
+    vi.mocked(run).mockClear()
+    const answer = await post({ connection: 'environment', statement: 'CREATE (n)' })
+    expect(answer.status).toBe(403)
+    expect((await answer.json()).error).toMatch(/is read-only by design/)
     expect(vi.mocked(run)).not.toHaveBeenCalled()
   })
 
@@ -136,18 +158,11 @@ describe('POST /api/cypher, hosted on a world\'s database', () => {
       vi.mocked(run).mockClear()
       const answer = await post({ connection: 'environment', statement: 'MATCH (n) SET n.x = 1', writes: true, allowWrites: true })
       expect(answer.status).toBe(403)
-      expect((await answer.json()).error).toBe(readOnlyRefusal('World graph (read-only)'))
+      expect((await answer.json()).error).toBe(writeRefusal({ name: 'World graph (read-only)', source: 'environment' }))
       expect(vi.mocked(run)).not.toHaveBeenCalled()
     } finally {
       for (const key of Object.keys(more)) delete process.env[key]
     }
-  })
-
-  it('runs a statement that writes read-only, as before, where the host says the world is not read-only', async () => {
-    process.env.DATABASE_READ_ONLY = 'false'
-    vi.mocked(run).mockClear()
-    expect((await post({ connection: 'environment', statement: 'CREATE (n)' })).status).toBe(200)
-    expect(vi.mocked(run).mock.calls.map(([connection, , , , options]) => [connection.id, options])).toEqual([['environment', { writes: false }]])
   })
 
   it('lets a statement write on a connection the person added beside it, that allows writes', async () => {
