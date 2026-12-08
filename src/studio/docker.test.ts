@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { dockerArgs, dockerCommand, fillFor, foundName, listed, sameKind, shellWord, TEST_PASSWORD } from './docker'
+import { dockerArgs, dockerCommand, dockerFix, fillFor, foundName, listed, sameKind, shellWord, TEST_PASSWORD } from './docker'
+import type { DockerOfConnection } from './docker'
 import type { DockerDraft } from './docker'
 
 const draft = (patch: Partial<DockerDraft>): DockerDraft => ({ type: 'POSTGRES', host: 'localhost', port: '', user: '', password: '', database: '', ...patch })
@@ -47,6 +48,14 @@ describe('a database to try the studio on, in Docker', () => {
     expect(dockerCommand(draft({ type: 'SQLITE' }))).toEqual({ kind: 'none', why: expect.stringMatching(/^SQLite is a file/) })
     expect(dockerCommand(draft({ host: 'db.example.com' }))).toMatchObject({ kind: 'none', why: expect.stringContaining('localhost') })
     expect(dockerCommand(draft({ host: '127.0.0.1' })).kind).toBe('command')
+  })
+
+  it('counts as this machine only its loopback names, so a container here is never taken for another machine\'s database', () => {
+    for (const host of ['', 'localhost', ' localhost ', '127.0.0.1', '::1', '[::1]']) expect(dockerCommand(draft({ host })).kind).toBe('command')
+    // Another machine, or a name for this one the studio can't be sure of: no container here is taken for its database.
+    for (const host of ['localhost.', 'LOCALHOST', 'host.docker.internal', '0.0.0.0', '127.0.0.2', '192.168.1.10', 'localhost.example.com', 'db.local']) {
+      expect(dockerCommand(draft({ host })).kind).toBe('none')
+    }
   })
 
   it('quotes what the shell would read otherwise', () => {
@@ -103,5 +112,34 @@ describe('what is found on a port, against the connection', () => {
     expect(sameKind(null, 'POSTGRES')).toBe(false)
     expect(foundName('BOLT')).toBe('a Bolt database (Neo4j or Memgraph)')
     expect(foundName('POSTGRES')).toBe('Postgres')
+  })
+})
+
+describe('the fix offered where a Docker-backed connection didn\'t answer (#193)', () => {
+  const ready = { kind: 'ready' } as const
+  const of = (over: Partial<DockerOfConnection>): DockerOfConnection => ({ docker: ready, made: false, linked: null, container: null, servedBy: null, ...over })
+
+  it('offers nothing for a connection with no container, the studio\'s or linked', () => {
+    expect(dockerFix(of({ docker: { kind: 'absent', installed: true, why: 'x' } }))).toEqual({ kind: 'none' })
+  })
+
+  it('starts Docker, or says to install it, before anything else, on any kind of database', () => {
+    expect(dockerFix(of({ made: true, docker: { kind: 'absent', installed: true, why: 'not running' } }))).toEqual({ kind: 'start-docker', why: 'not running' })
+    expect(dockerFix(of({ linked: 'pg', docker: { kind: 'absent', installed: false, why: 'not installed' } }))).toEqual({ kind: 'install-docker', why: 'not installed' })
+  })
+
+  it('starts the studio\'s own container where it is stopped, and makes it where it is gone', () => {
+    expect(dockerFix(of({ made: true, container: { kind: 'stopped', ours: true, port: 5432 } }))).toEqual({ kind: 'start-container', name: null })
+    expect(dockerFix(of({ made: true, container: { kind: 'missing' } }))).toEqual({ kind: 'make-container' })
+    expect(dockerFix(of({ made: true, container: { kind: 'running', ours: true, port: 5432 } }))).toEqual({ kind: 'none' })
+    // One of that name the studio didn't make: it starts none, as start() refuses it.
+    expect(dockerFix(of({ made: true, container: { kind: 'stopped', ours: false, port: 5432 } }))).toEqual({ kind: 'none' })
+  })
+
+  it('starts a linked container where it is stopped, and says where it is gone or publishes the port no more', () => {
+    expect(dockerFix(of({ linked: 'pg', container: { kind: 'stopped', ours: false, port: 55433 } }))).toEqual({ kind: 'start-container', name: 'pg' })
+    expect(dockerFix(of({ linked: 'pg', container: { kind: 'running', ours: false, port: 55433 } }))).toEqual({ kind: 'none' })
+    expect(dockerFix(of({ linked: 'pg', container: { kind: 'missing' } }))).toMatchObject({ kind: 'linked-gone', name: 'pg', why: expect.stringMatching(/no longer here/) })
+    expect(dockerFix(of({ linked: 'pg', container: { kind: 'stopped', ours: false, port: null } }))).toMatchObject({ kind: 'linked-gone', why: expect.stringMatching(/no longer publishes/) })
   })
 })

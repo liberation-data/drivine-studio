@@ -5,9 +5,9 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { useStudio } from './App'
-import { dockerCommand, fillFor, foundName, listed, sameKind } from './docker'
-import type { DockerStatus } from './docker'
-import { addConnection, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, makeGraph, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
+import { dockerCommand, dockerFix, fillFor, foundName, listed, sameKind } from './docker'
+import type { DockerFix, DockerStatus } from './docker'
+import { addConnection, connectionDocker, connectionDockerAction, DATABASE_NAMES, DATABASE_TYPES, dockerAction, dockerStatus, freeDockerPort, makeGraph, removeConnection, RUNS_CYPHER, testConnection, updateConnection } from './database'
 import type { ConnectionInput, DatabaseType, StudioConnection } from './database'
 import { down, lampOf, nameOf } from './connectionMenu'
 import { NoGraph } from './fetching'
@@ -208,8 +208,6 @@ export function Connections() {
   )
 }
 
-/** What a driver says when nothing listens where a connection points: Neo4j's, Postgres's and Node's own words for it. */
-const UNREACHABLE = /ECONNREFUSED|connection refused|Failed to connect to server|ServiceUnavailable|connect ECONN/i
 
 /** What the database field is, for each kind of database. */
 const DATABASE_FIELD: Record<DatabaseType, { label: string; help: string } | null> = {
@@ -510,9 +508,9 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
       {test?.state === 'failed' && (
         <div className="studio-test-failed">
           <p className="desk-text-small studio-bad" role="alert">{test.message}</p>
-          {/* Nothing listening, on a host Docker can run it on: the moment to offer one. */}
-          {ranInDocker && UNREACHABLE.test(test.message) && dockerCommand(draft).kind === 'command' && (
-            <Button size="small" onClick={() => setDockerAsk(n => n + 1)}>Start It in Docker</Button>
+          {/* Its container stopped, gone, or Docker not running: Docker says which, on any kind of database (#193). */}
+          {!isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).fix && (
+            <DockerFixOffer key={test.message} connection={editing} onMake={() => setDockerAsk(n => n + 1)} onStarted={() => onTest(editing)} onLinked={onSaved} />
           )}
           {!isNew && test.noGraph && !fixed && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
         </div>
@@ -602,12 +600,126 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
       {ranInDocker && !file && (
         <RunInDocker draft={draft} connectionId={editing.id} passwordKept={hadPassword && !draft.clearPassword} onFill={set} ask={dockerAsk} />
       )}
+      {!isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).link && (
+        <DockerLink key={`${editing.id} ${test?.state ?? ''}`} connection={editing} passed={test?.state === 'passed'} onLinked={onSaved} />
+      )}
       {!ranInDocker && !fixed && !file && (
         <p className="desk-text-small desk-text-muted studio-new-in-docker">
           No database to connect to? <Button size="small" onClick={onNewInDocker}>New in Docker…</Button>
         </p>
       )}
     </Pane>
+  )
+}
+
+/**
+ * Which of a saved connection's Docker offers its editor shows (#193): the fix where its own or linked container is
+ * behind a failed test, and the link to one that serves it. Neither while its settings are being changed: each acts on
+ * the connection as it is saved, and the link, saving it, would end the editor's unsaved changes' guard.
+ */
+export const dockerOffers = ({ fixed, file, changed, ranInDocker, linked }: {
+  fixed: boolean
+  file: boolean
+  changed: boolean
+  ranInDocker: boolean
+  linked: boolean
+}): { fix: boolean; link: boolean } => {
+  const may = !fixed && !file && !changed
+  return { fix: may && (ranInDocker || linked), link: may && !ranInDocker }
+}
+
+/**
+ * What to do where a Docker-backed connection didn't answer (#193), as its container stands (dockerFix): start Docker,
+ * start its container, make the studio's own again, or say what is wrong with a linked one. The studio's own is started
+ * or made by its container's section below (onMake), a linked one here, and then the connection is tested again.
+ */
+function DockerFixOffer({ connection, onMake, onStarted, onLinked }: {
+  connection: StudioConnection
+  onMake: () => void
+  onStarted: () => void
+  onLinked: (saved: StudioConnection) => void
+}) {
+  const [fix, setFix] = useState<DockerFix | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  useEffect(() => {
+    let current = true
+    connectionDocker(connection.id).then(of => current && setFix(dockerFix(of)), () => current && setFix(null))
+    return () => { current = false }
+  }, [connection.id])
+  const act = (action: 'start' | 'unlink', then: (answer: unknown) => void) => {
+    setBusy(true)
+    setProblem(null)
+    connectionDockerAction(connection.id, action).then(
+      answer => { setBusy(false); then(answer) },
+      (e: unknown) => { setBusy(false); setProblem(message(e)) },
+    )
+  }
+  if (fix === null || fix.kind === 'none') return null
+  return (
+    <div className="studio-docker-fix">
+      {/* Starting Docker itself is offered here too, once it is decided how far to go on each system (#193). */}
+      {(fix.kind === 'start-docker' || fix.kind === 'install-docker') && <p className="desk-text-small studio-warn" role="note">{fix.why}</p>}
+      {fix.kind === 'start-container' && (
+        <Button size="small" disabled={busy} onClick={() => (fix.name === null ? onMake() : act('start', onStarted))}>
+          {busy ? 'Starting the Container…' : 'Start Container'}
+        </Button>
+      )}
+      {fix.kind === 'make-container' && <Button size="small" onClick={onMake}>Make It in Docker</Button>}
+      {fix.kind === 'linked-gone' && (
+        <>
+          <p className="desk-text-small studio-warn" role="note">{fix.why}</p>
+          <Button size="small" disabled={busy} onClick={() => act('unlink', saved => onLinked(saved as StudioConnection))}>Forget the Container</Button>
+        </>
+      )}
+      {problem && <p className="desk-text-small studio-bad" role="alert">{problem}</p>}
+    </div>
+  )
+}
+
+/**
+ * The Docker container a connection the studio didn't make is linked to, or one to link it to: one that publishes its
+ * port and serves its kind, found once its test passes (#193). Linked, a stopped container is offered to be started
+ * where the connection doesn't answer (DockerFixOffer). The server finds the container; the page only asks.
+ */
+function DockerLink({ connection, passed, onLinked }: { connection: StudioConnection; passed: boolean; onLinked: (saved: StudioConnection) => void }) {
+  const [servedBy, setServedBy] = useState<{ name: string; id: string; image: string | null } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const linked = connection.dockerContainer?.name ?? null
+  useEffect(() => {
+    if (linked !== null || !passed) return
+    let current = true
+    connectionDocker(connection.id).then(of => current && setServedBy(of.servedBy), () => current && setServedBy(null))
+    return () => { current = false }
+  }, [connection.id, linked, passed])
+  const act = (action: 'link' | 'unlink') => {
+    setBusy(true)
+    setProblem(null)
+    connectionDockerAction(connection.id, action, action === 'link' ? servedBy?.id : undefined).then(
+      saved => { setBusy(false); onLinked(saved as StudioConnection) },
+      (e: unknown) => { setBusy(false); setProblem(message(e)) },
+    )
+  }
+  if (linked === null && servedBy === null) return null
+  return (
+    <div className="studio-docker-link">
+      {linked !== null ? (
+        <p className="desk-text-small desk-text-muted">
+          Linked to the Docker container <code>{linked}</code>: where it is stopped, the studio offers to start it, and it
+          never stops or removes it.{' '}
+          <Button size="small" disabled={busy} onClick={() => act('unlink')}>Forget It</Button>
+        </p>
+      ) : (
+        <p className="desk-text-small desk-text-muted">
+          The Docker container <code>{servedBy?.name}</code>
+          {servedBy?.image ? <>, made from <code>{servedBy.image}</code>,</> : ''} serves this connection on its port. Linked, the
+          studio offers to start it where it is stopped, and never stops or removes it.{' '}
+          <Button size="small" disabled={busy} onClick={() => act('link')}>Link It</Button>
+        </p>
+      )}
+      {problem && <p className="desk-text-small studio-bad" role="alert">{problem}</p>}
+    </div>
   )
 }
 

@@ -2,12 +2,14 @@ import { spawn } from 'node:child_process'
 import { connect } from 'node:net'
 
 import { DEFAULT_PORTS, dockerArgs, dockerCommand, foundName, sameKind, STUDIO_LABEL } from '../studio/docker'
-import type { Container, DockerDraft, DockerHere, DockerRun, DockerStatus, Found, Job, PortHere } from '../studio/docker'
+import type { Container, DockerDraft, DockerHere, DockerOfConnection, DockerRun, DockerStatus, Found, Job, PortHere } from '../studio/docker'
 import { DATABASE_TYPES } from '../studio/database'
 import type { DatabaseType } from '../studio/database'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
 import { check, forget, StatementError } from './datasources'
+import { hostPorts, inspectedAll, linkEligible, serves, WHOLE_ID } from './containerLink'
+import type { ContainerLink, Inspected } from './containerLink'
 
 /*
  * A database to try the studio on, started in Docker on this machine, as Neo4j Desktop starts one: the container the
@@ -68,9 +70,9 @@ export async function dockerHere(): Promise<DockerHere> {
   const ran = await docker(['version', '--format', '{{.Server.Version}}'])
   if (ran.code === 0) return { kind: 'ready' }
   if (ran.err === 'ENOENT') {
-    return { kind: 'absent', why: 'Docker is not installed here. Install Docker Desktop (docker.com), start it, and try again.' }
+    return { kind: 'absent', installed: false, why: 'Docker is not installed here. Install Docker Desktop (docker.com), start it, and try again.' }
   }
-  return { kind: 'absent', why: 'Docker is installed but its engine is not running. Start Docker Desktop, and try again.' }
+  return { kind: 'absent', installed: true, why: 'Docker is installed but its engine is not running. Start Docker Desktop, and try again.' }
 }
 
 /** What `docker inspect` says of a container, as far as the studio needs it. */
@@ -158,13 +160,30 @@ export async function portHere(port: number, askDocker: boolean): Promise<PortHe
   let by: string | null = null
   let runs: Found | null = null
   if (askDocker) {
+    // Said, not acted on: who holds the port, for a message. `publish=` matches a container's own port as well as the one
+    // it publishes here, so each is inspected, and only one that holds this port here is named: one made to publish it,
+    // or one Docker picked it for. Which container a connection may be linked to is linkEligible's, not this.
     const ran = await docker(['ps', '--filter', `publish=${port}`, '--format', '{{.Names}}'])
-    const name = ran.code === 0 ? (ran.out.trim().split(/\r?\n/)[0] ?? '') : ''
-    if (name) {
+    const names = ran.code === 0 ? ran.out.split(/\r?\n/).map(n => n.trim()).filter(Boolean) : []
+    for (const name of names) {
+      const made = await docker(['container', 'inspect', name])
+      if (made.code !== 0) continue
+      let inspected: unknown
+      try {
+        inspected = JSON.parse(made.out) as unknown
+      } catch {
+        continue
+      }
+      const it = (Array.isArray(inspected) ? inspected[0] : inspected) as
+        | { Name?: unknown; Config?: { Image?: unknown }; HostConfig?: { PortBindings?: Bindings }; NetworkSettings?: { Ports?: Bindings } }
+        | undefined
+      if (!it || it.Name !== `/${name}`) continue
+      if (!hostPorts(it.HostConfig?.PortBindings).includes(port) && !hostPorts(it.NetworkSettings?.Ports).includes(port)) continue
       by = `the container ${name}`
       // The image it was made from, by name: `docker ps` gives an id once the name has moved to a newer image.
-      const image = await docker(['container', 'inspect', '--format', '{{.Config.Image}}', name])
-      if (image.code === 0) runs = kindOfImage(image.out.trim())
+      const image = typeof it.Config?.Image === 'string' ? it.Config.Image.trim() : ''
+      if (image) runs = kindOfImage(image)
+      break
     }
   }
   return { kind: 'taken', by, runs: runs ?? (await greeted(port)) }
@@ -356,4 +375,114 @@ export async function stop(draft: DockerDraft, remove: boolean): Promise<Contain
   if (ran.code !== 0) throw new Error(lastLine(ran.err))
   jobs.delete(run.name)
   return container(run)
+}
+
+type Bindings = Record<string, { HostIp?: string; HostPort?: string }[] | null> | null | undefined
+
+/** The containers `container inspect` gives for these ids or names, as read (inspectedAll); none where it fails. */
+async function inspectAll(refs: readonly string[]): Promise<Inspected[]> {
+  if (refs.length === 0) return []
+  const ran = await docker(['container', 'inspect', ...refs])
+  // One that isn't there fails the whole call, with the others still given on its standard output.
+  try {
+    return inspectedAll(JSON.parse(ran.out) as unknown)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * The container a connection is linked to, as one inspection of it by its whole id gives it, or null where it is gone. A
+ * whole id is matched before any name, so no other container is found by it.
+ */
+async function linkedNow(link: ContainerLink): Promise<Inspected | null> {
+  return (await inspectAll([link.id])).find(it => it.id === link.id) ?? null
+}
+
+/**
+ * The one running container to offer to link to a connection on `port` of kind `type` (linkEligible), from an inspection
+ * of every running container by its whole id: none where none is, or where more than one is, as which is meant can't be told.
+ */
+async function eligible(port: number, type: DatabaseType): Promise<Inspected | null> {
+  const ran = await docker(['ps', '--no-trunc', '--format', '{{.ID}}'])
+  const ids = ran.code === 0 ? ran.out.split(/\r?\n/).map(id => id.trim()).filter(id => WHOLE_ID.test(id)) : []
+  const found = (await inspectAll(ids)).filter(it => linkEligible(it, port, type, kindOfImage))
+  return found.length === 1 ? (found[0] as Inspected) : null
+}
+
+/** A connection's settings as its container is worked out from them. */
+const draftFor = (connection: Connection): DockerDraft => ({
+  type: connection.type,
+  host: connection.host,
+  port: connection.port ? String(connection.port) : '',
+  user: connection.user ?? '',
+  password: connection.password ?? '',
+  database: connection.database ?? '',
+})
+
+/**
+ * The port a connection reaches its database on, here: its own, else its kind's usual one, as its container publishes it.
+ * Null where Docker could run none of it on this machine: on another host, where a container here that publishes the
+ * same port is not its database, or of a kind with no image (Neptune), or a file (SQLite).
+ */
+const portOf = (connection: Connection): number | null => {
+  const made = dockerCommand(draftFor(connection))
+  return made.kind === 'command' ? made.run.port : null
+}
+
+/**
+ * How a connection's Docker container stands (#193): the studio's own, where New in Docker made it, or the one the person
+ * linked it to, read by its whole id (serves); and, for one with neither, the container to offer to link (eligible). Never
+ * the environment's connection, which has no container of the studio's (#181), nor a SQLite file.
+ */
+export async function dockerOf(connection: Connection): Promise<DockerOfConnection> {
+  const none: DockerOfConnection = { docker: { kind: 'ready' }, made: false, linked: null, container: null, servedBy: null }
+  if (connection.source === 'environment' || connection.type === 'SQLITE') return none
+  const here = await dockerHere()
+  const made = connection.madeInDocker === true
+  const link = made ? null : (connection.dockerContainer ?? null)
+  const port = portOf(connection)
+  if (here.kind !== 'ready' || port === null) return { ...none, docker: here, made, linked: link?.name ?? null }
+  if (made) return { docker: here, made, linked: null, container: await container(runOf(draftFor(connection)).run), servedBy: null }
+  if (link !== null) {
+    const it = await linkedNow(link)
+    const state: Container = it === null
+      ? { kind: 'missing' }
+      : { kind: it.running ? 'running' : 'stopped', ours: false, port: serves(it, link, port) ? port : null }
+    return { docker: here, made, linked: link.name, container: state, servedBy: null }
+  }
+  // On the connection's port exactly, of its kind: named with its image, so it can't be mistaken for another.
+  const offered = await eligible(port, connection.type)
+  return { ...none, docker: here, servedBy: offered === null ? null : { name: offered.name, id: offered.id, image: offered.image } }
+}
+
+/**
+ * Starts the container a connection is linked to, one the person made: only `docker start` by its whole id, never a run
+ * or a removal, and only while it is the very container linked and publishes the connection's port (serves).
+ */
+export async function startLinked(connection: Connection): Promise<void> {
+  const link = connection.madeInDocker === true || connection.source === 'environment' ? undefined : connection.dockerContainer
+  if (!link) throw new ConnectionError('This connection is linked to no Docker container of its own.')
+  const here = await dockerHere()
+  if (here.kind !== 'ready') throw new ConnectionError(here.why)
+  const port = portOf(connection)
+  if (port === null) throw new ConnectionError('The studio starts a container only for a database on this machine.')
+  const it = await linkedNow(link)
+  if (it === null) throw new ConnectionError(`The container ${link.name} is no longer here.`)
+  if (!serves(it, link, port)) throw new ConnectionError(`The container ${link.name} no longer publishes port ${port}, so the studio leaves it alone.`)
+  if (it.running) return
+  const ran = await docker(['start', link.id])
+  if (ran.code !== 0) throw new Error(lastLine(ran.err))
+}
+
+/**
+ * The container to link a connection to (#193), by its name and whole id: the one eligible on its port, and only where it
+ * is the very one the person was shown (`shown`, its whole id), not another found there since; else none.
+ */
+export async function linkable(connection: Connection, shown: string): Promise<ContainerLink | null> {
+  if (connection.madeInDocker === true || connection.source === 'environment' || connection.type === 'SQLITE') return null
+  const port = portOf(connection)
+  if (port === null || (await dockerHere()).kind !== 'ready') return null
+  const it = await eligible(port, connection.type)
+  return it === null || it.id !== shown ? null : { name: it.name, id: it.id }
 }

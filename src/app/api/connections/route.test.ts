@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { hostedEachTest } from '../../../server/fixtures/hosted'
 import { DELETE, PUT } from './[id]/route'
+import { GET as DOCKER_OF, POST as DOCKER } from './[id]/docker/route'
 import { POST as MAKE_GRAPH } from './[id]/graph/route'
 import { POST as TEST } from './[id]/test/route'
 import { GET, POST } from './route'
@@ -124,6 +125,25 @@ describe('the connections endpoints', () => {
       expect(tables()).toEqual(['notes'])
     }
   })
+
+  it('act on a connection\'s Docker container only for the studio\'s own pages, never the environment\'s, and link only what serves it (#193)', async () => {
+    const { id } = (await (await POST(request('POST', '', { ...neo4j, port: 1 }))).json()) as { id: string }
+    const own = { origin: 'http://localhost:5187' }
+    expect((await DOCKER(request('POST', `/${id}/docker`, { action: 'link' }), context(id))).status).toBe(403)
+    expect((await DOCKER(request('POST', `/${id}/docker`, { action: 'link' }, { origin: 'https://example.com' }), context(id))).status).toBe(403)
+    expect((await DOCKER_OF(request('GET', `/${id}/docker`, undefined, { origin: 'https://example.com' }), context(id))).status).toBe(403)
+    const environment = await DOCKER(request('POST', '/environment/docker', { action: 'start' }, own), context('environment'))
+    expect(environment.status).toBe(400)
+    // Nothing serves port 1, the container shown or any other: nothing to link, and none without one shown.
+    for (const asked of [{ action: 'link', shown: 'c'.repeat(64) }, { action: 'link' }]) {
+      const link = await DOCKER(request('POST', `/${id}/docker`, asked, own), context(id))
+      expect(link.status).toBe(400)
+      expect(await link.json()).toEqual({ error: 'The Docker container shown no longer serves this connection\'s port: look again, then link it.' })
+    }
+    // No link to start: refused, starting nothing.
+    expect((await DOCKER(request('POST', `/${id}/docker`, { action: 'start' }, own), context(id))).status).toBe(400)
+    expect((await DOCKER(request('POST', `/${id}/docker`, { action: 'remove' }, own), context(id))).status).toBe(400)
+  }, 30_000)
 
   it('refuse a page of another site', async () => {
     const foreign = { origin: 'https://example.com' }

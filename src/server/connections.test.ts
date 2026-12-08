@@ -3,7 +3,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  addConnection, ConnectionError, environmentProblem, findConnection, fromEnvironment, listConnections, removeConnection, toPublic,
+  addConnection, ConnectionError, environmentProblem, findConnection, fromEnvironment, linkContainer, listConnections, removeConnection, toPublic,
   updateConnection, validate,
 } from './connections'
 
@@ -188,6 +188,69 @@ describe('a connection New in Docker made', () => {
     // Nor can an edit mark one: only New in Docker makes it so.
     const plain = await addConnection(validate(pg))
     expect(await updateConnection(plain.id, validate({ ...pg, madeInDocker: true }))).not.toHaveProperty('madeInDocker')
+  })
+})
+
+describe('a connection linked to a Docker container the studio didn\'t make (#193)', () => {
+  const LINK = { name: 'my-pg', id: 'e'.repeat(64) }
+  const pg = { name: 'My Postgres', type: 'POSTGRES', host: 'localhost', port: 55433, user: 'postgres', password: 'p', database: 'postgres' }
+
+  it('is linked and unlinked only through linking, never by an edit', async () => {
+    expect(validate({ ...pg, dockerContainer: { name: 'other', id: 'f'.repeat(64) } })).not.toHaveProperty('dockerContainer')
+    const added = await addConnection(validate(pg))
+    expect(await linkContainer(added.id, LINK, added)).toMatchObject({ dockerContainer: LINK })
+    expect(await findConnection(added.id)).toMatchObject({ dockerContainer: LINK })
+    expect(await updateConnection(added.id, validate({ ...pg, dockerContainer: { name: 'other', id: 'f'.repeat(64) } }))).toMatchObject({ dockerContainer: LINK })
+    expect(await linkContainer(added.id, null)).not.toHaveProperty('dockerContainer')
+    expect(await findConnection(added.id)).not.toHaveProperty('dockerContainer')
+  })
+
+  it('keeps its link through an edit that still reaches the container, and loses it once it points elsewhere', async () => {
+    const added = await addConnection(validate(pg))
+    await linkContainer(added.id, LINK, added)
+    expect(await updateConnection(added.id, validate({ ...pg, name: 'Renamed', database: 'other' }))).toMatchObject({ dockerContainer: LINK })
+    for (const elsewhere of [{ host: 'db.example' }, { port: 5433 }, { type: 'NEO4J', database: undefined }]) {
+      const again = await addConnection(validate(pg))
+      await linkContainer(again.id, LINK, again)
+      expect(await updateConnection(again.id, validate({ ...pg, ...elsewhere }))).not.toHaveProperty('dockerContainer')
+    }
+  })
+
+  it('links no container to a connection changed since the container was found for it', async () => {
+    const added = await addConnection(validate(pg))
+    // The container was found on the connection's port as it was; an edit since moved it to another.
+    const seen = await findConnection(added.id)
+    await updateConnection(added.id, validate({ ...pg, port: 5433 }))
+    await expect(linkContainer(added.id, LINK, seen)).rejects.toThrow(/changed/)
+    expect(await findConnection(added.id)).not.toHaveProperty('dockerContainer')
+    // Still where it was found: linked, whatever else changed.
+    await updateConnection(added.id, validate({ ...pg, name: 'Renamed' }))
+    expect(await linkContainer(added.id, LINK, seen)).toMatchObject({ dockerContainer: LINK })
+  })
+
+  it('takes from a hand-edited file only a link that is a container\'s name and whole id, never an option or anything else', async () => {
+    const { mkdir, writeFile } = await import('node:fs/promises')
+    await mkdir(join(home, 'studio'), { recursive: true })
+    const id = 'e'.repeat(64)
+    const given = [
+      { name: '--rm', id }, { name: '-a', id }, { name: 'a b', id }, { name: 'x;rm -rf ~', id }, { name: '', id }, 7, 'my-pg',
+      { name: 'my-pg', id: 'abc' }, { name: 'my-pg', id: `--${id.slice(2)}` }, { name: 'my-pg.1_x', id },
+    ]
+    await writeFile(join(home, 'studio', 'connections.json'), JSON.stringify({
+      connections: given.map((dockerContainer, n) => ({ ...pg, id: `c${n}`, name: `C${n}`, dockerContainer })),
+    }))
+    const kept = (await listConnections()).map(c => c.dockerContainer)
+    expect(kept).toEqual([...Array(9).fill(undefined), { name: 'my-pg.1_x', id }])
+  })
+
+  it('links no container to the environment\'s connection, nor to one New in Docker made, and takes only a container\'s name', async () => {
+    await expect(linkContainer('environment', LINK, validate(pg))).rejects.toThrow('The environment\'s connection has no container of the studio\'s.')
+    const made = await addConnection(validate({ ...pg, madeInDocker: true }))
+    await expect(linkContainer(made.id, LINK, made)).rejects.toThrow(/New in Docker made this connection's container/)
+    const plain = await addConnection(validate(pg))
+    await expect(linkContainer(plain.id, { name: '--rm', id: LINK.id }, plain)).rejects.toThrow(/--rm is not a Docker container's name/)
+    await expect(linkContainer(plain.id, { name: 'my-pg', id: 'abc' }, plain)).rejects.toThrow(/abc not its whole id/)
+    await expect(linkContainer('missing', LINK, plain)).rejects.toThrow('There is no connection missing.')
   })
 })
 
