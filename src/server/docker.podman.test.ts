@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { containerTool, dockerHere, forgetChosenTool, start, status, stop, toolHere } from './docker'
 
 /*
- * Podman for real (#193): on Linux with Podman and no Docker, as a container the test lock runs it in
- * (quay.io/podman/stable). The studio chooses Podman, makes a database with it by its image's whole name, finds it
- * running, and removes it. Not in `npm test`: it needs Podman, and downloads an image.
+ * Podman for real (#193): on Linux with Podman, as GitHub's Ubuntu runner has it beside Docker (CI's podman job). The
+ * studio chooses Podman, as on Linux where both answer and neither keeps a container of the studio's, makes a database
+ * with it by its image's whole name, finds it running, and removes it. Not in `npm test`: it needs Podman, and downloads
+ * an image.
  *
  *   PODMAN_SMOKE=1 npx vitest run src/server/docker.podman.test.ts
  */
@@ -17,7 +18,6 @@ describe.skipIf(!smoke)('Podman, for real', () => {
     delete process.env.DRIVINE_STUDIO_CONTAINERS
     forgetChosenTool()
     expect(await toolHere('podman')).toMatchObject({ installed: true, engine: true })
-    expect((await toolHere('docker')).installed).toBe(false)
     expect(await containerTool()).toBe('podman')
     expect(await dockerHere('podman')).toEqual({ kind: 'ready' })
     try {

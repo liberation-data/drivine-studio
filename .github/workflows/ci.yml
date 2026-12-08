@@ -32,6 +32,22 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
+  # Podman for real (#193): GitHub's Ubuntu runner has Podman (and Docker); the studio chooses Podman, as on Linux where
+  # both answer, makes a Postgres with it by its image's whole name, finds it running, and removes it.
+  podman:
+    name: Podman, for real
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: podman --version
+      - run: PODMAN_SMOKE=1 npx vitest run src/server/docker.podman.test.ts
+
   # The built standalone server, run on its own and hosted by DESK_* in its environment, as npm start, the desktop app
   # and a host that sets DESK_* start it: unchanged by the launch pipe (desk-server.cjs), whatever that adds.
   standalone:
