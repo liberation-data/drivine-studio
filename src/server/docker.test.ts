@@ -275,6 +275,39 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
     expect(publishedPorts([])).toEqual([])
   })
 
+  it('reads as published only a TCP port on this machine\'s loopback, or on every address, never a UDP one or one on another address', async () => {
+    const bound = (key: string, HostIp: string) => [{ HostConfig: { PortBindings: { [key]: [{ HostIp, HostPort: '55433' }] } } }]
+    for (const ip of ['', '0.0.0.0', '::', '127.0.0.1', '::1']) expect(publishedPorts(bound('5432/tcp', ip))).toEqual([55433])
+    // A UDP port isn't the one a driver connects to, and one bound to the LAN's address isn't reached on localhost.
+    expect(publishedPorts(bound('5432/udp', ''))).toEqual([])
+    expect(publishedPorts(bound('5432/tcp', '192.168.1.10'))).toEqual([])
+    answer = dockerWith({ container: JSON.stringify([{ Id: ID, Name: '/my-pg', State: { Running: false }, Config: { Labels: null }, HostConfig: { PortBindings: { '5432/udp': [{ HostIp: '', HostPort: '55433' }] } } }]) })
+    await expect(startLinked(linked)).rejects.toThrow('The container my-pg no longer publishes port 55433, so the studio leaves it alone.')
+    expect(calls.some(args => args[0] === 'start')).toBe(false)
+  })
+
+  it('offers none to link that publishes the port only on another address, where localhost reaches something else', async () => {
+    const server = createServer().listen(0, '127.0.0.1')
+    await new Promise(resolve => server.once('listening', resolve))
+    const port = (server.address() as AddressInfo).port
+    try {
+      const lan = JSON.stringify([{
+        Id: ID, Name: '/lan-pg', State: { Running: true }, Config: { Image: 'postgres:16', Labels: null },
+        HostConfig: { PortBindings: { '5432/tcp': [{ HostIp: '192.168.1.10', HostPort: String(port) }] } },
+        NetworkSettings: { Ports: { '5432/tcp': [{ HostIp: '192.168.1.10', HostPort: String(port) }] } },
+      }])
+      answer = args =>
+        args[0] === 'version' ? { code: 0, out: '27.0.0' }
+          : args[0] === 'ps' ? { code: 0, out: 'lan-pg\n' }
+          : args[0] === 'container' ? { code: 0, out: lan }
+          : { code: 0 }
+      expect(await portHere(port, true)).toMatchObject({ kind: 'taken', by: null, container: null })
+      expect(await linkable({ ...linked, dockerContainer: undefined, port })).toBeNull()
+    } finally {
+      server.close()
+    }
+  })
+
   it('says how the studio\'s own container stands, from the connection\'s settings', async () => {
     answer = dockerWith({ container: inspected(false, { 'org.drivine.studio': '1' }, '55432') })
     expect(await dockerOf(made)).toMatchObject({ made: true, linked: null, container: { kind: 'stopped', ours: true, port: 55432 } })

@@ -376,10 +376,21 @@ export async function stop(draft: DockerDraft, remove: boolean): Promise<Contain
   return container(run)
 }
 
-type Bindings = Record<string, { HostPort?: string }[] | null> | null | undefined
+type Bindings = Record<string, { HostIp?: string; HostPort?: string }[] | null> | null | undefined
 
+/** The addresses a binding is reached on from localhost by: every address (`-p 5432:5432`), or a loopback one. */
+const REACHED = new Set(['', '0.0.0.0', '::', '127.0.0.1', '::1'])
+
+/**
+ * The host ports a connection to localhost reaches through these bindings: TCP ones, on every address or a loopback one.
+ * Not a UDP port, which no driver connects to, nor one bound to another address (`-p 192.168.1.10:5432:5432`), where
+ * localhost's port is something else's.
+ */
 const hostPorts = (bindings: Bindings): number[] =>
-  Object.values(bindings ?? {}).flatMap(each => (each ?? []).map(b => Number(b.HostPort)).filter(n => Number.isInteger(n) && n > 0))
+  Object.entries(bindings ?? {})
+    .filter(([inside]) => inside.endsWith('/tcp'))
+    .flatMap(([, each]) => (each ?? []).filter(b => REACHED.has(b.HostIp ?? '')).map(b => Number(b.HostPort)))
+    .filter(n => Number.isInteger(n) && n > 0)
 
 /**
  * The ports on this machine a container publishes, as `docker inspect` gives them, running or stopped: those it was made

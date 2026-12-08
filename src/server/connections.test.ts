@@ -197,7 +197,7 @@ describe('a connection linked to a Docker container the studio didn\'t make (#19
   it('is linked and unlinked only through linking, never by an edit', async () => {
     expect(validate({ ...pg, dockerContainer: 'other' })).not.toHaveProperty('dockerContainer')
     const added = await addConnection(validate(pg))
-    expect(await linkContainer(added.id, 'my-pg')).toMatchObject({ dockerContainer: 'my-pg' })
+    expect(await linkContainer(added.id, 'my-pg', added)).toMatchObject({ dockerContainer: 'my-pg' })
     expect(await findConnection(added.id)).toMatchObject({ dockerContainer: 'my-pg' })
     expect(await updateConnection(added.id, validate({ ...pg, dockerContainer: 'other' }))).toMatchObject({ dockerContainer: 'my-pg' })
     expect(await linkContainer(added.id, null)).not.toHaveProperty('dockerContainer')
@@ -206,13 +206,25 @@ describe('a connection linked to a Docker container the studio didn\'t make (#19
 
   it('keeps its link through an edit that still reaches the container, and loses it once it points elsewhere', async () => {
     const added = await addConnection(validate(pg))
-    await linkContainer(added.id, 'my-pg')
+    await linkContainer(added.id, 'my-pg', added)
     expect(await updateConnection(added.id, validate({ ...pg, name: 'Renamed', database: 'other' }))).toMatchObject({ dockerContainer: 'my-pg' })
     for (const elsewhere of [{ host: 'db.example' }, { port: 5433 }, { type: 'NEO4J', database: undefined }]) {
       const again = await addConnection(validate(pg))
-      await linkContainer(again.id, 'my-pg')
+      await linkContainer(again.id, 'my-pg', again)
       expect(await updateConnection(again.id, validate({ ...pg, ...elsewhere }))).not.toHaveProperty('dockerContainer')
     }
+  })
+
+  it('links no container to a connection changed since the container was found for it', async () => {
+    const added = await addConnection(validate(pg))
+    // The container was found on the connection's port as it was; an edit since moved it to another.
+    const seen = await findConnection(added.id)
+    await updateConnection(added.id, validate({ ...pg, port: 5433 }))
+    await expect(linkContainer(added.id, 'my-pg', seen)).rejects.toThrow(/changed/)
+    expect(await findConnection(added.id)).not.toHaveProperty('dockerContainer')
+    // Still where it was found: linked, whatever else changed.
+    await updateConnection(added.id, validate({ ...pg, name: 'Renamed' }))
+    expect(await linkContainer(added.id, 'my-pg', seen)).toMatchObject({ dockerContainer: 'my-pg' })
   })
 
   it('takes from a hand-edited file only a link that is a container\'s name, never an option or anything else', async () => {
@@ -227,12 +239,12 @@ describe('a connection linked to a Docker container the studio didn\'t make (#19
   })
 
   it('links no container to the environment\'s connection, nor to one New in Docker made, and takes only a container\'s name', async () => {
-    await expect(linkContainer('environment', 'my-pg')).rejects.toThrow('The environment\'s connection has no container of the studio\'s.')
+    await expect(linkContainer('environment', 'my-pg', validate(pg))).rejects.toThrow('The environment\'s connection has no container of the studio\'s.')
     const made = await addConnection(validate({ ...pg, madeInDocker: true }))
-    await expect(linkContainer(made.id, 'my-pg')).rejects.toThrow(/New in Docker made this connection's container/)
+    await expect(linkContainer(made.id, 'my-pg', made)).rejects.toThrow(/New in Docker made this connection's container/)
     const plain = await addConnection(validate(pg))
-    await expect(linkContainer(plain.id, '--rm')).rejects.toThrow('--rm is not a Docker container\'s name.')
-    await expect(linkContainer('missing', 'my-pg')).rejects.toThrow('There is no connection missing.')
+    await expect(linkContainer(plain.id, '--rm', plain)).rejects.toThrow('--rm is not a Docker container\'s name.')
+    await expect(linkContainer('missing', 'my-pg', plain)).rejects.toThrow('There is no connection missing.')
   })
 })
 

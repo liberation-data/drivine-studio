@@ -291,16 +291,20 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<Co
 
 /**
  * Links a connection to the Docker container that serves it, or unlinks it with null (#193). The name is the server's,
- * found publishing the connection's port (linkable), never the browser's. Not the environment's, nor one New in Docker
- * made, whose container is the studio's own.
+ * found publishing the connection's port (linkable), never the browser's; `seen` is the connection as it was found for,
+ * and a connection whose type, host or port has changed since is not linked, as an edit would have dropped the link.
+ * Not the environment's, nor one New in Docker made, whose container is the studio's own.
  */
-export const linkContainer = (id: string, name: string | null): Promise<Connection> => serially(async () => {
+export const linkContainer = (id: string, name: string | null, seen?: Pick<Connection, 'type' | 'host' | 'port'>): Promise<Connection> => serially(async () => {
   if (id === 'environment') throw new ConnectionError('The environment\'s connection has no container of the studio\'s.')
   const stored = await readStored()
   const current = stored.find(c => c.id === id)
   if (!current) throw new ConnectionError(`There is no connection ${id}.`)
   if (current.madeInDocker === true) throw new ConnectionError('New in Docker made this connection\'s container: it is the studio\'s own already.')
   if (name !== null && !CONTAINER_NAME.test(name)) throw new ConnectionError(`${name} is not a Docker container's name.`)
+  if (name !== null && (seen === undefined || (['type', 'host', 'port'] as const).some(key => seen[key] !== current[key]))) {
+    throw new ConnectionError('The connection has changed since its container was found: look again, then link it.')
+  }
   const { dockerContainer: _, ...rest } = current
   const updated: Connection = name === null ? rest : { ...rest, dockerContainer: name }
   await writeStored(stored.map(c => (c.id === id ? updated : c)))
