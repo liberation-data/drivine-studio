@@ -1,13 +1,20 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { startedWith } from '../../../server/docker'
 import { hostedEachTest } from '../../../server/fixtures/hosted'
 import { DELETE, PUT } from './[id]/route'
 import { GET as DOCKER_OF, POST as DOCKER } from './[id]/docker/route'
 import { POST as MAKE_GRAPH } from './[id]/graph/route'
 import { POST as TEST } from './[id]/test/route'
 import { GET, POST } from './route'
+
+// The tool a start ran with is the test's: no container is started here.
+vi.mock('../../../server/docker', async original => ({
+  ...(await original<typeof import('../../../server/docker')>()),
+  startedWith: vi.fn(() => null),
+}))
 
 let home: string
 const saved = { ...process.env }
@@ -62,6 +69,18 @@ describe('the connections endpoints', () => {
     const off = await (await PUT(request('PUT', `/${id}`, { ...neo4j, password: undefined }), context(id))).json()
     expect(off).not.toHaveProperty('allowWrites')
     expect(off).not.toHaveProperty('password')
+  })
+
+  it('keep, for one New in Docker made, the container tool its start ran with, not one chosen since (#193)', async () => {
+    const made = { ...neo4j, madeInDocker: true }
+    vi.mocked(startedWith).mockReturnValueOnce('podman')
+    const { id } = (await (await POST(request('POST', '', made))).json()) as { id: string }
+    expect(vi.mocked(startedWith)).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'NEO4J', host: 'localhost' }))
+    const { findConnection } = await import('../../../server/connections')
+    expect(await findConnection(id)).toMatchObject({ containerTool: 'podman' })
+    // With no start kept, as after a restart, the one chosen now: the environment's, Docker.
+    const other = (await (await POST(request('POST', '', made))).json()) as { id: string }
+    expect(await findConnection(other.id)).toMatchObject({ containerTool: 'docker' })
   })
 
   it('remove a connection, which is then not listed', async () => {

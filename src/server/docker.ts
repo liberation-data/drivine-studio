@@ -358,13 +358,22 @@ export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'):
       )
     }
   }
-  const job: Job = { state: 'starting', detail: '', started: Date.now() }
+  const job: Job = { state: 'starting', detail: '', started: Date.now(), tool }
   jobs.set(run.name, job)
   void startIn(job, run, { ...draft, ...fill }, there, tool).catch((e: unknown) => {
     job.state = 'failed'
     job.error = e instanceof Error ? e.message : String(e)
   })
   return job
+}
+
+/**
+ * The tool the start of a draft's container ran with, while its job is kept: the one New in Docker's connection keeps,
+ * as the tool chosen now may be another than the one chosen for the start a moment ago (#193). Null where none is kept.
+ */
+export function startedWith(connection: ConnectionSettings): ContainerTool | null {
+  const made = dockerCommand(draftFor(connection))
+  return made.kind === 'command' ? (jobs.get(made.run.name)?.tool ?? null) : null
 }
 
 async function startIn(job: Job, given: DockerRun, settings: DockerDraft, there: Container, tool: ContainerTool) {
@@ -489,8 +498,11 @@ async function eligible(port: number, type: DatabaseType, tool: ContainerTool): 
   return found.length === 1 ? (found[0] as Inspected) : null
 }
 
+/** A connection's settings, saved or about to be, as far as its container is worked out from them. */
+type ConnectionSettings = Pick<Connection, 'type' | 'host' | 'port' | 'user' | 'password' | 'database'>
+
 /** A connection's settings as its container is worked out from them. */
-const draftFor = (connection: Connection): DockerDraft => ({
+const draftFor = (connection: ConnectionSettings): DockerDraft => ({
   type: connection.type,
   host: connection.host,
   port: connection.port ? String(connection.port) : '',

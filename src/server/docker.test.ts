@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { check } from './datasources'
-import { containerOf, containerTool, dockerHere, dockerOf, draftOf, firstFreeFrom, forgetChosenTool, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startLinked, stop, toolHere } from './docker'
+import { containerOf, containerTool, dockerHere, dockerOf, draftOf, firstFreeFrom, forgetChosenTool, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startedWith, startLinked, stop, toolHere } from './docker'
 
 // What `docker` answers, by its arguments: the test sets it, and every call is recorded.
 type Answer = { code: number; out?: string; err?: string; enoent?: boolean }
@@ -464,5 +464,15 @@ describe('the container tool, Docker or Podman (#193)', () => {
     expect(ran.at(-1)).toBe('docker.io/pgvector/pgvector:pg16')
     expect(calls).toContainEqual(['pull', 'docker.io/pgvector/pgvector:pg16'])
     expect(new Set(commands)).toEqual(new Set(['podman']))
+  })
+
+  it('says which tool a container\'s start ran with, for New in Docker\'s connection to keep, whatever is chosen since', async () => {
+    const settings = { type: 'POSTGRES' as const, host: 'localhost', port: Number(postgres.port), user: 'studio', password: 'secret', database: 'studio' }
+    answer = args => (args[0] === 'container' ? { code: 1 } : { code: 0 })
+    await start(postgres, 'podman')
+    process.env.DRIVINE_STUDIO_CONTAINERS = 'docker'
+    expect(await containerTool()).toBe('docker')
+    expect(startedWith(settings)).toBe('podman')
+    expect(startedWith({ ...settings, type: 'NEO4J' })).toBeNull()
   })
 })

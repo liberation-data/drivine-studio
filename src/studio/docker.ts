@@ -172,6 +172,8 @@ export interface Job {
   started: number
   milliseconds?: number
   error?: string
+  /** The container tool the start runs with, which New in Docker's connection then keeps (#193). */
+  tool?: 'docker' | 'podman'
 }
 
 /** Whether something on this machine already listens on the port, and what, when Docker can say. */
