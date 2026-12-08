@@ -86,9 +86,28 @@ export async function dockerHere(tool: ContainerTool = 'docker', platform: strin
     return { kind: 'absent', installed: true, why: 'Podman is installed but its machine is not running. Start it (podman machine start), and try again.' }
   }
   if (ran.err === 'ENOENT') {
-    return { kind: 'absent', installed: false, why: 'Docker is not installed here. Install Docker Desktop (docker.com), start it, and try again.' }
+    const get = platform === 'linux' ? 'Install Docker Engine (docs.docker.com/engine/install) or Docker Desktop' : 'Install Docker Desktop (docker.com)'
+    return { kind: 'absent', installed: false, why: `Docker is not installed here. ${get}, start it, and try again.` }
   }
-  return { kind: 'absent', installed: true, why: 'Docker is installed but its engine is not running. Start Docker Desktop, and try again.' }
+  // Up, but this user may not use it: on Linux, not in the docker group. Starting it again would not help.
+  if (platform === 'linux' && /permission denied/i.test(ran.err)) {
+    return {
+      kind: 'absent',
+      installed: true,
+      why: 'Docker is running, but this user may not use it. Add yourself to the docker group (sudo usermod -aG docker $USER), log in again, and try again.',
+    }
+  }
+  return { kind: 'absent', installed: true, why: `Docker is installed but its engine is not running. ${START_DOCKER[platform] ?? START_DOCKER.darwin}, and try again.` }
+}
+
+/**
+ * How to start Docker's engine, said and never done (#193): the studio starts no system service, and asks no password.
+ * Linux has Docker Engine as a system service more often than Docker Desktop, so both are said.
+ */
+const START_DOCKER: Record<string, string> = {
+  darwin: 'Open Docker Desktop (or run open -a Docker)',
+  win32: 'Start Docker Desktop from the Start menu',
+  linux: 'Start it: sudo systemctl start docker for Docker Engine, or systemctl --user start docker-desktop for Docker Desktop',
 }
 
 /** What asks a tool's engine to answer: Docker's server version, or Podman's host, which needs its machine off Linux. */
