@@ -14,7 +14,7 @@ const smoke = process.env.PODMAN_SMOKE === '1'
 describe.skipIf(!smoke)('Podman, for real', () => {
   const draft = { type: 'POSTGRES' as const, host: 'localhost', port: '55444', user: 'studio', password: 'studio-test-pass', database: 'studio' }
 
-  it('is chosen where it is all there is, and runs, finds and removes a database', async () => {
+  it('is chosen on Linux where it answers and keeps the studio's containers or Docker doesn't, and runs, finds and removes a database', async () => {
     delete process.env.DRIVINE_STUDIO_CONTAINERS
     forgetChosenTool()
     expect(await toolHere('podman')).toMatchObject({ installed: true, engine: true })
