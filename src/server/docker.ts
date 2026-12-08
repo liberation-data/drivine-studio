@@ -8,6 +8,7 @@ import type { DatabaseType } from '../studio/database'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
 import { check, forget, StatementError } from './datasources'
+import { readHomeFile, writeHomeFile } from './home'
 import { hostPorts, inspectedAll, linkEligible, serves, WHOLE_ID } from './containerLink'
 import { chooseTool, qualifiedImage, toolName } from './containerTool'
 import type { ContainerSetting, ContainerTool, ToolHere } from './containerTool'
@@ -105,10 +106,28 @@ export async function toolHere(tool: ContainerTool): Promise<ToolHere> {
   return { installed: true, engine, podman, studio }
 }
 
-/** The Containers setting: DRIVINE_STUDIO_CONTAINERS, docker or podman, else the studio's choice. */
-export const containerSetting = (env: Record<string, string | undefined> = process.env): ContainerSetting => {
+/** The Containers setting the environment fixes, DRIVINE_STUDIO_CONTAINERS (docker or podman), or null. */
+export const containerSettingOfEnvironment = (env: Record<string, string | undefined> = process.env): ContainerTool | null => {
   const given = env.DRIVINE_STUDIO_CONTAINERS?.trim().toLowerCase()
-  return given === 'docker' || given === 'podman' ? given : 'auto'
+  return given === 'docker' || given === 'podman' ? given : null
+}
+
+/** The Containers setting as chosen in Settings, kept in the studio's home: see SETTINGS. */
+const SETTINGS = 'settings.json'
+
+/** The Containers setting: the environment's, else the one chosen in Settings, else the studio's choice. */
+export async function containerSetting(): Promise<ContainerSetting> {
+  const fixed = containerSettingOfEnvironment()
+  if (fixed !== null) return fixed
+  const kept = (await readHomeFile<{ containers?: unknown }>(SETTINGS))?.containers
+  return kept === 'docker' || kept === 'podman' ? kept : 'auto'
+}
+
+/** Keeps the Containers setting chosen in Settings, and asks again which tool to use. */
+export async function chooseContainerSetting(setting: ContainerSetting): Promise<void> {
+  const kept = (await readHomeFile<Record<string, unknown>>(SETTINGS)) ?? {}
+  await writeHomeFile(SETTINGS, { ...kept, containers: setting })
+  forgetChosenTool()
 }
 
 /** The tool chosen a moment ago, asked again after a while, as a tool may be installed or started meanwhile. */
@@ -116,7 +135,8 @@ let chosen: { tool: ContainerTool; at: number } | null = null
 const CHOSEN_FOR_MS = 30_000
 
 /** The tool the studio makes and finds containers with now (chooseTool), from the setting and what each says here. */
-export async function containerTool(setting: ContainerSetting = containerSetting(), platform: string = process.platform): Promise<ContainerTool> {
+export async function containerTool(given?: ContainerSetting, platform: string = process.platform): Promise<ContainerTool> {
+  const setting = given ?? (await containerSetting())
   if (setting !== 'auto') return setting
   if (chosen && Date.now() - chosen.at < CHOSEN_FOR_MS) return chosen.tool
   const [docker, podman] = await Promise.all([toolHere('docker'), toolHere('podman')])

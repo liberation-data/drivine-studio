@@ -195,6 +195,19 @@ export const freeDockerPort = (type: DatabaseType): Promise<number> =>
 export const dockerAction = (action: 'start' | 'stop' | 'remove', draft: DockerDraft, id?: string): Promise<unknown> =>
   ask(`${API}/docker`, json('POST', { action, draft, ...(id ? { id } : {}) })).then(r => read<unknown>(r))
 
+/** The Containers setting (#193): Docker, Podman, or the studio's choice; the tool used now; whether the environment fixes it. */
+export interface ContainerSettingNow {
+  readonly setting: 'auto' | 'docker' | 'podman'
+  readonly tool: 'docker' | 'podman'
+  readonly fixed: boolean
+}
+
+export const containerSettingNow = (): Promise<ContainerSettingNow> =>
+  ask(`${API}/settings/containers`, { cache: 'no-store' }).then(r => read<ContainerSettingNow>(r))
+
+export const chooseContainers = (setting: ContainerSettingNow['setting']): Promise<ContainerSettingNow> =>
+  ask(`${API}/settings/containers`, json('PUT', { setting })).then(r => read<ContainerSettingNow>(r))
+
 /** How a connection's Docker container stands, for its editor to offer the fix that applies (#193). */
 export const connectionDocker = (id: string): Promise<DockerOfConnection> =>
   ask(`${API}/connections/${encodeURIComponent(id)}/docker`, { cache: 'no-store' }).then(r => read<DockerOfConnection>(r))
