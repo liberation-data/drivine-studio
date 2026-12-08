@@ -442,6 +442,16 @@ describe('the container tool, Docker or Podman (#193)', () => {
     expect(await containerTool('auto', 'darwin')).toBe('docker')
   })
 
+  it('forgets the tool chosen for every copy of this module, as Next may give each route its own, once the setting changes', async () => {
+    tools({ docker: { engine: false }, podman: {} })
+    expect(await containerTool('auto', 'darwin')).toBe('podman')
+    vi.resetModules()
+    const other = await import('./docker')
+    other.forgetChosenTool()
+    tools({ docker: {}, podman: { here: false } })
+    expect(await containerTool('auto', 'darwin')).toBe('docker')
+  })
+
   it('takes the setting over what it finds', async () => {
     const asked = tools({ docker: { engine: false }, podman: {} })
     process.env.DRIVINE_STUDIO_CONTAINERS = 'docker'

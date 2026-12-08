@@ -132,23 +132,29 @@ export async function chooseContainerSetting(setting: ContainerSetting): Promise
   forgetChosenTool()
 }
 
-/** The tool chosen a moment ago, asked again after a while, as a tool may be installed or started meanwhile. */
-let chosen: { tool: ContainerTool; at: number } | null = null
+/**
+ * The tool chosen a moment ago, asked again after a while, as a tool may be installed or started meanwhile. On
+ * globalThis, as the jobs are: Next may give each route its own copy of this module, and the setting's route forgets it
+ * for the Docker routes too.
+ */
+const chosenTool = globalThis as typeof globalThis & { __studioChosenTool?: { tool: ContainerTool; at: number } | null }
 const CHOSEN_FOR_MS = 30_000
 
 /** The tool the studio makes and finds containers with now (chooseTool), from the setting and what each says here. */
 export async function containerTool(given?: ContainerSetting, platform: string = process.platform): Promise<ContainerTool> {
   const setting = given ?? (await containerSetting())
   if (setting !== 'auto') return setting
+  const chosen = chosenTool.__studioChosenTool
   if (chosen && Date.now() - chosen.at < CHOSEN_FOR_MS) return chosen.tool
   const [docker, podman] = await Promise.all([toolHere('docker'), toolHere('podman')])
-  chosen = { tool: chooseTool({ docker, podman }, platform, setting), at: Date.now() }
-  return chosen.tool
+  const now = { tool: chooseTool({ docker, podman }, platform, setting), at: Date.now() }
+  chosenTool.__studioChosenTool = now
+  return now.tool
 }
 
 /** Forgets the tool chosen, so the next asks again: for tests, and once the setting changes. */
 export const forgetChosenTool = (): void => {
-  chosen = null
+  chosenTool.__studioChosenTool = null
 }
 
 /** The tool a connection's container was made or linked with: Docker for one made before the studio said which. */
