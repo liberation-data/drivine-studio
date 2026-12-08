@@ -119,6 +119,15 @@ linked, and only while it still publishes the connection's port), and the studio
 makes it. Where two containers would serve the connection, none is offered, as which is meant can't be told. Changing the connection's
 type, host or port forgets the link, as **Forget It** does. The environment's connection is never linked.
 
+The studio works with Podman as well as Docker: wherever Docker is said above, Podman does the same. Settings'
+**Containers** chooses which: Docker, Podman, or Automatic, which uses the one that keeps the studio's containers, else
+the one whose engine is running, else Podman on Linux and Docker elsewhere (and Podman where `docker` is Podman under
+Docker's name). The choice is kept in `settings.json` in the studio's home; `DRIVINE_STUDIO_CONTAINERS` (`docker` or
+`podman`), in the environment the studio is started in, sets it instead, and Settings then can't change it. Podman is
+given an image's whole name (`docker.io/library/…`), as it asks which registry a short one is from. A connection keeps
+the tool its container was made or linked with, and the studio asks after that container with that tool alone, whatever
+is chosen later; a connection made before the studio knew Podman is Docker's.
+
 A SQLite connection is a file, with no host, port, user or password: its **File** is the file's whole path, from the
 root or from `~` (in the desktop app, **Choose…** picks it), and its graph names its tables in the file, as on
 Postgres. Drivine makes a file that is not there, and the graph's tables on its first connection, but the studio
