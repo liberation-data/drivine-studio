@@ -33,7 +33,8 @@ const POLL_MS = 2_000
  */
 const placesOf = (platform: NodeJS.Platform, env: Record<string, string | undefined>): string[] => {
   if (platform === 'win32') {
-    const programs = env.ProgramFiles ?? env.PROGRAMFILES ?? 'C:\\Program Files'
+    // ProgramW6432 is the 64-bit Program Files, where both installers put their commands, to a 32-bit Node as well.
+    const programs = env.ProgramW6432 ?? env.ProgramFiles ?? env.PROGRAMFILES ?? 'C:\\Program Files'
     return [`${programs}\\Docker\\Docker\\resources\\bin`, `${programs}\\RedHat\\Podman`]
   }
   return ['/usr/local/bin', '/opt/homebrew/bin', '/Applications/Docker.app/Contents/Resources/bin', '/opt/podman/bin']
@@ -43,13 +44,14 @@ const placesOf = (platform: NodeJS.Platform, env: Record<string, string | undefi
  * The environment a container tool's command is run with: the one given, its path searched in Docker's and Podman's
  * places too (`placesOf`). Joined by the platform's own separator, `;` on Windows, and set under the name the
  * environment already has for its path: Windows' is `Path`, and a second `PATH` beside it would not be the one searched.
+ * Where it has more than one spelling, the first by name, which is the one spawn keeps on Windows.
  */
 export function toolEnvironment(
   env: Record<string, string | undefined> = process.env,
   platform: NodeJS.Platform = process.platform,
 ): NodeJS.ProcessEnv {
   const windows = platform === 'win32'
-  const key = (windows ? Object.keys(env).find(k => k.toUpperCase() === 'PATH') : undefined) ?? (windows ? 'Path' : 'PATH')
+  const key = (windows ? Object.keys(env).filter(k => k.toUpperCase() === 'PATH').sort()[0] : undefined) ?? (windows ? 'Path' : 'PATH')
   const joined = [env[key] ?? '', ...placesOf(platform, env)].filter(Boolean).join(windows ? ';' : ':')
   // As spawn takes it: what was given, which is the process's own but in a test.
   return { ...env, [key]: joined } as NodeJS.ProcessEnv

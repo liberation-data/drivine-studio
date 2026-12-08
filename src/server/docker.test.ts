@@ -566,6 +566,17 @@ describe('the environment a container tool is run with (#197)', () => {
     expect(Object.keys(env)).toEqual(['PATH'])
   })
 
+  it('on Windows, extends the path spawn keeps where both `PATH` and `Path` are given, the first by name', () => {
+    // Node keeps one of a key's spellings on Windows, the first in sorted order: `PATH`, as from MSYS's or Cygwin's shell.
+    const env = toolEnvironment({ Path: 'C:\\a', PATH: 'C:\\b' }, 'win32')
+    expect(env.PATH).toBe('C:\\b;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\RedHat\\Podman')
+  })
+
+  it('on Windows, looks in the 64-bit Program Files where a 32-bit Node is given the 32-bit one', () => {
+    const env = toolEnvironment({ Path: 'C:\\bin', ProgramFiles: 'C:\\Program Files (x86)', ProgramW6432: 'C:\\Program Files' }, 'win32')
+    expect(env.Path).toBe('C:\\bin;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\RedHat\\Podman')
+  })
+
   it('with no path given, is the places alone', () => {
     expect(toolEnvironment({}, 'linux').PATH).toBe('/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:/opt/podman/bin')
     expect(toolEnvironment({}, 'win32').Path).toBe('C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\RedHat\\Podman')
