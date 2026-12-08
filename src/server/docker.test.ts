@@ -451,7 +451,11 @@ describe('the container tool, Docker or Podman (#193)', () => {
 
   it('says how to start Podman\'s machine, or install it', async () => {
     tools({ podman: { engine: false } })
-    expect(await dockerHere('podman')).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/podman machine start/) })
+    expect(await dockerHere('podman', 'darwin')).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/podman machine start/) })
+    // On Linux there is no machine to start: what Podman said is given instead.
+    const linux = await dockerHere('podman', 'linux')
+    expect(linux).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/cannot connect/) })
+    expect(JSON.stringify(linux)).not.toMatch(/machine/)
     tools({ podman: { here: false } })
     expect(await dockerHere('podman')).toMatchObject({ kind: 'absent', installed: false, why: expect.stringMatching(/Podman is not installed/) })
   })

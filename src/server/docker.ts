@@ -75,11 +75,13 @@ export function runTool(tool: ContainerTool, args: readonly string[], line?: (te
 }
 
 /** Whether a tool is installed, and its engine answering: Docker's daemon, or Podman's machine off Linux. */
-export async function dockerHere(tool: ContainerTool = 'docker'): Promise<DockerHere> {
+export async function dockerHere(tool: ContainerTool = 'docker', platform: string = process.platform): Promise<DockerHere> {
   const ran = await runTool(tool, engineArgs(tool))
   if (ran.code === 0) return { kind: 'ready' }
   if (tool === 'podman') {
     if (ran.err === 'ENOENT') return { kind: 'absent', installed: false, why: 'Podman is not installed here. Install it (podman.io), and try again.' }
+    // On Linux Podman runs with no machine: what it said is the reason.
+    if (platform === 'linux') return { kind: 'absent', installed: true, why: `Podman is installed but did not answer: ${lastLine(ran.err) || 'no reason given'}` }
     return { kind: 'absent', installed: true, why: 'Podman is installed but its machine is not running. Start it (podman machine start), and try again.' }
   }
   if (ran.err === 'ENOENT') {
