@@ -130,7 +130,7 @@ function Loaded({ subject, catalog, connection, onClear }: { subject: Subject; c
             <p>No {subjectName(subject)} satisfies these conditions.</p>
           </div>
         )}
-        {selection && <Inspector selection={selection} nodes={result?.graph.nodes ?? []} fragments={fragments} />}
+        {selection && <Inspector selection={selection} nodes={result?.graph.nodes ?? []} fragments={fragments} model={catalog.fragments} />}
       </div>
     </>
   )

@@ -18,7 +18,9 @@ import { CompiledSqlView } from './CompiledSql'
 import { LiveSql } from './LiveSql'
 import { compilesToSql, useLiveCompile } from './liveCompile'
 import { page } from './backend'
-import { cellText, graphOf, parametersOf, withConnections, writtenText } from './results'
+import { cellText, graphOf, parametersOf, plainOf, withConnections, writtenText } from './results'
+import { collapsedCell } from './largeValues'
+import { LargeValue } from './LargeValue'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
 import type { Connected } from './connect'
 import { useSchema } from './schema'
@@ -60,7 +62,7 @@ const LIVE_SQL = 'drivine-studio.cypher.live-sql'
 const COMPARE = 'drivine-studio.cypher.compare-stores'
 
 export function Cypher() {
-  const { connection, pendingCypher, takeCypher, savedQuery } = useStudio()
+  const { connection, pendingCypher, takeCypher, savedQuery, catalog } = useStudio()
   // The saved query the editor holds, when it was opened from one or saved as one: Save saves over it.
   const [savedAs, setSavedAs] = useState<SavedAs | null>(null)
   // The name sheet, open to save under a name, or to save a copy under a new one.
@@ -411,7 +413,7 @@ export function Cypher() {
               ) : (
                 <GraphView graph={drawn.graph} live={live} fragments={drawn.labels} onSelect={setSelection} />
               )}
-              {selection && <Inspector selection={selection} nodes={drawn.graph.nodes} fragments={drawn.labels} />}
+              {selection && <Inspector selection={selection} nodes={drawn.graph.nodes} fragments={drawn.labels} model={catalog?.fragments ?? []} />}
             </div>
           ) : view === 'sql' && ran ? (
             <CompiledSqlView connection={ran.connection} statement={ran.statement} parameters={ran.parameters} />
@@ -489,6 +491,8 @@ function Rows({ result }: { result: CypherResult }) {
           render: (row: Row) => {
             const cell = row.cells[i]
             const text = cell ? cellText(cell) : ''
+            const collapsed = cell ? collapsedCell(cell) : null
+            if (cell?.kind === 'list' && collapsed) return <LargeValue values={cell.items.map(plainOf)} collapsed={collapsed} name={column} />
             return <span className={cell?.kind === 'null' ? 'studio-cell desk-text-muted' : 'studio-cell'} title={text}>{text}</span>
           },
         }))}

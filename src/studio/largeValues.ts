@@ -1,0 +1,53 @@
+import type { Fragment } from './api'
+import type { Cell } from './database'
+
+/*
+ * Large values, such as an embedding's 1,536 numbers, collapsed to a chip that expands (#195). By size alone, so nothing
+ * is guessed: a list of more than NUMBERS_OVER numbers, or more than ITEMS_OVER items of any kind. Called an embedding
+ * only where something real says the property is a vector: here, the model's declaration of it (Drivine's vector index on
+ * the property, `vector` in the catalog); never a list's shape or a property's name.
+ */
+
+/** More numbers than this in a list, and it is collapsed: a short list of numbers still reads well inline. */
+export const NUMBERS_OVER = 32
+/** More items of any kind than this in a list, and it is collapsed. */
+export const ITEMS_OVER = 64
+
+/** A list collapsed: how many items it has, whether all are numbers, and, where the model says so, that it is a vector. */
+export interface Collapsed {
+  readonly count: number
+  readonly numbers: boolean
+  readonly vector: boolean
+}
+
+const collapse = (count: number, numbers: boolean): Omit<Collapsed, 'vector'> | null =>
+  (numbers && count > NUMBERS_OVER) || count > ITEMS_OVER ? { count, numbers } : null
+
+/** A value as the graph gives it (a node's property), collapsed where it is a large list; else null. */
+export function collapsedValue(value: unknown, vector = false): Collapsed | null {
+  if (!Array.isArray(value)) return null
+  const shape = collapse(value.length, value.length > 0 && value.every(v => typeof v === 'number'))
+  return shape ? { ...shape, vector: vector && shape.numbers } : null
+}
+
+/** A cell of a result, collapsed where it is a large list; else null. A cell names no property, so it is no vector here. */
+export function collapsedCell(cell: Cell): Collapsed | null {
+  if (cell.kind !== 'list') return null
+  const numbers = cell.items.length > 0 && cell.items.every(item => item.kind === 'value' && typeof item.value === 'number')
+  const shape = collapse(cell.items.length, numbers)
+  return shape ? { ...shape, vector: false } : null
+}
+
+/** A collapsed list's chip: `[embedding · 1536 dims]` where the model says it is a vector, `[1536 numbers]`, `[200 items]`. */
+export const chipText = (collapsed: Collapsed): string =>
+  collapsed.vector ? `[embedding · ${collapsed.count} dims]` : `[${collapsed.count} ${collapsed.numbers ? 'numbers' : 'items'}]`
+
+/**
+ * Whether the model declares a node's property a vector: the fragment the node was loaded as, or, for a node from Cypher,
+ * which names none, each fragment whose labels the node carries. The property is matched by its name or by the name it
+ * is stored under.
+ */
+export function vectorProperty(fragments: readonly Fragment[], node: { fragment: string; labels: readonly string[] }, key: string): boolean {
+  const own = fragments.filter(f => (node.fragment ? f.name === node.fragment || f.id === node.fragment : f.labels.length > 0 && f.labels.every(l => node.labels.includes(l))))
+  return own.some(f => f.properties.some(p => p.vector !== undefined && (p.name === key || p.stored === key)))
+}

@@ -719,3 +719,24 @@ test('draws its own water with no host wallpaper, and the host\'s wallpaper wher
   await page.evaluate(() => document.documentElement.style.removeProperty('--desk-wallpaper'))
   expect(await ground()).toEqual(own)
 })
+
+/*
+ * A large list, as an embedding is, collapsed to a chip that opens it, with how many there are and Copy as JSON (#195).
+ * By size alone: a short list stays inline.
+ */
+test('collapses a large list to a chip that opens every value, and keeps a short one inline', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'RETURN range(1, 100) AS many, range(1, 3) AS few')
+  await ran(page)
+  const chip = page.getByRole('button', { name: '[100 numbers]' })
+  await expect(chip).toBeVisible()
+  await expect(page.getByText('[1, 2, 3]', { exact: true })).toBeVisible()
+  await chip.click()
+  const sheet = page.getByRole('dialog', { name: 'many' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByText('100 numbers', { exact: true })).toBeVisible()
+  await expect(sheet.getByLabel('All 100 numbers')).toHaveText(Array.from({ length: 100 }, (_, i) => i + 1).join(', '))
+  await expect(sheet.getByRole('button', { name: 'Copy as JSON' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toBeHidden()
+})

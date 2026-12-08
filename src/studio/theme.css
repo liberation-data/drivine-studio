@@ -141,3 +141,14 @@
   background: var(--studio-frost); backdrop-filter: blur(32px) saturate(140%); -webkit-backdrop-filter: blur(32px) saturate(140%);
   border-bottom: 1px solid rgb(255 255 255 / 14%);
 }
+
+/* A large list, as an embedding is, collapsed to a chip that opens it (#195): quiet, as a value is, and plainly chosen. */
+.studio-chip {
+  font: inherit; font-size: var(--desk-text-small); padding: 0 6px; border-radius: var(--desk-control-radius); cursor: pointer;
+  border: 1px solid var(--desk-rule); background: var(--desk-surface); color: var(--desk-muted);
+}
+.studio-chip:hover { color: var(--desk-ink); }
+.studio-large-values {
+  max-height: 50vh; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-all;
+  font-family: var(--desk-font-mono); font-size: var(--desk-text-small);
+}
