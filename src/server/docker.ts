@@ -10,7 +10,7 @@ import type { Connection } from './connections'
 import { check, forget, StatementError } from './datasources'
 import { readHomeFile, serially, writeHomeFile } from './home'
 import { hostPorts, inspectedAll, linkEligible, serves, WHOLE_ID } from './containerLink'
-import { chooseTool, qualifiedImage, toolName } from './containerTool'
+import { chooseTool, CONTAINER_TOOLS, qualifiedImage, toolName } from './containerTool'
 import type { ContainerSetting, ContainerTool, ToolHere } from './containerTool'
 import type { ContainerLink, Inspected } from './containerLink'
 
@@ -27,14 +27,15 @@ const WAIT_DEFAULT_MS = 2 * 60_000
 const POLL_MS = 2_000
 
 /**
- * Where Docker's command is, as well as the PATH given. The desktop app, opened from the Finder, is given the system's
- * PATH only, which has neither Docker Desktop's nor Homebrew's directory in it.
+ * Where Docker's and Podman's commands are, as well as the PATH given. The desktop app, opened from the Finder, is given
+ * the system's PATH only, which has neither Docker Desktop's, Homebrew's nor Podman's installer's directory in it.
  */
 const PATH = [
   process.env.PATH ?? '',
   '/usr/local/bin',
   '/opt/homebrew/bin',
   '/Applications/Docker.app/Contents/Resources/bin',
+  '/opt/podman/bin',
 ].filter(Boolean).join(':')
 
 interface Ran {
@@ -201,6 +202,9 @@ async function container(run: DockerRun, tool: ContainerTool = 'docker'): Promis
 // One start at a time for each container, kept across the dev server's reloads of this module.
 const jobs: Map<string, Job> = ((globalThis as { __studioDockerJobs?: Map<string, Job> }).__studioDockerJobs ??= new Map())
 
+/** A start's key among the jobs: by tool as well as name, as Docker and Podman each may have a container of one name. */
+const jobOf = (tool: ContainerTool, name: string): string => `${tool} ${name}`
+
 const active = (job: Job | undefined) => job !== undefined && job.state !== 'ready' && job.state !== 'failed'
 
 /** The container for a draft, or why there is none. */
@@ -235,7 +239,7 @@ export async function status(draft: DockerDraft, tool: ContainerTool = 'docker')
   const there: Container = here.kind === 'ready' ? await container(run, tool) : { kind: 'missing' }
   // The container's own port is not taken from it: only something else on it is said.
   const own = there.kind === 'running' && there.port === run.port
-  return { tool, docker: here, container: there, port: own ? { kind: 'free' } : await portHere(run.port, here.kind === 'ready' ? tool : null), job: jobs.get(run.name) ?? null }
+  return { tool, docker: here, container: there, port: own ? { kind: 'free' } : await portHere(run.port, here.kind === 'ready' ? tool : null), job: jobs.get(jobOf(tool, run.name)) ?? null }
 }
 
 /**
@@ -358,7 +362,7 @@ export function draftOf(input: unknown): DockerDraft {
  */
 export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'): Promise<Job> {
   const { run, fill } = runOf(draft)
-  const current = jobs.get(run.name)
+  const current = jobs.get(jobOf(tool, run.name))
   if (active(current)) return current!
   const here = await dockerHere(tool)
   if (here.kind === 'absent') throw new ConnectionError(here.why)
@@ -381,7 +385,7 @@ export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'):
     }
   }
   const job: Job = { state: 'starting', detail: '', started: Date.now(), tool }
-  jobs.set(run.name, job)
+  jobs.set(jobOf(tool, run.name), job)
   void startIn(job, run, { ...draft, ...fill }, there, tool).catch((e: unknown) => {
     job.state = 'failed'
     job.error = e instanceof Error ? e.message : String(e)
@@ -395,7 +399,10 @@ export async function start(draft: DockerDraft, tool: ContainerTool = 'docker'):
  */
 export function startedWith(connection: ConnectionSettings): ContainerTool | null {
   const made = dockerCommand(draftFor(connection))
-  return made.kind === 'command' ? (jobs.get(made.run.name)?.tool ?? null) : null
+  if (made.kind !== 'command') return null
+  // The latest start of either tool's container of that name.
+  const kept = CONTAINER_TOOLS.map(tool => jobs.get(jobOf(tool, made.run.name))).filter((job): job is Job => job !== undefined)
+  return kept.sort((a, b) => b.started - a.started)[0]?.tool ?? null
 }
 
 async function startIn(job: Job, given: DockerRun, settings: DockerDraft, there: Container, tool: ContainerTool) {
@@ -483,7 +490,7 @@ export async function stop(draft: DockerDraft, remove: boolean, tool: ContainerT
   if (!there.ours) throw new ConnectionError(`The studio did not make ${run.name}, so it leaves it alone.`)
   const ran = await runTool(tool, remove ? ['rm', '-f', run.name] : ['stop', run.name])
   if (ran.code !== 0) throw new Error(lastLine(ran.err))
-  jobs.delete(run.name)
+  jobs.delete(jobOf(tool, run.name))
   return container(run, tool)
 }
 

@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { check } from './datasources'
-import { containerOf, containerTool, dockerHere, dockerOf, draftOf, firstFreeFrom, forgetChosenTool, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startedWith, startLinked, stop, toolHere } from './docker'
+import { containerOf, containerTool, dockerHere, dockerOf, draftOf, firstFreeFrom, forgetChosenTool, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startedWith, startLinked, status, stop, toolHere } from './docker'
 
 // What `docker` answers, by its arguments: the test sets it, and every call is recorded.
 type Answer = { code: number; out?: string; err?: string; enoent?: boolean }
@@ -11,11 +11,14 @@ let answer: (args: string[]) => Answer
 const calls: string[][] = []
 /** The command each call ran: docker, or podman. */
 const commands: string[] = []
+/** The PATH each call was given. */
+let lastPath = ''
 
 vi.mock('node:child_process', () => ({
-  spawn: (command: string, args: string[]) => {
+  spawn: (command: string, args: string[], options?: { env?: Record<string, string | undefined> }) => {
     calls.push(args)
     commands.push(command)
+    lastPath = options?.env?.PATH ?? ''
     const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter() })
     const given = answer(args)
     setTimeout(() => {
@@ -478,6 +481,31 @@ describe('the container tool, Docker or Podman (#193)', () => {
     expect(ran.at(-1)).toBe('docker.io/pgvector/pgvector:pg16')
     expect(calls).toContainEqual(['pull', 'docker.io/pgvector/pgvector:pg16'])
     expect(new Set(commands)).toEqual(new Set(['podman']))
+  })
+
+  it('finds Podman where its installer for the Mac puts it, which the desktop app opened from the Finder isn\'t told', async () => {
+    tools({ podman: {} })
+    await toolHere('podman')
+    expect(lastPath.split(':')).toContain('/opt/podman/bin')
+  })
+
+  it('keeps each tool\'s start apart, as each has a container of the same name: its state, a stop, and which ran last', async () => {
+    const memgraph = { ...postgres, type: 'MEMGRAPH' as const, user: '', password: '', database: '' }
+    const settings = { type: 'MEMGRAPH' as const, host: 'localhost', port: Number(postgres.port) }
+    answer = args => (args[0] === 'container' ? { code: 1 } : { code: 0 })
+    const job = await start(memgraph, 'podman')
+    await vi.waitFor(() => expect(job.state).toBe('ready'))
+    expect((await status(memgraph, 'docker')).job).toBeNull()
+    expect((await status(memgraph, 'podman')).job).toEqual(job)
+    // Docker's container of that name stopped: Podman's start is still said.
+    answer = dockerWith({ container: inspected(true, { 'org.drivine.studio': '1' }, postgres.port) })
+    await stop(memgraph, false, 'docker')
+    expect((await status(memgraph, 'podman')).job).toEqual(job)
+    expect(startedWith(settings)).toBe('podman')
+    answer = args => (args[0] === 'container' ? { code: 1 } : { code: 0 })
+    const later = await start(memgraph, 'docker')
+    await vi.waitFor(() => expect(later.state).toBe('ready'))
+    expect(startedWith(settings)).toBe('docker')
   })
 
   it('says which tool a container\'s start ran with, for New in Docker\'s connection to keep, whatever is chosen since', async () => {
