@@ -179,6 +179,27 @@ describe('a port something else holds', () => {
     expect(await portHere(port, true)).toEqual({ kind: 'free' })
   })
 
+  it('is said to be held by a container that Docker gave the port to, as with `-p 5432` or `-P`, but offers none to link', async () => {
+    const { server, port } = await held()
+    try {
+      // Asked for no port here, Docker picked one: only the running container's NetworkSettings say which, and it is
+      // another once the container starts again, so the container is named as the holder but is not one to link.
+      const ephemeral = JSON.stringify([{
+        Name: '/their-pg', State: { Running: true }, Config: { Image: 'postgres:16', Labels: null },
+        HostConfig: { PortBindings: { '5432/tcp': [{ HostIp: '', HostPort: '' }] } },
+        NetworkSettings: { Ports: { '5432/tcp': [{ HostIp: '0.0.0.0', HostPort: String(port) }, { HostIp: '::', HostPort: String(port) }] } },
+      }])
+      answer = args =>
+        args[0] === 'ps' ? { code: 0, out: 'their-pg\n' }
+          : args[0] === 'container' ? { code: 0, out: ephemeral }
+          : { code: 0 }
+      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: 'the container their-pg', container: null, image: 'postgres:16', runs: 'POSTGRES' })
+      expect(publishedPorts(JSON.parse(ephemeral))).toEqual([])
+    } finally {
+      server.close()
+    }
+  })
+
   it('stops a start before anything is downloaded', async () => {
     const { server, port } = await held()
     try {

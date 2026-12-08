@@ -161,7 +161,8 @@ export async function portHere(port: number, askDocker: boolean): Promise<PortHe
   let runs: Found | null = null
   if (askDocker) {
     // `publish=` matches a container's own port as well as the one it publishes here: each is inspected, and only one
-    // that publishes this port here holds it.
+    // that holds this port here is said. Only one made to publish it is named to link: a port Docker picked for it is
+    // another once it starts again.
     const ran = await docker(['ps', '--filter', `publish=${port}`, '--format', '{{.Names}}'])
     const names = ran.code === 0 ? ran.out.split(/\r?\n/).map(n => n.trim()).filter(Boolean) : []
     for (const name of names) {
@@ -174,9 +175,10 @@ export async function portHere(port: number, askDocker: boolean): Promise<PortHe
         continue
       }
       const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { Name?: unknown; Config?: { Image?: unknown } } | undefined
-      if (!it || it.Name !== `/${name}` || !publishedPorts(inspected).includes(port)) continue
+      const published = publishedPorts(inspected).includes(port)
+      if (!it || it.Name !== `/${name}` || !(published || boundPorts(inspected).includes(port))) continue
       by = `the container ${name}`
-      container = name
+      container = published ? name : null
       // The image it was made from, by name: `docker ps` gives an id once the name has moved to a newer image.
       image = typeof it.Config?.Image === 'string' && it.Config.Image.trim() ? it.Config.Image.trim() : null
       if (image) runs = kindOfImage(image)
@@ -374,10 +376,24 @@ export async function stop(draft: DockerDraft, remove: boolean): Promise<Contain
   return container(run)
 }
 
-/** The ports on this machine a container publishes, as `docker inspect` gives them, running or stopped. */
+type Bindings = Record<string, { HostPort?: string }[] | null> | null | undefined
+
+const hostPorts = (bindings: Bindings): number[] =>
+  Object.values(bindings ?? {}).flatMap(each => (each ?? []).map(b => Number(b.HostPort)).filter(n => Number.isInteger(n) && n > 0))
+
+/**
+ * The ports on this machine a container publishes, as `docker inspect` gives them, running or stopped: those it was made
+ * to publish, not one Docker picked for it (`-p 5432`, `-P`), which is another each time it starts.
+ */
 export function publishedPorts(inspected: unknown): number[] {
-  const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { HostConfig?: { PortBindings?: Record<string, { HostPort?: string }[] | null> | null } } | undefined
-  return Object.values(it?.HostConfig?.PortBindings ?? {}).flatMap(bindings => (bindings ?? []).map(b => Number(b.HostPort)).filter(Number.isInteger))
+  const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { HostConfig?: { PortBindings?: Bindings } } | undefined
+  return hostPorts(it?.HostConfig?.PortBindings)
+}
+
+/** The ports on this machine a running container holds now, the ones Docker picked for it as well. */
+const boundPorts = (inspected: unknown): number[] => {
+  const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { NetworkSettings?: { Ports?: Bindings } } | undefined
+  return hostPorts(it?.NetworkSettings?.Ports)
 }
 
 /**
