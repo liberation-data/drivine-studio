@@ -43,11 +43,12 @@ export const chipText = (collapsed: Collapsed): string =>
   collapsed.vector ? `[embedding · ${collapsed.count} dims]` : `[${collapsed.count} ${collapsed.numbers ? 'numbers' : 'items'}]`
 
 /**
- * Whether the model declares a node's property a vector: the fragment the node was loaded as, or, for a node from Cypher,
- * which names none, each fragment whose labels the node carries. The property is matched by its name or by the name it
- * is stored under.
+ * Whether the model declares a node's property a vector: each fragment whose labels the node carries, which takes in
+ * the fragment a node was loaded as, as the Canvas loads it, and a node from Cypher alike, whose `fragment` is only its
+ * first label (`graphOf`), so is never matched as a fragment's name. A fragment with no labels names no node. The
+ * property is matched by its name or by the name it is stored under.
  */
-export function vectorProperty(fragments: readonly Fragment[], node: { fragment: string; labels: readonly string[] }, key: string): boolean {
-  const own = fragments.filter(f => (node.fragment ? f.name === node.fragment || f.id === node.fragment : f.labels.length > 0 && f.labels.every(l => node.labels.includes(l))))
+export function vectorProperty(fragments: readonly Fragment[], node: { labels: readonly string[] }, key: string): boolean {
+  const own = fragments.filter(f => f.labels.length > 0 && f.labels.every(l => node.labels.includes(l)))
   return own.some(f => f.properties.some(p => p.vector !== undefined && (p.name === key || p.stored === key)))
 }

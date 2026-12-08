@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Fragment, Property } from './api'
 import type { Cell } from './database'
+import { graphOf, plainOf } from './results'
 import { chipText, collapsedCell, collapsedValue, ITEMS_OVER, NUMBERS_OVER, vectorProperty } from './largeValues'
 
 const numbers = (n: number) => Array.from({ length: n }, (_, i) => i / 10)
@@ -39,16 +40,38 @@ describe('whether the model declares a node\'s property a vector', () => {
   const prop = (name: string, more: Partial<Property> = {}): Property => ({ name, stored: name, type: 'list', nullable: true, ...more })
   const doc = { id: 'f1', name: 'Doc', module: 'm', labels: ['Doc'], properties: [prop('embedding', { vector: { similarity: 'cosine', dimensions: 1536 } }), prop('tags')] } as unknown as Fragment
 
-  it('reads the fragment a node was loaded as, or for a node from Cypher each fragment whose labels it carries', () => {
-    expect(vectorProperty([doc], { fragment: 'Doc', labels: ['Doc'] }, 'embedding')).toBe(true)
-    expect(vectorProperty([doc], { fragment: '', labels: ['Doc', 'Extra'] }, 'embedding')).toBe(true)
-    expect(vectorProperty([doc], { fragment: '', labels: ['Other'] }, 'embedding')).toBe(false)
-    expect(vectorProperty([doc], { fragment: 'Doc', labels: ['Doc'] }, 'tags')).toBe(false)
-    expect(vectorProperty([], { fragment: '', labels: ['Doc'] }, 'embedding')).toBe(false)
+  it('reads each fragment whose labels the node carries, as the Canvas loads it and as Cypher gives it', () => {
+    expect(vectorProperty([doc], { labels: ['Doc'] }, 'embedding')).toBe(true)
+    expect(vectorProperty([doc], { labels: ['Doc', 'Extra'] }, 'embedding')).toBe(true)
+    expect(vectorProperty([doc], { labels: ['Other'] }, 'embedding')).toBe(false)
+    expect(vectorProperty([doc], { labels: ['Doc'] }, 'tags')).toBe(false)
+    expect(vectorProperty([], { labels: ['Doc'] }, 'embedding')).toBe(false)
+  })
+
+  it('matches no fragment by its name, which a node from Cypher only seems to give as its first label', () => {
+    // graphOf gives a Cypher node its first label as `fragment`: a fragment named so, of other labels, is not its own.
+    const named = { ...doc, name: 'Note', labels: ['Document'] } as unknown as Fragment
+    expect(vectorProperty([named], graphOf({ nodes: [{ id: '1', labels: ['Note'], properties: {} }], relationships: [] }).graph.nodes[0]!, 'embedding')).toBe(false)
+  })
+
+  it('matches no node to a fragment with no labels, and a subtype only where the node carries all of its labels', () => {
+    expect(vectorProperty([{ ...doc, labels: [] } as unknown as Fragment], { labels: ['Doc'] }, 'embedding')).toBe(false)
+    const special = { ...doc, name: 'Special', labels: ['Doc', 'Special'] } as unknown as Fragment
+    const plain = { ...doc, properties: [prop('embedding')] } as unknown as Fragment
+    expect(vectorProperty([plain, special], { labels: ['Doc'] }, 'embedding')).toBe(false)
+    expect(vectorProperty([plain, special], { labels: ['Special', 'Doc'] }, 'embedding')).toBe(true)
   })
 
   it('matches the property by the name it is stored under too', () => {
     const stored = { ...doc, properties: [prop('embedding', { stored: 'emb', vector: { similarity: 'cosine' } })] } as unknown as Fragment
-    expect(vectorProperty([stored], { fragment: 'Doc', labels: ['Doc'] }, 'emb')).toBe(true)
+    expect(vectorProperty([stored], { labels: ['Doc'] }, 'emb')).toBe(true)
+  })
+})
+
+describe('a large list\'s values, for Copy as JSON', () => {
+  it('keeps a nested list and a map whole, never as a chip\'s text', () => {
+    const inner: Cell = cells(numbers(40))
+    expect(plainOf({ kind: 'list', items: [inner, { kind: 'map', entries: [{ key: 'v', value: inner }] }] }))
+      .toEqual([numbers(40), { v: numbers(40) }])
   })
 })

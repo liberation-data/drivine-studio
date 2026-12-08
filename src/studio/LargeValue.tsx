@@ -1,5 +1,5 @@
 import { Button, Sheet } from '@liberation-data/desk/react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { chipText } from './largeValues'
 import type { Collapsed } from './largeValues'
 
@@ -9,31 +9,58 @@ import type { Collapsed } from './largeValues'
  */
 export function LargeValue({ values, collapsed, name }: { values: readonly unknown[]; collapsed: Collapsed; name: string }) {
   const [open, setOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const json = JSON.stringify(values)
   const count = `${collapsed.count} ${collapsed.vector ? 'dimensions' : collapsed.numbers ? 'numbers' : 'items'}`
-  const copy = () => {
-    void navigator.clipboard?.writeText(json).then(() => setCopied(true), () => setCopied(false))
-  }
   return (
     <>
-      <button type="button" className="studio-chip" title={`Show all ${count}`} onClick={() => { setCopied(false); setOpen(true) }}>
+      <button type="button" className="studio-chip" title={`Show all ${count}`} onClick={() => setOpen(true)}>
         {chipText(collapsed)}
       </button>
-      <Sheet
-        open={open}
-        onDismiss={() => setOpen(false)}
-        title={name}
-        description={collapsed.vector ? `An embedding: ${count}.` : count}
-        actions={
-          <>
-            <Button onClick={copy}>{copied ? 'Copied' : 'Copy as JSON'}</Button>
-            <Button intent="default" onClick={() => setOpen(false)}>Done</Button>
-          </>
-        }
-      >
-        <pre className="studio-large-values" aria-label={`All ${count}`}>{values.map(v => (typeof v === 'string' ? v : JSON.stringify(v))).join(', ')}</pre>
-      </Sheet>
+      {/* The values are written out only while open: a table may hold many chips, each of thousands of numbers. */}
+      {open && <AllValues values={values} name={name} count={count} vector={collapsed.vector} onDone={() => setOpen(false)} />}
     </>
   )
+}
+
+function AllValues({ values, name, count, vector, onDone }: { values: readonly unknown[]; name: string; count: string; vector: boolean; onDone: () => void }) {
+  const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no')
+  const text = useMemo(() => values.map(v => (typeof v === 'string' ? v : JSON.stringify(v))).join(', '), [values])
+  const copy = () => {
+    const json = JSON.stringify(values)
+    const written = navigator.clipboard ? navigator.clipboard.writeText(json) : Promise.reject(new Error('no clipboard'))
+    written.then(() => setCopied('yes'), () => setCopied(copiedByCommand(json) ? 'yes' : 'failed'))
+  }
+  return (
+    <Sheet
+      open
+      onDismiss={onDone}
+      title={name}
+      description={vector ? `An embedding: ${count}.` : count}
+      actions={
+        <>
+          <Button onClick={copy}>{copied === 'yes' ? 'Copied' : copied === 'failed' ? 'Couldn’t copy' : 'Copy as JSON'}</Button>
+          <Button intent="default" onClick={onDone}>Done</Button>
+        </>
+      }
+    >
+      <pre className="studio-large-values" aria-label={`All ${count}`}>{text}</pre>
+    </Sheet>
+  )
+}
+
+/** Where there is no clipboard (a page over plain http, or one refused), the older copy command, from a hidden field. */
+function copiedByCommand(text: string): boolean {
+  const field = document.createElement('textarea')
+  field.value = text
+  field.setAttribute('readonly', '')
+  field.style.position = 'fixed'
+  field.style.opacity = '0'
+  document.body.appendChild(field)
+  field.select()
+  try {
+    return document.execCommand('copy')
+  } catch {
+    return false
+  } finally {
+    field.remove()
+  }
 }

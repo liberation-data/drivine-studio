@@ -736,7 +736,9 @@ test('collapses a large list to a chip that opens every value, and keeps a short
   await expect(sheet).toBeVisible()
   await expect(sheet.getByText('100 numbers', { exact: true })).toBeVisible()
   await expect(sheet.getByLabel('All 100 numbers')).toHaveText(Array.from({ length: 100 }, (_, i) => i + 1).join(', '))
-  await expect(sheet.getByRole('button', { name: 'Copy as JSON' })).toBeVisible()
+  // Copied, by the clipboard or, where the page has none, by the older copy command (#195).
+  await sheet.getByRole('button', { name: 'Copy as JSON' }).click()
+  await expect(sheet.getByRole('button', { name: 'Copied' })).toBeVisible()
   await sheet.getByRole('button', { name: 'Done' }).click()
   await expect(sheet).toBeHidden()
 })
