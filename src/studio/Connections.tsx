@@ -1006,7 +1006,8 @@ export async function makeInDocker(
 export function clashOf(here: DockerStatus, type: DatabaseType, connections: readonly StudioConnection[], port: string): string | null {
   const container = here.container
   if (container.kind === 'missing' || !container.ours) return null
-  const owner = connections.find(c => c.madeInDocker && c.type === type && c.port === container.port)
+  // Its owner made it with the tool it was found with: Docker's and Podman's each may have one of the name (#193).
+  const owner = connections.find(c => c.madeInDocker && (c.containerTool ?? 'docker') === here.tool && c.type === type && c.port === container.port)
   const where = container.port === null ? '' : ` on port ${container.port}`
   if (owner) {
     return `The studio's ${DATABASE_NAMES[type]} container is already there${where}, for ${owner.name}. Use that connection, or remove its container there first.`

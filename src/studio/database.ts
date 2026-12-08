@@ -58,6 +58,8 @@ export interface StudioConnection {
   madeInDocker?: boolean
   /** The container the person linked it to, one the studio didn't make, by name and whole id: offered to be started (#193). */
   dockerContainer?: { readonly name: string; readonly id: string }
+  /** The container tool its container was made or linked with, Docker where none is said (#193). */
+  containerTool?: 'docker' | 'podman'
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: a type or host that is no good. */

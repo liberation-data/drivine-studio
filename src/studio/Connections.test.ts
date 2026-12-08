@@ -108,6 +108,13 @@ describe('clashOf', () => {
     // With the tool the container is in: Podman's is removed with podman (#193).
     expect(clashOf({ ...status({ kind: 'stopped', ours: true, port: null }), tool: 'podman' }, 'POSTGRES', [], '5433')).toMatch(/\(podman rm -f drivine-postgres\)/)
   })
+
+  it('names as its owner only a connection made with the tool it was found with, as Docker and Podman each may have one (#193)', () => {
+    const podman = { ...status({ kind: 'stopped', ours: true, port: 5432 }), tool: 'podman' as const }
+    expect(clashOf(podman, 'POSTGRES', [first], '5433')).toMatch(/for no connection\. .*\(podman rm -f drivine-postgres\)/)
+    expect(clashOf(podman, 'POSTGRES', [{ ...first, containerTool: 'podman' }], '5433')).toMatch(/for Postgres in Docker\./)
+    expect(clashOf(status({ kind: 'stopped', ours: true, port: 5432 }), 'POSTGRES', [{ ...first, containerTool: 'podman' }], '5433')).toMatch(/for no connection/)
+  })
 })
 
 describe('makeInDocker', () => {
@@ -119,7 +126,7 @@ describe('makeInDocker', () => {
     const started: unknown[] = []
     return {
       calls, started,
-      dockerStatus: async () => (calls.push('status'), { docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null } as DockerStatus),
+      dockerStatus: async () => (calls.push('status'), { tool: 'docker', docker: { kind: 'ready' }, container, port: { kind: 'free' }, job: null } as DockerStatus),
       dockerAction: async (action: string, draft: unknown) => (calls.push(action), started.push(draft), start()),
       addConnection: async (given: ConnectionInput) => (calls.push(`add ${given.name}`), saved),
     }
