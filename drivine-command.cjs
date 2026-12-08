@@ -189,24 +189,6 @@ function forMeLink({ targets }) {
   return { offered: true, why: null };
 }
 
-/**
- * Where Studio's link to another copy is in a folder this user can't write in: the line an administrator runs to point
- * it here, for the link for all users only (allUsersLine); for one in this user's own folder, null with why, as that
- * line would leave it as it is.
- */
-function adminRepoint({ found, targets, bundled }) {
-  if (found.file !== targets.system) return { line: null, why: notYours(found.file) };
-  return allUsersLine({ targets, bundled });
-}
-
-/** Where Studio's link is in a folder this user can't write in: why, and the line that removes it, shown, never run. */
-function adminRemoval({ found, targets }) {
-  const detail = found.file === targets.system
-    ? `${found.file} is for all users, so an administrator removes it, in a terminal:`
-    : `${notYours(found.file)} It is removed in a terminal:`;
-  return { detail, line: removeLine(found.file) };
-}
-
 /** True when dir is one of PATH's folders. */
 function onPath(dir, PATH = '') {
   const norm = p => p.replace(/\/+$/, '') || '/';
@@ -258,16 +240,14 @@ function versionOf(binary, { timeout = 10000 } = {}) {
 }
 
 /**
- * Where Studio's command is installed, of the targets: the first that is a link Studio made, with where it points.
- * Null when neither is.
+ * Studio's own link, in ~/.local/bin, with where it points; null where there is none. The one rule: it is the only link
+ * Studio reads or changes. One for all users, in /usr/local/bin, is an administrator's, made from the line Studio shows,
+ * and is never read for what the menu says, nor changed.
  */
 function installed(targets) {
   if (!targets) return null;
-  for (const file of [targets.system, targets.user]) {
-    const state = commandState(file);
-    if (state.kind === 'studio') return { file, target: state.target };
-  }
-  return null;
+  const state = commandState(targets.user);
+  return state.kind === 'studio' ? { file: targets.user, target: state.target } : null;
 }
 
 /**
@@ -297,6 +277,6 @@ function repoint({ targets, bundled, platform = process.platform, env = process.
 
 module.exports = {
   COMMAND, BUNDLED, bundledCli, locationProblem, installTargets, isStudioTarget, commandState, writable, linkCommand,
-  unlinkCommand, onlyAdminChanges, shellQuote, repointQuestion, allUsersLine, forMeLink, removeLine, adminRepoint, adminRemoval, onPath, terminalPath,
+  unlinkCommand, onlyAdminChanges, shellQuote, repointQuestion, allUsersLine, forMeLink, removeLine, notYours, onPath, terminalPath,
   profileLine, versionOf, installed, menuState, repoint,
 };

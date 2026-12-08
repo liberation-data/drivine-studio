@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createRequire } from 'node:module'
 import {
-  adminRemoval, adminRepoint, allUsersLine, forMeLink, bundledCli, commandState, installTargets, installed, isStudioTarget,
+  allUsersLine, notYours, forMeLink, bundledCli, commandState, installTargets, installed, isStudioTarget,
   linkCommand, locationProblem, menuState, onlyAdminChanges, onPath, profileLine, removeLine, repoint, repointQuestion, shellQuote,
   terminalPath, unlinkCommand, versionOf, writable,
 } from './drivine-command.cjs'
@@ -106,14 +106,19 @@ describe('installing and uninstalling with no password', () => {
     expect(existsSync(victim)).toBe(true)
   })
 
-  it('says which installed one is Studio\'s, the system\'s first', () => {
+  it('reads only Studio\'s own link, in ~/.local/bin, never the one for all users (the one rule)', () => {
     const { binary } = app()
     const targets = { system: join(root, 'sys', 'drivine'), user: join(root, 'user', 'drivine') }
     expect(installed(targets)).toBeNull()
+    // An administrator's link for all users, made from the line Studio shows: not Studio's to read or change.
+    linkCommand(targets.system, binary)
+    expect(installed(targets)).toBeNull()
+    expect(menuState({ targets, bundled: binary })).toEqual({ installed: null })
+    expect(repoint({ targets, bundled: app('Moved/Drivine Studio.app').binary })).toBeNull()
+    expect(readlinkSync(targets.system)).toBe(binary)
     linkCommand(targets.user, binary)
     expect(installed(targets)).toEqual({ file: targets.user, target: binary })
-    linkCommand(targets.system, binary)
-    expect(installed(targets)?.file).toBe(targets.system)
+    expect(menuState({ targets, bundled: binary })).toEqual({ installed: targets.user })
   })
 
   it('knows a folder it may write in, or the nearest one above that exists', () => {
@@ -231,26 +236,11 @@ describe('at launch', () => {
 })
 
 describe('a link of Studio\'s this user can\'t change', () => {
-  const targets = { system: '/usr/local/bin/drivine', user: '/home/a/.local/bin/drivine' }
-
-  it('is pointed here by an administrator\'s line only where it is the one for all users', () => {
-    expect(adminRepoint({ found: { file: targets.system, target: '/x' }, targets, bundled: '/bin/sh' }))
-      .toEqual(allUsersLine({ targets, bundled: '/bin/sh' }))
-    // One in this user's own folder, which they can't write in (made by a command run with sudo): the all-users line
-    // would leave it as it is, so none is shown, and it isn't called one for all users.
-    const own = adminRepoint({ found: { file: targets.user, target: '/x' }, targets, bundled: '/bin/sh' })
-    expect(own.line).toBeNull()
-    expect(own.why).toContain('/home/a/.local/bin')
-    expect(own.why).not.toMatch(/all users/)
-  })
-
-  it('is removed by the line shown, and called one for all users only where it is', () => {
-    expect(adminRemoval({ found: { file: targets.system }, targets }))
-      .toEqual({ detail: expect.stringMatching(/is for all users/), line: "sudo rm '/usr/local/bin/drivine'" })
-    const own = adminRemoval({ found: { file: targets.user }, targets })
-    expect(own.line).toBe("sudo rm '/home/a/.local/bin/drivine'")
-    expect(own.detail).not.toMatch(/all users/)
-    expect(own.detail).toContain('/home/a/.local/bin')
+  it('says why, without calling it one for all users, and is removed by the line shown', () => {
+    const why = notYours('/home/a/.local/bin/drivine')
+    expect(why).toContain('/home/a/.local/bin')
+    expect(why).not.toMatch(/all users/)
+    expect(removeLine('/home/a/.local/bin/drivine')).toBe("sudo rm '/home/a/.local/bin/drivine'")
   })
 })
 

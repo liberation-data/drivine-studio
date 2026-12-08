@@ -338,16 +338,8 @@ ipcMain.handle('studio:cli-install', async event => {
       const { response } = await dialog.showMessageBox(win, { ...question, buttons: ['Point at This Copy', 'Cancel'], defaultId: 0, cancelId: 1 });
       if (response !== 0) return cliState();
     }
-    if (cli.writable(path.dirname(found.file))) {
-      await linkForMe(win, found.file, bundled, version);
-      return cliState();
-    }
-    const admin = cli.adminRepoint({ found, targets, bundled });
-    if (admin.line) {
-      await showLine(win, { message: 'Point the drivine command at this copy', detail: `${found.file} is for all users, so an administrator points it here, in a terminal:`, line: admin.line });
-    } else {
-      await dialog.showMessageBox(win, { type: 'warning', message: 'The drivine command is left as it is', detail: admin.why });
-    }
+    if (cli.writable(path.dirname(found.file))) await linkForMe(win, found.file, bundled, version);
+    else await dialog.showMessageBox(win, { type: 'warning', message: 'The drivine command is left as it is', detail: cli.notYours(found.file) });
     return cliState();
   }
   const forMe = cli.forMeLink({ targets });
@@ -375,8 +367,8 @@ ipcMain.handle('studio:cli-uninstall', async event => {
   const found = cli.installed(cliTargets());
   if (!win || !found) return cliState();
   if (!cli.writable(path.dirname(found.file))) {
-    // For all users, or in a folder of this user's they can't write in: removed in a terminal, with the line shown.
-    await showLine(win, { message: 'Uninstall the drivine command', ...cli.adminRemoval({ found, targets: cliTargets() }) });
+    // In a folder of this user's they can't write in (made by a command run with sudo): removed in a terminal.
+    await showLine(win, { message: 'Uninstall the drivine command', detail: `${cli.notYours(found.file)} It is removed in a terminal:`, line: cli.removeLine(found.file) });
     return cliState();
   }
   const { response } = await dialog.showMessageBox(win, {
