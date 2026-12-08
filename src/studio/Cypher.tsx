@@ -18,7 +18,8 @@ import { CompiledSqlView } from './CompiledSql'
 import { LiveSql } from './LiveSql'
 import { compilesToSql, useLiveCompile } from './liveCompile'
 import { page } from './backend'
-import { cellText, graphOf, parametersOf, withConnections, writtenText } from './results'
+import { cellText, graphOf, parametersOf, plainOf, withConnections, writtenText } from './results'
+import { Value } from './LargeValue'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
 import type { Connected } from './connect'
 import { useSchema } from './schema'
@@ -60,7 +61,7 @@ const LIVE_SQL = 'drivine-studio.cypher.live-sql'
 const COMPARE = 'drivine-studio.cypher.compare-stores'
 
 export function Cypher() {
-  const { connection, pendingCypher, takeCypher, savedQuery } = useStudio()
+  const { connection, pendingCypher, takeCypher, savedQuery, catalog } = useStudio()
   // The saved query the editor holds, when it was opened from one or saved as one: Save saves over it.
   const [savedAs, setSavedAs] = useState<SavedAs | null>(null)
   // The name sheet, open to save under a name, or to save a copy under a new one.
@@ -411,7 +412,7 @@ export function Cypher() {
               ) : (
                 <GraphView graph={drawn.graph} live={live} fragments={drawn.labels} onSelect={setSelection} />
               )}
-              {selection && <Inspector selection={selection} nodes={drawn.graph.nodes} fragments={drawn.labels} />}
+              {selection && <Inspector selection={selection} nodes={drawn.graph.nodes} fragments={drawn.labels} model={catalog?.fragments ?? []} />}
             </div>
           ) : view === 'sql' && ran ? (
             <CompiledSqlView connection={ran.connection} statement={ran.statement} parameters={ran.parameters} />
@@ -489,7 +490,15 @@ function Rows({ result }: { result: CypherResult }) {
           render: (row: Row) => {
             const cell = row.cells[i]
             const text = cell ? cellText(cell) : ''
-            return <span className={cell?.kind === 'null' ? 'studio-cell desk-text-muted' : 'studio-cell'} title={text}>{text}</span>
+            // A large list, or one held in a list or a map, is a chip that opens the whole cell (#195).
+            return (
+              <Value
+                value={cell ? plainOf(cell) : null}
+                text={text}
+                name={column}
+                plain={t => <span className={cell?.kind === 'null' ? 'studio-cell desk-text-muted' : 'studio-cell'} title={t}>{t}</span>}
+              />
+            )
           },
         }))}
       />

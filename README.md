@@ -157,6 +157,12 @@ connection is: whether each compiles it or refuses it, in its own words, a note 
 and each one's SQL. It needs none of those databases, in the page too. Neo4j, Memgraph and FalkorDB run the Cypher
 itself, so they have no SQL to compare.
 
+A list of more than 32 numbers, or of more than 64 items of any kind, as an embedding is, is shown as a chip, such as
+`[1536 numbers]`, in the rows and in what is shown of a node or relationship chosen in a graph, on the Canvas too. Size
+alone decides. The chip opens every value, with how many there are, to copy as JSON; a list or map that holds one shows
+it as its chip and opens the whole of it. A node's property is called an embedding, `[embedding · 1536 dims]`, only
+where a model read declares it a vector on a fragment whose labels the node carries.
+
 The editor draws Cypher in colour, and completes labels and relationship types after a colon, property keys after a
 dot or in a map, and Cypher's own words. The names are the connection's graph's, read only: on Neo4j and FalkorDB
 from what they keep (`db.labels()` and the others), on Memgraph and Neptune from a sample of 10,000 nodes and

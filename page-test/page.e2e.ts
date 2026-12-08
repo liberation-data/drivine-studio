@@ -719,3 +719,72 @@ test('draws its own water with no host wallpaper, and the host\'s wallpaper wher
   await page.evaluate(() => document.documentElement.style.removeProperty('--desk-wallpaper'))
   expect(await ground()).toEqual(own)
 })
+
+/*
+ * A large list, as an embedding is, collapsed to a chip that opens it, with how many there are and Copy as JSON (#195).
+ * By size alone: a short list stays inline.
+ */
+test('collapses a large list to a chip that opens every value, and keeps a short one inline', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'RETURN range(1, 100) AS many, range(1, 3) AS few')
+  await ran(page)
+  const chip = page.getByRole('button', { name: '[100 numbers]' })
+  await expect(chip).toBeVisible()
+  await expect(page.getByText('[1, 2, 3]', { exact: true })).toBeVisible()
+  await chip.click()
+  const sheet = page.getByRole('dialog', { name: 'many' })
+  await expect(sheet).toBeVisible()
+  await expect(sheet.getByText('100 numbers', { exact: true })).toBeVisible()
+  await expect(sheet.getByLabel('All 100 numbers')).toHaveText(Array.from({ length: 100 }, (_, i) => i + 1).join(', '))
+  // Copied, by the clipboard or, where the page has none, by the older copy command (#195).
+  await sheet.getByRole('button', { name: 'Copy as JSON' }).click()
+  await expect(sheet.getByRole('button', { name: 'Copied' })).toBeVisible()
+  await sheet.getByRole('button', { name: 'Done' }).click()
+  await expect(sheet).toBeHidden()
+})
+
+/*
+ * Copy where the page has no clipboard: the older copy command, from a field of its own that leaves the sheet as it was,
+ * focus still where the press left it (#195).
+ */
+test('copies a large list without a clipboard, and keeps focus in the sheet', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'RETURN range(1, 100) AS many')
+  await ran(page)
+  await page.getByRole('button', { name: '[100 numbers]' }).click()
+  const sheet = page.getByRole('dialog', { name: 'many' })
+  await expect(sheet).toBeVisible()
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+  await sheet.getByRole('button', { name: 'Copy as JSON' }).click()
+  await expect(sheet.getByRole('button', { name: /^(Copied|Couldn’t copy)$/ })).toBeVisible()
+  // Where the press left it: on Copy, or, in WebKit, which focuses no button pressed, on the sheet itself.
+  expect(await sheet.evaluate(panel => panel.contains(document.activeElement))).toBe(true)
+})
+
+/*
+ * A large list held in a map or a list of a row is a chip in its text: the cell opens the whole of it, so no value is
+ * kept out of reach (#195).
+ */
+test('opens a large list held in a map or a list of a row', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'RETURN {v: range(1, 100)} AS held, [range(1, 40), range(1, 2)] AS lists')
+  await ran(page)
+  await page.getByRole('button', { name: '{v: [100 numbers]}' }).click()
+  const map = page.getByRole('dialog', { name: 'held' })
+  const whole = `{"v":[${Array.from({ length: 100 }, (_, i) => i + 1).join(',')}]}`
+  await expect(map.getByText(whole, { exact: true })).toBeVisible()
+  // Copied as the map itself, as shown, not a list of one.
+  await page.evaluate(() => {
+    const w = window as unknown as { copied?: string }
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { w.copied = t } }, configurable: true })
+  })
+  await map.getByRole('button', { name: 'Copy as JSON' }).click()
+  await expect(map.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { copied?: string }).copied)).toBe(whole)
+  await map.getByRole('button', { name: 'Done' }).click()
+  await expect(map).toBeHidden()
+  await page.getByRole('button', { name: '[[40 numbers], [1, 2]]' }).click()
+  const list = page.getByRole('dialog', { name: 'lists' })
+  await expect(list.getByText('2 items', { exact: true })).toBeVisible()
+  await expect(list.getByLabel('All 2 items')).toHaveText(`[${Array.from({ length: 40 }, (_, i) => i + 1).join(',')}], [1,2]`)
+})

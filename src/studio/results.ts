@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode, Result } from './api'
+import { chipText, collapsedValue } from './largeValues'
 import { CHANGES } from './database'
 import type { Cell, Change, CypherGraph, CypherNode, CypherResult, CypherRelationship } from './database'
 import { captionOf } from './GraphView'
@@ -57,6 +58,25 @@ const nodeText = (node: CypherNode): string => {
   return caption ? `(${labels} ${caption})` : `(${labels || node.id})`
 }
 
+/**
+ * A cell as a plain value, for JSON: a value as it is, null as null, a list or a map with its own whole (never a nested
+ * list's chip text), and anything else as its text.
+ */
+export function plainOf(cell: Cell): unknown {
+  switch (cell.kind) {
+    case 'value':
+      return cell.value
+    case 'null':
+      return null
+    case 'list':
+      return cell.items.map(plainOf)
+    case 'map':
+      return Object.fromEntries(cell.entries.map(e => [e.key, plainOf(e.value)]))
+    default:
+      return cellText(cell)
+  }
+}
+
 /** A cell as one line of text, for a table. */
 export function cellText(cell: Cell): string {
   switch (cell.kind) {
@@ -74,8 +94,11 @@ export function cellText(cell: Cell): string {
       const last = cell.nodes[cell.nodes.length - 1]
       return `${first ? nodeText(first) : '()'} → ${hops} ${hops === 1 ? 'hop' : 'hops'} → ${last ? nodeText(last) : '()'}`
     }
-    case 'list':
-      return `[${cell.items.map(cellText).join(', ')}]`
+    case 'list': {
+      // A large one, as an embedding is, by its size alone (#195).
+      const collapsed = collapsedValue(plainOf(cell))
+      return collapsed ? chipText(collapsed) : `[${cell.items.map(cellText).join(', ')}]`
+    }
     case 'map':
       return `{${cell.entries.map(e => `${e.key}: ${cellText(e.value)}`).join(', ')}}`
   }

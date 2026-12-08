@@ -1,9 +1,17 @@
-import type { GraphNode } from './api'
+import type { Fragment, GraphNode } from './api'
+import { heldText, vectorProperty } from './largeValues'
+import { Value } from './LargeValue'
 import { captionOf, colourOf } from './GraphView'
 import type { Selection } from './GraphView'
 
 /** What is known of the node or relationship selected in a graph. */
-export function Inspector({ selection, nodes, fragments }: { selection: NonNullable<Selection>; nodes: readonly GraphNode[]; fragments: readonly string[] }) {
+export function Inspector({ selection, nodes, fragments, model = [] }: {
+  selection: NonNullable<Selection>
+  nodes: readonly GraphNode[]
+  fragments: readonly string[]
+  /** The model's fragments, which say which of a node's properties are vectors: an embedding's chip says so (#195). */
+  model?: readonly Fragment[]
+}) {
   if (selection.kind === 'edge') {
     const { edge } = selection
     const end = (id: string) => {
@@ -27,7 +35,7 @@ export function Inspector({ selection, nodes, fragments }: { selection: NonNulla
         {captionOf(node)}
       </h3>
       <p className="desk-text-small desk-text-muted">{kindOf(node)}</p>
-      <Properties values={node.properties} empty="No properties." />
+      <Properties values={node.properties} empty="No properties." vector={key => vectorProperty(model, node, key)} />
       {Object.keys(node.aggregates).length > 0 && (
         <>
           <h4 className="desk-text-small desk-text-muted">Aggregates</h4>
@@ -38,7 +46,7 @@ export function Inspector({ selection, nodes, fragments }: { selection: NonNulla
   )
 }
 
-function Properties({ values, empty }: { values: Record<string, unknown>; empty: string }) {
+function Properties({ values, empty, vector = () => false }: { values: Record<string, unknown>; empty: string; vector?: (key: string) => boolean }) {
   const entries = Object.entries(values)
   if (entries.length === 0) return empty ? <p className="desk-text-small desk-text-muted">{empty}</p> : null
   return (
@@ -47,12 +55,22 @@ function Properties({ values, empty }: { values: Record<string, unknown>; empty:
         <div key={name}>
           <dt className="desk-text-caption desk-text-muted">{name}</dt>
           <dd className={value === null ? 'desk-text-muted' : undefined}>
-            {value === null ? 'absent' : typeof value === 'object' ? JSON.stringify(value) : String(value)}
+            {shown(name, value, vector)}
           </dd>
         </div>
       ))}
     </dl>
   )
+}
+
+/**
+ * A property's value as the inspector shows it: a large list as a chip that opens it (#195), a map or a list holding one
+ * as its JSON with that chip, opening the whole of it, else as it is.
+ */
+function shown(name: string, value: unknown, vector: (key: string) => boolean) {
+  if (value === null) return 'absent'
+  // As its JSON, a large list in it as its chip (a map or a list holding one, as Memgraph and the SQL stores keep).
+  return <Value value={value} text={typeof value === 'object' ? heldText(value) : String(value)} name={name} vector={vector(name)} />
 }
 
 /**
