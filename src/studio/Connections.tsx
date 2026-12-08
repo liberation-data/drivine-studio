@@ -1015,7 +1015,7 @@ export function clashOf(here: DockerStatus, type: DatabaseType, connections: rea
   if (container.port !== null && String(container.port) === port.trim()) return null
   const name = dockerCommand({ type, host: 'localhost', port, user: '', password: '', database: '' })
   const named = name.kind === 'command' ? name.run.name : 'it'
-  const remove = `in a terminal (docker rm -f ${named}), and its data, to make a new one.`
+  const remove = `in a terminal (${here.tool} rm -f ${named}), and its data, to make a new one.`
   const reuse = container.port === null ? 'Remove it' : `Set Port to ${container.port} to use it again, with what it holds, or remove it`
   return `The studio's ${DATABASE_NAMES[type]} container is already there${where}, for no connection. ${reuse} ${remove}`
 }

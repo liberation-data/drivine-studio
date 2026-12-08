@@ -105,6 +105,8 @@ describe('clashOf', () => {
     expect(clashOf(status({ kind: 'stopped', ours: true, port: null }), 'POSTGRES', [], '5433')).toBe(
       "The studio's Postgres container is already there, for no connection. Remove it in a terminal (docker rm -f drivine-postgres), and its data, to make a new one.",
     )
+    // With the tool the container is in: Podman's is removed with podman (#193).
+    expect(clashOf({ ...status({ kind: 'stopped', ours: true, port: null }), tool: 'podman' }, 'POSTGRES', [], '5433')).toMatch(/\(podman rm -f drivine-postgres\)/)
   })
 })
 
