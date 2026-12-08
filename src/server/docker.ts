@@ -28,15 +28,32 @@ const POLL_MS = 2_000
 
 /**
  * Where Docker's and Podman's commands are, as well as the PATH given. The desktop app, opened from the Finder, is given
- * the system's PATH only, which has neither Docker Desktop's, Homebrew's nor Podman's installer's directory in it.
+ * the system's PATH only, which has neither Docker Desktop's, Homebrew's nor Podman's installer's directory in it. On
+ * Windows, Docker Desktop's and Podman's installers' directories, under Program Files.
  */
-const PATH = [
-  process.env.PATH ?? '',
-  '/usr/local/bin',
-  '/opt/homebrew/bin',
-  '/Applications/Docker.app/Contents/Resources/bin',
-  '/opt/podman/bin',
-].filter(Boolean).join(':')
+const placesOf = (platform: NodeJS.Platform, env: Record<string, string | undefined>): string[] => {
+  if (platform === 'win32') {
+    const programs = env.ProgramFiles ?? env.PROGRAMFILES ?? 'C:\\Program Files'
+    return [`${programs}\\Docker\\Docker\\resources\\bin`, `${programs}\\RedHat\\Podman`]
+  }
+  return ['/usr/local/bin', '/opt/homebrew/bin', '/Applications/Docker.app/Contents/Resources/bin', '/opt/podman/bin']
+}
+
+/**
+ * The environment a container tool's command is run with: the one given, its path searched in Docker's and Podman's
+ * places too (`placesOf`). Joined by the platform's own separator, `;` on Windows, and set under the name the
+ * environment already has for its path: Windows' is `Path`, and a second `PATH` beside it would not be the one searched.
+ */
+export function toolEnvironment(
+  env: Record<string, string | undefined> = process.env,
+  platform: NodeJS.Platform = process.platform,
+): NodeJS.ProcessEnv {
+  const windows = platform === 'win32'
+  const key = (windows ? Object.keys(env).find(k => k.toUpperCase() === 'PATH') : undefined) ?? (windows ? 'Path' : 'PATH')
+  const joined = [env[key] ?? '', ...placesOf(platform, env)].filter(Boolean).join(windows ? ';' : ':')
+  // As spawn takes it: what was given, which is the process's own but in a test.
+  return { ...env, [key]: joined } as NodeJS.ProcessEnv
+}
 
 interface Ran {
   code: number
@@ -57,7 +74,7 @@ export function runTool(tool: ContainerTool, args: readonly string[], line?: (te
     let err = ''
     let child
     try {
-      child = spawn(tool, args, { env: { ...process.env, PATH }, stdio: ['ignore', 'pipe', 'pipe'] })
+      child = spawn(tool, args, { env: toolEnvironment(), stdio: ['ignore', 'pipe', 'pipe'] })
     } catch (e) {
       resolve({ code: -1, out: '', err: e instanceof Error ? e.message : String(e) })
       return

@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { check } from './datasources'
-import { containerOf, containerTool, dockerHere, dockerOf, draftOf, firstFreeFrom, forgetChosenTool, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startedWith, startLinked, status, stop, toolHere } from './docker'
+import { containerOf, containerTool, dockerHere, dockerOf, draftOf, firstFreeFrom, forgetChosenTool, greeted, kindOfImage, linkable, portHere, runsInOwnContainer, start, startedWith, startLinked, status, stop, toolEnvironment, toolHere } from './docker'
 
 // What `docker` answers, by its arguments: the test sets it, and every call is recorded.
 type Answer = { code: number; out?: string; err?: string; enoent?: boolean }
@@ -544,5 +544,30 @@ describe('the container tool, Docker or Podman (#193)', () => {
     expect(await containerTool()).toBe('docker')
     expect(startedWith(settings)).toBe('podman')
     expect(startedWith({ ...settings, type: 'NEO4J' })).toBeNull()
+  })
+})
+
+describe('the environment a container tool is run with (#197)', () => {
+  it('adds Docker\'s and Podman\'s places to PATH with `:` on macOS and Linux', () => {
+    const env = toolEnvironment({ PATH: '/usr/bin:/bin', HOME: '/h' }, 'darwin')
+    expect(env.PATH).toBe('/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:/opt/podman/bin')
+    expect(env.HOME).toBe('/h')
+  })
+
+  it('on Windows, joins with `;` under the name the environment already has for its path, and adds no second one', () => {
+    const env = toolEnvironment({ Path: 'C:\\Windows\\system32', ProgramFiles: 'D:\\Programs' }, 'win32')
+    expect(env.Path).toBe('C:\\Windows\\system32;D:\\Programs\\Docker\\Docker\\resources\\bin;D:\\Programs\\RedHat\\Podman')
+    expect(Object.keys(env).filter(k => k.toUpperCase() === 'PATH')).toEqual(['Path'])
+  })
+
+  it('on Windows, keeps an upper-case PATH where that is the name given, and Program Files where none is said', () => {
+    const env = toolEnvironment({ PATH: 'C:\\bin' }, 'win32')
+    expect(env.PATH).toBe('C:\\bin;C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\RedHat\\Podman')
+    expect(Object.keys(env)).toEqual(['PATH'])
+  })
+
+  it('with no path given, is the places alone', () => {
+    expect(toolEnvironment({}, 'linux').PATH).toBe('/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin:/opt/podman/bin')
+    expect(toolEnvironment({}, 'win32').Path).toBe('C:\\Program Files\\Docker\\Docker\\resources\\bin;C:\\Program Files\\RedHat\\Podman')
   })
 })
