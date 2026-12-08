@@ -239,7 +239,7 @@ export interface DockerOfConnection {
 
 /**
  * The one thing to offer where a connection's database didn't answer (#193), from how its Docker container stands:
- * start Docker, or say to install it; start the container where it is stopped; make the studio's own where it is gone;
+ * say how to start Docker, or to install it (never done here); start the container where it is stopped; make the studio's own where it is gone;
  * or nothing, where it is running, or the connection has no container. A linked container gone, or no longer publishing
  * the connection's port, is said, as the studio makes and starts only its own.
  */

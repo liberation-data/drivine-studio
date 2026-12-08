@@ -78,11 +78,43 @@ beforeEach(() => {
 })
 
 describe('whether Docker is here', () => {
+  /** Why Docker isn't ready, as said: none where it is. */
+  const whyOf = async (...args: Parameters<typeof dockerHere>) => {
+    const here = await dockerHere(...args)
+    return here.kind === 'absent' ? here.why : ''
+  }
+
   it('says how to install it, or start it', async () => {
     answer = () => ({ code: -1, enoent: true })
     expect(await dockerHere()).toMatchObject({ kind: 'absent', installed: false, why: expect.stringMatching(/not installed/) })
     answer = () => ({ code: 1, err: 'Cannot connect to the Docker daemon' })
     expect(await dockerHere()).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/not running/) })
+  })
+
+  it('says how to start its engine on each system, and never starts it (#193)', async () => {
+    answer = () => ({ code: 1, err: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' })
+    expect((await whyOf('docker', 'darwin'))).toMatch(/not running\. Open Docker Desktop \(or run open -a Docker\)/)
+    expect(await whyOf('docker', 'darwin')).toMatch(/Colima or OrbStack/)
+    expect((await whyOf('docker', 'win32'))).toMatch(/not running\. Start Docker Desktop from the Start menu/)
+    const linux = (await whyOf('docker', 'linux'))
+    expect(linux).toMatch(/sudo systemctl start docker/)
+    expect(linux).toMatch(/systemctl --user start docker-desktop/)
+    // Only `docker version` was asked each time: nothing was started.
+    expect(calls.length).toBeGreaterThan(0)
+    expect(calls.every(args => args[0] === 'version')).toBe(true)
+  })
+
+  it('on Linux, says a user outside the docker group may not use it, rather than that it is down', async () => {
+    answer = () => ({ code: 1, err: 'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock' })
+    expect(await dockerHere('docker', 'linux')).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/docker group/) })
+    // Socket activation answers a user outside the group so whether or not the daemon is up: neither is claimed.
+    expect(await whyOf('docker', 'linux')).not.toMatch(/not running|is running/)
+  })
+
+  it('on Linux, says to install Docker Engine or Docker Desktop', async () => {
+    answer = () => ({ code: -1, enoent: true })
+    expect((await whyOf('docker', 'linux'))).toMatch(/Docker Engine .*or Docker Desktop/)
+    expect((await whyOf('docker', 'darwin'))).toMatch(/Install Docker Desktop/)
   })
 })
 
