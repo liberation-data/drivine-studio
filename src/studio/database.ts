@@ -201,10 +201,10 @@ export const connectionDocker = (id: string): Promise<DockerOfConnection> =>
 
 /**
  * Starts the container a connection is linked to, or links it to the one that serves its port now, or forgets the link:
- * the server finds the container, never the page (#193).
+ * the server finds the container, never the page, and links it only where it is the one shown (`shown`, its whole id) (#193).
  */
-export const connectionDockerAction = (id: string, action: 'start' | 'link' | 'unlink'): Promise<unknown> =>
-  ask(`${API}/connections/${encodeURIComponent(id)}/docker`, json('POST', { action })).then(r => read<unknown>(r))
+export const connectionDockerAction = (id: string, action: 'start' | 'link' | 'unlink', shown?: string): Promise<unknown> =>
+  ask(`${API}/connections/${encodeURIComponent(id)}/docker`, json('POST', { action, ...(shown ? { shown } : {}) })).then(r => read<unknown>(r))
 
 /** The relationships among a result's nodes, to draw beside it as Neo4j Browser does. A read. */
 export const connectResults = (connection: string, ids: string[], signal?: AbortSignal): Promise<{ relationships: CypherRelationship[]; truncated: boolean }> =>

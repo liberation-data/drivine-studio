@@ -683,7 +683,7 @@ function DockerFixOffer({ connection, onMake, onStarted, onLinked }: {
  * where the connection doesn't answer (DockerFixOffer). The server finds the container; the page only asks.
  */
 function DockerLink({ connection, passed, onLinked }: { connection: StudioConnection; passed: boolean; onLinked: (saved: StudioConnection) => void }) {
-  const [servedBy, setServedBy] = useState<{ name: string; image: string | null } | null>(null)
+  const [servedBy, setServedBy] = useState<{ name: string; id: string; image: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const linked = connection.dockerContainer?.name ?? null
@@ -696,7 +696,7 @@ function DockerLink({ connection, passed, onLinked }: { connection: StudioConnec
   const act = (action: 'link' | 'unlink') => {
     setBusy(true)
     setProblem(null)
-    connectionDockerAction(connection.id, action).then(
+    connectionDockerAction(connection.id, action, action === 'link' ? servedBy?.id : undefined).then(
       saved => { setBusy(false); onLinked(saved as StudioConnection) },
       (e: unknown) => { setBusy(false); setProblem(message(e)) },
     )

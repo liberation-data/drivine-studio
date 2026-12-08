@@ -112,7 +112,8 @@ because the container is stopped or gone, or Docker isn't running, it says so an
 
 Any other connection only connects, to a database already running, a Docker one included. Once a connection to this
 machine passes its test, its editor names the Docker container that publishes its port and serves its kind, with the
-image it was made from, and **Link It** links the connection to it. A linked container is only ever started: where the
+image it was made from, and **Link It** links the connection to that very container (not one found in its place since
+it was named, which is said instead). A linked container is only ever started: where the
 connection's test fails because it is stopped, the editor offers to start it (`docker start`, by the very container
 linked, and only while it still publishes the connection's port), and the studio never stops, removes, replaces or
 makes it. Where two containers would serve the connection, none is offered, as which is meant can't be told. Changing the connection's

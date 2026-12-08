@@ -210,9 +210,10 @@ export interface DockerOfConnection {
   readonly container: Container | null
   /**
    * A container that publishes the connection's port now, and serves its kind, that it isn't linked to: one to link, by
-   * its name and the image it was made from, so it is not mistaken for another.
+   * its name and the image it was made from, so it is not mistaken for another, and its whole id, which a link names so
+   * that only the very container shown is linked.
    */
-  readonly servedBy: { readonly name: string; readonly image: string | null } | null
+  readonly servedBy: { readonly name: string; readonly id: string; readonly image: string | null } | null
 }
 
 /**

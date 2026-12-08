@@ -134,10 +134,12 @@ describe('the connections endpoints', () => {
     expect((await DOCKER_OF(request('GET', `/${id}/docker`, undefined, { origin: 'https://example.com' }), context(id))).status).toBe(403)
     const environment = await DOCKER(request('POST', '/environment/docker', { action: 'start' }, own), context('environment'))
     expect(environment.status).toBe(400)
-    // Nothing serves port 1: nothing to link.
-    const link = await DOCKER(request('POST', `/${id}/docker`, { action: 'link' }, own), context(id))
-    expect(link.status).toBe(400)
-    expect(await link.json()).toEqual({ error: 'No Docker container serves this connection\'s port now: start it, then link it.' })
+    // Nothing serves port 1, the container shown or any other: nothing to link, and none without one shown.
+    for (const asked of [{ action: 'link', shown: 'c'.repeat(64) }, { action: 'link' }]) {
+      const link = await DOCKER(request('POST', `/${id}/docker`, asked, own), context(id))
+      expect(link.status).toBe(400)
+      expect(await link.json()).toEqual({ error: 'The Docker container shown no longer serves this connection\'s port: look again, then link it.' })
+    }
     // No link to start: refused, starting nothing.
     expect((await DOCKER(request('POST', `/${id}/docker`, { action: 'start' }, own), context(id))).status).toBe(400)
     expect((await DOCKER(request('POST', `/${id}/docker`, { action: 'remove' }, own), context(id))).status).toBe(400)

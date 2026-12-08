@@ -453,7 +453,7 @@ export async function dockerOf(connection: Connection): Promise<DockerOfConnecti
   }
   // On the connection's port exactly, of its kind: named with its image, so it can't be mistaken for another.
   const offered = await eligible(port, connection.type)
-  return { ...none, docker: here, servedBy: offered === null ? null : { name: offered.name, image: offered.image } }
+  return { ...none, docker: here, servedBy: offered === null ? null : { name: offered.name, id: offered.id, image: offered.image } }
 }
 
 /**
@@ -475,11 +475,14 @@ export async function startLinked(connection: Connection): Promise<void> {
   if (ran.code !== 0) throw new Error(lastLine(ran.err))
 }
 
-/** The container to link a connection to (#193), by its name and whole id: the one eligible on its port, or none. */
-export async function linkable(connection: Connection): Promise<ContainerLink | null> {
+/**
+ * The container to link a connection to (#193), by its name and whole id: the one eligible on its port, and only where it
+ * is the very one the person was shown (`shown`, its whole id), not another found there since; else none.
+ */
+export async function linkable(connection: Connection, shown: string): Promise<ContainerLink | null> {
   if (connection.madeInDocker === true || connection.source === 'environment' || connection.type === 'SQLITE') return null
   const port = portOf(connection)
   if (port === null || (await dockerHere()).kind !== 'ready') return null
   const it = await eligible(port, connection.type)
-  return it === null ? null : { name: it.name, id: it.id }
+  return it === null || it.id !== shown ? null : { name: it.name, id: it.id }
 }

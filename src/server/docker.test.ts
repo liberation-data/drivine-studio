@@ -299,8 +299,16 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
 
   it('offers to link the one running container that publishes exactly the connection\'s port and is of its kind, with its image', async () => {
     answer = running(record({ name: 'their-pg' }), record({ id: OTHER, name: 'their-neo', image: 'neo4j:5' }))
-    expect(await dockerOf(plain)).toMatchObject({ servedBy: { name: 'their-pg', image: 'postgres:16' } })
-    expect(await linkable(plain)).toEqual({ name: 'their-pg', id: ID })
+    expect(await dockerOf(plain)).toMatchObject({ servedBy: { name: 'their-pg', id: ID, image: 'postgres:16' } })
+    expect(await linkable(plain, ID)).toEqual({ name: 'their-pg', id: ID })
+  })
+
+  it('links only the very container the person was shown, never another found in its place since', async () => {
+    // Shown their-pg; since then it was stopped, or removed and made again under its name, and another serves the port.
+    answer = running(record({ id: OTHER, name: 'their-pg' }))
+    expect(await linkable(plain, ID)).toBeNull()
+    answer = running(record({ id: OTHER, name: 'someone-elses-pg' }))
+    expect(await linkable(plain, ID)).toBeNull()
   })
 
   it('offers none that only shares the port inside, publishes it over UDP or on another address, had it picked, or is of another kind', async () => {
@@ -312,21 +320,21 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
     ]) {
       answer = running(record({ ports }))
       expect(await dockerOf(plain)).toMatchObject({ servedBy: null })
-      expect(await linkable(plain)).toBeNull()
+      expect(await linkable(plain, ID)).toBeNull()
     }
     answer = running(record({ image: 'neo4j:5' }))
-    expect(await linkable(plain)).toBeNull()
+    expect(await linkable(plain, ID)).toBeNull()
   })
 
   it('offers none where two would do, as which is meant can\'t be told', async () => {
     answer = running(record({ name: 'a' }), record({ id: OTHER, name: 'b', ports: { '5432/tcp': [{ HostIp: '127.0.0.1', HostPort: '55433' }] } }))
-    expect(await linkable(plain)).toBeNull()
+    expect(await linkable(plain, ID)).toBeNull()
   })
 
   it('says Docker is down, and whether it is installed, before anything else', async () => {
     answer = () => ({ code: 1, err: 'Cannot connect to the Docker daemon' })
     expect(await dockerOf(linked)).toMatchObject({ docker: { kind: 'absent', installed: true }, linked: 'my-pg', container: null })
-    expect(await linkable(plain)).toBeNull()
+    expect(await linkable(plain, ID)).toBeNull()
   })
 
   it('asks nothing of the environment\'s connection, a SQLite file, one to another machine, or Neptune', async () => {
@@ -336,7 +344,7 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
     expect(calls).toEqual([])
     for (const connection of [{ ...plain, host: 'db.example' }, { ...plain, type: 'NEPTUNE' as const }]) {
       answer = running(record({ name: 'their-pg' }))
-      expect(await linkable(connection)).toBeNull()
+      expect(await linkable(connection, ID)).toBeNull()
       expect((await dockerOf(connection)).servedBy).toBeNull()
     }
   })
