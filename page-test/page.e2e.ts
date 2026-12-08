@@ -742,3 +742,21 @@ test('collapses a large list to a chip that opens every value, and keeps a short
   await sheet.getByRole('button', { name: 'Done' }).click()
   await expect(sheet).toBeHidden()
 })
+
+/*
+ * Copy where the page has no clipboard: the older copy command, from a field of its own that leaves the sheet as it was,
+ * focus still where the press left it (#195).
+ */
+test('copies a large list without a clipboard, and keeps focus in the sheet', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'RETURN range(1, 100) AS many')
+  await ran(page)
+  await page.getByRole('button', { name: '[100 numbers]' }).click()
+  const sheet = page.getByRole('dialog', { name: 'many' })
+  await expect(sheet).toBeVisible()
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true }))
+  await sheet.getByRole('button', { name: 'Copy as JSON' }).click()
+  await expect(sheet.getByRole('button', { name: /^(Copied|Couldn’t copy)$/ })).toBeVisible()
+  // Where the press left it: on Copy, or, in WebKit, which focuses no button pressed, on the sheet itself.
+  expect(await sheet.evaluate(panel => panel.contains(document.activeElement))).toBe(true)
+})

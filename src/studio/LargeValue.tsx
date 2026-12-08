@@ -47,14 +47,21 @@ function AllValues({ values, name, count, vector, onDone }: { values: readonly u
   )
 }
 
-/** Where there is no clipboard (a page over plain http, or one refused), the older copy command, from a hidden field. */
+/**
+ * Where there is no clipboard (a page over plain http, or one refused), the older copy command, from a hidden field.
+ * The field is put beside what has focus, in the sheet, and focus goes back there after: else it is left on the page,
+ * outside the sheet, and the keyboard loses its place.
+ */
 function copiedByCommand(text: string): boolean {
+  const before = document.activeElement instanceof HTMLElement ? document.activeElement : null
   const field = document.createElement('textarea')
   field.value = text
   field.setAttribute('readonly', '')
+  field.setAttribute('aria-hidden', 'true')
+  field.tabIndex = -1
   field.style.position = 'fixed'
   field.style.opacity = '0'
-  document.body.appendChild(field)
+  ;(before?.parentElement ?? document.body).appendChild(field)
   field.select()
   try {
     return document.execCommand('copy')
@@ -62,5 +69,6 @@ function copiedByCommand(text: string): boolean {
     return false
   } finally {
     field.remove()
+    before?.focus({ preventScroll: true })
   }
 }
