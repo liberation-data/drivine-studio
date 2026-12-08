@@ -16,13 +16,17 @@ describe("Studio's text", () => {
   })
 
   // A token Desk doesn't define (one it renamed, or a name misremembered) gives the fallback or nothing, silently: a
-  // size written as var(--desk-text-size-body, 14px) stayed 14px at every text size.
-  it('reads only the Desk tokens Desk defines', () => {
+  // size written as var(--desk-text-size-body, 14px) stayed 14px at every text size. A token a Desk host sets, which
+  // Desk reads but never defines, such as --desk-wallpaper (worlds#4659), is Desk's too: Desk's own CSS reads it.
+  it('reads only the Desk tokens Desk defines, or reads as a host sets them', () => {
     const desk = join(__dirname, '../../node_modules/@liberation-data/desk/dist')
     const deskCss = [join(desk, 'desk.css'), ...readdirSync(join(desk, 'css')).filter(f => f.endsWith('.css')).map(f => join(desk, 'css', f))]
       .map(file => readFileSync(file, 'utf8')).join('\n')
     const studioCss = readdirSync(__dirname).filter(file => file.endsWith('.css')).map(file => readFileSync(join(__dirname, file), 'utf8'))
-    const defined = new Set([deskCss, ...studioCss].flatMap(css => [...css.matchAll(/(--desk-[\w-]+)\s*:/g)].map(m => m[1])))
+    const defined = new Set([
+      ...[deskCss, ...studioCss].flatMap(css => [...css.matchAll(/(--desk-[\w-]+)\s*:/g)].map(m => m[1])),
+      ...[...deskCss.matchAll(/var\(\s*(--desk-[\w-]+)/g)].map(m => m[1]),
+    ])
     const read = new Set(studioCss.flatMap(css => [...css.matchAll(/var\(\s*(--desk-[\w-]+)/g)].map(m => m[1] as string)))
     expect([...read].filter(token => !defined.has(token))).toEqual([])
   })
