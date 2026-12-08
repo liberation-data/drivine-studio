@@ -108,7 +108,10 @@ studio's own container is running on the connection's port, and only while the c
 Docker made it (changing its type, host, port or database makes it an ordinary connection). A container made before
 may hold a graph in an earlier Drivine's layout: `connect()` gives an empty one the current layout, and refuses one
 that holds anything. Such a connection's editor starts, stops and removes its container, and where its test fails
-because the container is stopped or gone, or Docker isn't running, it says so and offers to start or make it again.
+because the container is stopped or gone, it says so and offers to start or make it again. Where Docker isn't running,
+it says how to start it on this system (Docker Desktop on macOS and Windows; on Linux `sudo systemctl start docker`, or
+Docker Desktop's user service), and where Linux refuses this user Docker's socket, to join the `docker` group; the
+studio never starts Docker itself.
 
 Any other connection only connects, to a database already running, a Docker one included. Once a connection to this
 machine passes its test, its editor names the Docker container that publishes its port and serves its kind, with the

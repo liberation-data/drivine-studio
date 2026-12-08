@@ -658,7 +658,7 @@ function DockerFixOffer({ connection, onMake, onStarted, onLinked }: {
   if (fix === null || fix.kind === 'none') return null
   return (
     <div className="studio-docker-fix">
-      {/* Starting Docker itself is offered here too, once it is decided how far to go on each system (#193). */}
+      {/* Docker itself is never started here: its note says how, on this system (#193). */}
       {(fix.kind === 'start-docker' || fix.kind === 'install-docker') && <p className="desk-text-small studio-warn" role="note">{fix.why}</p>}
       {fix.kind === 'start-container' && (
         <Button size="small" disabled={busy} onClick={() => (fix.name === null ? onMake() : act('start', onStarted))}>

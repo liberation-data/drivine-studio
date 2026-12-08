@@ -89,12 +89,12 @@ export async function dockerHere(tool: ContainerTool = 'docker', platform: strin
     const get = platform === 'linux' ? 'Install Docker Engine (docs.docker.com/engine/install) or Docker Desktop' : 'Install Docker Desktop (docker.com)'
     return { kind: 'absent', installed: false, why: `Docker is not installed here. ${get}, start it, and try again.` }
   }
-  // Up, but this user may not use it: on Linux, not in the docker group. Starting it again would not help.
+  // This user may not use its socket: on Linux, not in the docker group. Up or not (socket activation answers either way), starting it would not help.
   if (platform === 'linux' && /permission denied/i.test(ran.err)) {
     return {
       kind: 'absent',
       installed: true,
-      why: 'Docker is running, but this user may not use it. Add yourself to the docker group (sudo usermod -aG docker $USER), log in again, and try again.',
+      why: 'Docker is installed, but this user may not use it. Add yourself to the docker group (sudo usermod -aG docker $USER), log in again, and try again.',
     }
   }
   return { kind: 'absent', installed: true, why: `Docker is installed but its engine is not running. ${START_DOCKER[platform] ?? START_DOCKER.darwin}, and try again.` }

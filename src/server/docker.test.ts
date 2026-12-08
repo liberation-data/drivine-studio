@@ -105,7 +105,8 @@ describe('whether Docker is here', () => {
   it('on Linux, says a user outside the docker group may not use it, rather than that it is down', async () => {
     answer = () => ({ code: 1, err: 'permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock' })
     expect(await dockerHere('docker', 'linux')).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/docker group/) })
-    expect(await whyOf('docker', 'linux')).not.toMatch(/not running/)
+    // Socket activation answers a user outside the group so whether or not the daemon is up: neither is claimed.
+    expect(await whyOf('docker', 'linux')).not.toMatch(/not running|is running/)
   })
 
   it('on Linux, says to install Docker Engine or Docker Desktop', async () => {
