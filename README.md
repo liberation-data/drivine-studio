@@ -169,7 +169,10 @@ A graph of up to 300 nodes can be drawn in 3D as well as 2D, with the switch abo
 and the choice is kept for the next small one. In 3D a click focuses a node and its neighbours, the legend's
 checkboxes fade a label's nodes, and an icon is chosen in the 2D legend.
 
-By default the studio never writes. Over Bolt (Neo4j, Memgraph, Neptune), a statement runs in a read session, whose
+By default the studio never writes. A statement that writes (`CREATE`, `MERGE`, `SET`, `REMOVE`, `DELETE`, `FOREACH`,
+as the Cypher compiler reads it) on a connection that doesn't allow writes is refused before it is sent, on every
+store, with what to do: turn on Allow writes for the connection in Connections (see below). Anything else, a procedure
+call included, is sent, and runs where it can't write. Over Bolt (Neo4j, Memgraph, Neptune), a statement runs in a read session, whose
 transaction the database will not let write, and which the studio rolls back all the same. On FalkorDB, which has no
 transactions, it runs as a read-only query, which FalkorDB will not let write. A procedure that opens transactions of
 its own, as some of APOC's do, is beyond both: give the studio a user that may only read, and that is the whole
@@ -368,9 +371,9 @@ app that uses Drivine is given:
 That connection is first in Connections, and the studio opens on it until the person chooses another. It is fixed:
 the studio can't change or remove it, and its password stays on the server. It never writes, and can't be made to:
 its Allow writes, where it shows one, is off and can't be turned on, and no variable turns writes on. Read-only, as
-it is unless `DATABASE_READ_ONLY` is `false`, it is named "(read-only)", its editor says so in place of Allow writes,
-and a statement in the Cypher window that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH, as the Cypher
-compiler reads it) is refused, with a 403, before it is sent. One the compiler doesn't read, as a procedure call, is sent, and runs where it can't write, as every
+it is unless `DATABASE_READ_ONLY` is `false`, it is named "(read-only)" and its editor says so in place of Allow writes.
+Either way, a statement in the Cypher window that writes (CREATE, MERGE, SET, REMOVE, DELETE or FOREACH, as the Cypher
+compiler reads it) is refused, with a 403, before it is sent, saying that the connection is read-only by design. One the compiler doesn't read, as a procedure call, is sent, and runs where it can't write, as every
 statement on a connection that doesn't allow writes does: in a read session over Bolt, rolled back, a read-only query
 on FalkorDB, a read-only transaction on Postgres and Oracle, SQLite's file opened read-only. A procedure that opens
 transactions of its own, as some of APOC's do, is beyond those: a database user that may only read is the whole

@@ -73,8 +73,13 @@ describe('POST /api/cypher', () => {
     // What the browser sends cannot ask for writes: only the connection's own setting can.
     expect((await post({ connection: reads.id, statement: 'CREATE (n)', writes: true, allowWrites: true })).status).toBe(403)
     expect((await post({ connection: reads.id, statement: 'MATCH (n) RETURN n' })).status).toBe(200)
+    // A read that only names a write, in a text or a comment, is sent; so is a procedure, which runs where it can't write.
+    expect((await post({ connection: reads.id, statement: "MATCH (n) WHERE n.note = 'SET x' RETURN n // CREATE (m)" })).status).toBe(200)
+    expect((await post({ connection: reads.id, statement: 'CALL db.labels() YIELD label RETURN label' })).status).toBe(200)
     expect(vi.mocked(run).mock.calls.map(([connection, , , limit, options]) => [connection.id, limit, options])).toEqual([
       [writes.id, 5, { writes: true }],
+      [reads.id, 1000, { writes: false }],
+      [reads.id, 1000, { writes: false }],
       [reads.id, 1000, { writes: false }],
     ])
   })
