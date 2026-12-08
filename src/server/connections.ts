@@ -31,6 +31,12 @@ export interface Connection {
    * connection still points where it was made: changing its type, host, port or database drops it. Kept only when true.
    */
   madeInDocker?: boolean
+  /**
+   * The Docker container the person linked the connection to, one the studio didn't make, found publishing its port when
+   * linked (#193): the studio offers to start it where it is stopped, and never makes or removes it. Set only by linking,
+   * never by an edit, and dropped as madeInDocker is, when the connection's type, host or port changes.
+   */
+  dockerContainer?: string
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: see environmentProblem. */
@@ -58,16 +64,20 @@ export type Env = Record<string, string | undefined>
 
 export const toPublic = ({ password, ...rest }: Connection): PublicConnection => ({ ...rest, hasPassword: !!password })
 
+/** A Docker container's name, as Docker allows one. */
+const CONTAINER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
+
 /** The studio's connections, passwords and all: see writeHomeFile. */
 const FILE = 'connections.json'
 
 async function readStored(): Promise<Connection[]> {
   const parsed = await readHomeFile<{ connections?: Connection[] }>(FILE)
   // A connection allows writes only where the file says true, so the browser is told what the server does.
-  return (parsed?.connections ?? []).map(({ allowWrites, madeInDocker, ...c }) => ({
+  return (parsed?.connections ?? []).map(({ allowWrites, madeInDocker, dockerContainer, ...c }) => ({
     ...c,
     ...(allowWrites === true ? { allowWrites } : {}),
     ...(madeInDocker === true ? { madeInDocker } : {}),
+    ...(typeof dockerContainer === 'string' && CONTAINER_NAME.test(dockerContainer) ? { dockerContainer } : {}),
     source: 'studio' as const,
   }))
 }
@@ -262,10 +272,37 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<Co
   if (!current) throw new ConnectionError(`There is no connection ${id}.`)
   const password = input.password ?? (input.clearPassword ? undefined : current.password)
   // Still the database New in Docker made only while it points where it was made: the editor never says either way.
-  const { madeInDocker: _, ...given } = settled(input)
+  const { madeInDocker: _, dockerContainer: __, ...given } = settled(input)
   const stays = current.madeInDocker === true && (['type', 'host', 'port', 'database'] as const).every(key => given[key] === current[key])
-  const updated: Connection = { ...given, ...(stays ? { madeInDocker: true } : {}), ...(password ? { password } : {}), id, source: 'studio' }
+  // A container linked to it is still its own while the connection still reaches it: the same kind, host and port.
+  const linked = current.dockerContainer !== undefined && (['type', 'host', 'port'] as const).every(key => given[key] === current[key])
+  const updated: Connection = {
+    ...given,
+    ...(stays ? { madeInDocker: true } : {}),
+    ...(linked ? { dockerContainer: current.dockerContainer } : {}),
+    ...(password ? { password } : {}),
+    id,
+    source: 'studio',
+  }
   if (!password) delete updated.password
+  await writeStored(stored.map(c => (c.id === id ? updated : c)))
+  return updated
+})
+
+/**
+ * Links a connection to the Docker container that serves it, or unlinks it with null (#193). The name is the server's,
+ * found publishing the connection's port (linkable), never the browser's. Not the environment's, nor one New in Docker
+ * made, whose container is the studio's own.
+ */
+export const linkContainer = (id: string, name: string | null): Promise<Connection> => serially(async () => {
+  if (id === 'environment') throw new ConnectionError('The environment\'s connection has no container of the studio\'s.')
+  const stored = await readStored()
+  const current = stored.find(c => c.id === id)
+  if (!current) throw new ConnectionError(`There is no connection ${id}.`)
+  if (current.madeInDocker === true) throw new ConnectionError('New in Docker made this connection\'s container: it is the studio\'s own already.')
+  if (name !== null && !CONTAINER_NAME.test(name)) throw new ConnectionError(`${name} is not a Docker container's name.`)
+  const { dockerContainer: _, ...rest } = current
+  const updated: Connection = name === null ? rest : { ...rest, dockerContainer: name }
   await writeStored(stored.map(c => (c.id === id ? updated : c)))
   return updated
 })

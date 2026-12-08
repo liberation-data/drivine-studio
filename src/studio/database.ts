@@ -1,7 +1,7 @@
 // The studio's own endpoints for connections, for running Cypher on them, and for a database in Docker: what this
 // app's server answers, in src/app/api/connections, src/app/api/cypher and src/app/api/docker.
 
-import type { DockerDraft, DockerStatus } from './docker'
+import type { DockerDraft, DockerOfConnection, DockerStatus } from './docker'
 import { ask } from './backend'
 import { json, read } from './fetching'
 
@@ -56,6 +56,8 @@ export interface StudioConnection {
   allowWrites?: boolean
   /** Made by New in Docker: the studio runs its container, and makes the empty Drivine graph in it on Postgres and Oracle. */
   madeInDocker?: boolean
+  /** The Docker container the person linked it to, one the studio didn't make: the studio offers to start it (#193). */
+  dockerContainer?: string
   /** 'environment' for the one Drivine's environment variables describe, which the studio cannot change. */
   source: 'studio' | 'environment'
   /** Why the environment's connection can't be used as it is set, where it can't: a type or host that is no good. */
@@ -192,6 +194,17 @@ export const freeDockerPort = (type: DatabaseType): Promise<number> =>
 /** Starts, stops or removes the container for these settings; a saved connection's id lends it the kept password. */
 export const dockerAction = (action: 'start' | 'stop' | 'remove', draft: DockerDraft, id?: string): Promise<unknown> =>
   ask(`${API}/docker`, json('POST', { action, draft, ...(id ? { id } : {}) })).then(r => read<unknown>(r))
+
+/** How a connection's Docker container stands, for its editor to offer the fix that applies (#193). */
+export const connectionDocker = (id: string): Promise<DockerOfConnection> =>
+  ask(`${API}/connections/${encodeURIComponent(id)}/docker`, { cache: 'no-store' }).then(r => read<DockerOfConnection>(r))
+
+/**
+ * Starts the container a connection is linked to, or links it to the one that serves its port now, or forgets the link:
+ * the server finds the container, never the page (#193).
+ */
+export const connectionDockerAction = (id: string, action: 'start' | 'link' | 'unlink'): Promise<unknown> =>
+  ask(`${API}/connections/${encodeURIComponent(id)}/docker`, json('POST', { action })).then(r => read<unknown>(r))
 
 /** The relationships among a result's nodes, to draw beside it as Neo4j Browser does. A read. */
 export const connectResults = (connection: string, ids: string[], signal?: AbortSignal): Promise<{ relationships: CypherRelationship[]; truncated: boolean }> =>

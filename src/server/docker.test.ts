@@ -3,7 +3,7 @@ import { createServer } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { check } from './datasources'
-import { containerOf, dockerHere, draftOf, firstFreeFrom, greeted, kindOfImage, portHere, runsInOwnContainer, start, stop } from './docker'
+import { containerOf, dockerHere, dockerOf, draftOf, firstFreeFrom, greeted, kindOfImage, linkable, portHere, publishedPorts, runsInOwnContainer, start, startLinked, stop } from './docker'
 
 // What `docker` answers, by its arguments: the test sets it, and every call is recorded.
 type Answer = { code: number; out?: string; err?: string; enoent?: boolean }
@@ -66,9 +66,9 @@ beforeEach(() => {
 describe('whether Docker is here', () => {
   it('says how to install it, or start it', async () => {
     answer = () => ({ code: -1, enoent: true })
-    expect(await dockerHere()).toMatchObject({ kind: 'absent', why: expect.stringMatching(/not installed/) })
+    expect(await dockerHere()).toMatchObject({ kind: 'absent', installed: false, why: expect.stringMatching(/not installed/) })
     answer = () => ({ code: 1, err: 'Cannot connect to the Docker daemon' })
-    expect(await dockerHere()).toMatchObject({ kind: 'absent', why: expect.stringMatching(/not running/) })
+    expect(await dockerHere()).toMatchObject({ kind: 'absent', installed: true, why: expect.stringMatching(/not running/) })
   })
 })
 
@@ -165,10 +165,10 @@ describe('a port something else holds', () => {
         args[0] === 'ps' ? { code: 0, out: 'drivine-studio-pg\n' }
           : args[0] === 'container' ? { code: 0, out: 'pgvector/pgvector:pg16\n' }
           : { code: 0 }
-      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: 'the container drivine-studio-pg', runs: 'POSTGRES' })
+      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: 'the container drivine-studio-pg', container: 'drivine-studio-pg', image: 'pgvector/pgvector:pg16', runs: 'POSTGRES' })
       // No container, and a port that answers no greeting: taken, by something unknown.
       answer = args => (args[0] === 'ps' ? { code: 0, out: '' } : { code: 0 })
-      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: null, runs: null })
+      expect(await portHere(port, true)).toEqual({ kind: 'taken', by: null, container: null, image: null, runs: null })
     } finally {
       server.close()
     }
@@ -234,5 +234,89 @@ describe('a port for a new database', () => {
     }
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(await firstFreeFrom(held)).toBe(held)
+  })
+})
+
+describe('a connection\'s container, the studio\'s own or one linked (#193)', () => {
+  const made = { id: 'made', name: 'Postgres in Docker', type: 'POSTGRES' as const, host: 'localhost', port: 55432, user: 'postgres', password: 'p', database: 'postgres', madeInDocker: true, source: 'studio' as const }
+  const linked = { id: 'linked', name: 'My Postgres', type: 'POSTGRES' as const, host: 'localhost', port: 55433, user: 'postgres', password: 'p', database: 'postgres', dockerContainer: 'my-pg', source: 'studio' as const }
+  const theirs = (running: boolean, port: string) => JSON.stringify([{ State: { Running: running }, Config: { Labels: null }, HostConfig: { PortBindings: { '5432/tcp': [{ HostPort: port }] } } }])
+
+  it('reads the ports a container publishes, running or stopped', () => {
+    expect(publishedPorts(JSON.parse(theirs(false, '55433')))).toEqual([55433])
+    expect(publishedPorts([{ HostConfig: { PortBindings: { '5432/tcp': [{ HostPort: '1' }], '9/tcp': null } } }])).toEqual([1])
+    expect(publishedPorts([])).toEqual([])
+  })
+
+  it('says how the studio\'s own container stands, from the connection\'s settings', async () => {
+    answer = dockerWith({ container: inspected(false, { 'org.drivine.studio': '1' }, '55432') })
+    expect(await dockerOf(made)).toMatchObject({ made: true, linked: null, container: { kind: 'stopped', ours: true, port: 55432 } })
+    answer = dockerWith({})
+    expect(await dockerOf(made)).toMatchObject({ made: true, container: { kind: 'missing' } })
+  })
+
+  it('says how a linked one stands, and whether it still publishes the connection\'s port', async () => {
+    answer = dockerWith({ container: theirs(false, '55433') })
+    expect(await dockerOf(linked)).toMatchObject({ made: false, linked: 'my-pg', container: { kind: 'stopped', ours: false, port: 55433 } })
+    expect(calls).toContainEqual(['container', 'inspect', 'my-pg'])
+    answer = dockerWith({ container: theirs(true, '6000') })
+    expect(await dockerOf(linked)).toMatchObject({ container: { kind: 'running', port: null } })
+  })
+
+  it('says Docker is down, and whether it is installed, before anything else', async () => {
+    answer = () => ({ code: 1, err: 'Cannot connect to the Docker daemon' })
+    expect(await dockerOf(linked)).toMatchObject({ docker: { kind: 'absent', installed: true }, linked: 'my-pg', container: null })
+  })
+
+  it('offers to link the container that publishes the connection\'s port and serves its kind, named with its image', async () => {
+    const server = createServer().listen(0, '127.0.0.1')
+    await new Promise(resolve => server.once('listening', resolve))
+    const port = (server.address() as AddressInfo).port
+    const plain = { ...linked, dockerContainer: undefined, port }
+    try {
+      answer = args =>
+        args[0] === 'version' ? { code: 0, out: '27.0.0' }
+          : args[0] === 'ps' ? { code: 0, out: 'my-pg\n' }
+          : args[0] === 'container' ? { code: 0, out: 'postgres:16\n' }
+          : { code: 0 }
+      expect(await dockerOf(plain)).toMatchObject({ made: false, linked: null, servedBy: { name: 'my-pg', image: 'postgres:16' } })
+      expect(await linkable(plain)).toBe('my-pg')
+      // A container of another kind on the port is not offered.
+      answer = args =>
+        args[0] === 'version' ? { code: 0, out: '27.0.0' }
+          : args[0] === 'ps' ? { code: 0, out: 'my-neo\n' }
+          : args[0] === 'container' ? { code: 0, out: 'neo4j:5\n' }
+          : { code: 0 }
+      expect(await dockerOf(plain)).toMatchObject({ servedBy: null })
+      expect(await linkable(plain)).toBeNull()
+    } finally {
+      server.close()
+    }
+  })
+
+  it('asks nothing of the environment\'s connection, nor of a SQLite file', async () => {
+    expect(await dockerOf({ ...linked, source: 'environment' })).toMatchObject({ made: false, linked: null, servedBy: null })
+    expect(await dockerOf({ ...linked, type: 'SQLITE' })).toMatchObject({ made: false, linked: null })
+    expect(calls).toEqual([])
+  })
+
+  it('starts a stopped linked container with docker start alone, and only one that publishes the connection\'s port', async () => {
+    answer = dockerWith({ container: theirs(false, '55433') })
+    await startLinked(linked)
+    expect(calls).toContainEqual(['start', 'my-pg'])
+    expect(calls.some(args => args[0] === 'run' || args[0] === 'rm' || args[0] === 'stop')).toBe(false)
+    calls.length = 0
+    answer = dockerWith({ container: theirs(false, '6000') })
+    await expect(startLinked(linked)).rejects.toThrow('The container my-pg no longer publishes port 55433, so the studio leaves it alone.')
+    answer = dockerWith({})
+    await expect(startLinked(linked)).rejects.toThrow('The container my-pg is no longer here.')
+    expect(calls.some(args => args[0] === 'start')).toBe(false)
+  })
+
+  it('starts no container for a connection with no link of its own, the environment\'s or New in Docker\'s', async () => {
+    for (const connection of [{ ...linked, dockerContainer: undefined }, { ...linked, source: 'environment' as const }, { ...made, dockerContainer: 'my-pg' }]) {
+      await expect(startLinked(connection)).rejects.toThrow('This connection is linked to no Docker container of its own.')
+    }
+    expect(calls).toEqual([])
   })
 })

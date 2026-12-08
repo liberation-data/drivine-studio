@@ -139,8 +139,11 @@ export function fillFor(fill: Fill, draft: DockerDraft, passwordKept: boolean): 
 export const listed = (names: readonly string[]): string =>
   names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
 
-/** Whether Docker can be used here, and if not, what to do about it. */
-export type DockerHere = { kind: 'ready' } | { kind: 'absent'; why: string }
+/**
+ * Whether Docker can be used here, and if not, what to do about it: `installed` where Docker is here but its engine isn't
+ * running, which starting Docker fixes, and not where it isn't here at all.
+ */
+export type DockerHere = { kind: 'ready' } | { kind: 'absent'; why: string; installed: boolean }
 
 /** The container a kind of database is run in: not made yet, or there, running or not, and whether the studio made it. */
 export type Container =
@@ -171,6 +174,9 @@ export type PortHere =
       kind: 'taken'
       /** The container that publishes it, when Docker's does: "the container drivine-studio-pg". */
       by: string | null
+      /** That container's name alone, as `docker start` takes it, and the image it was made from. */
+      container?: string | null
+      image?: string | null
       /** What answers there, when its greeting or its image says. */
       runs: Found | null
     }
@@ -188,4 +194,55 @@ export interface DockerStatus {
   /** The port, when the container is not the one on it. */
   port: PortHere
   job: Job | null
+}
+
+/**
+ * A connection's Docker container, as its editor asks after it (#193): the studio's own, where New in Docker made it, or
+ * one the person linked it to, or none; and whether a container serves its port now that it isn't linked to.
+ */
+export interface DockerOfConnection {
+  readonly docker: DockerHere
+  /** Made by New in Docker: the studio's own container, worked out from the connection's settings. */
+  readonly made: boolean
+  /** The name of a container the person linked the connection to, one the studio didn't make. */
+  readonly linked: string | null
+  /**
+   * Its container's state: the studio's own, or the linked one's, whose `port` is the connection's where it publishes it,
+   * and null where it doesn't. Null with no container, or where Docker can't be asked.
+   */
+  readonly container: Container | null
+  /**
+   * A container that publishes the connection's port now, and serves its kind, that it isn't linked to: one to link, by
+   * its name and the image it was made from, so it is not mistaken for another.
+   */
+  readonly servedBy: { readonly name: string; readonly image: string | null } | null
+}
+
+/**
+ * The one thing to offer where a connection's database didn't answer (#193), from how its Docker container stands:
+ * start Docker, or say to install it; start the container where it is stopped; make the studio's own where it is gone;
+ * or nothing, where it is running, or the connection has no container. A linked container gone, or no longer publishing
+ * the connection's port, is said, as the studio makes and starts only its own.
+ */
+export type DockerFix =
+  | { kind: 'none' }
+  | { kind: 'start-docker'; why: string }
+  | { kind: 'install-docker'; why: string }
+  | { kind: 'start-container'; name: string | null }
+  | { kind: 'make-container' }
+  | { kind: 'linked-gone'; name: string; why: string }
+
+export function dockerFix(of: DockerOfConnection): DockerFix {
+  if (!of.made && of.linked === null) return { kind: 'none' }
+  if (of.docker.kind === 'absent') return of.docker.installed ? { kind: 'start-docker', why: of.docker.why } : { kind: 'install-docker', why: of.docker.why }
+  const container = of.container
+  if (container === null) return { kind: 'none' }
+  if (of.made) {
+    if (container.kind === 'missing') return { kind: 'make-container' }
+    return container.kind === 'stopped' && container.ours ? { kind: 'start-container', name: null } : { kind: 'none' }
+  }
+  const name = of.linked as string
+  if (container.kind === 'missing') return { kind: 'linked-gone', name, why: `The container ${name} this connection is linked to is no longer here.` }
+  if (container.port === null) return { kind: 'linked-gone', name, why: `The container ${name} no longer publishes this connection's port.` }
+  return container.kind === 'stopped' ? { kind: 'start-container', name } : { kind: 'none' }
 }

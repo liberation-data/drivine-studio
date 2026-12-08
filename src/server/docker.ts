@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { connect } from 'node:net'
 
 import { DEFAULT_PORTS, dockerArgs, dockerCommand, foundName, sameKind, STUDIO_LABEL } from '../studio/docker'
-import type { Container, DockerDraft, DockerHere, DockerRun, DockerStatus, Found, Job, PortHere } from '../studio/docker'
+import type { Container, DockerDraft, DockerHere, DockerOfConnection, DockerRun, DockerStatus, Found, Job, PortHere } from '../studio/docker'
 import { DATABASE_TYPES } from '../studio/database'
 import type { DatabaseType } from '../studio/database'
 import { ConnectionError } from './connections'
@@ -68,9 +68,9 @@ export async function dockerHere(): Promise<DockerHere> {
   const ran = await docker(['version', '--format', '{{.Server.Version}}'])
   if (ran.code === 0) return { kind: 'ready' }
   if (ran.err === 'ENOENT') {
-    return { kind: 'absent', why: 'Docker is not installed here. Install Docker Desktop (docker.com), start it, and try again.' }
+    return { kind: 'absent', installed: false, why: 'Docker is not installed here. Install Docker Desktop (docker.com), start it, and try again.' }
   }
-  return { kind: 'absent', why: 'Docker is installed but its engine is not running. Start Docker Desktop, and try again.' }
+  return { kind: 'absent', installed: true, why: 'Docker is installed but its engine is not running. Start Docker Desktop, and try again.' }
 }
 
 /** What `docker inspect` says of a container, as far as the studio needs it. */
@@ -156,18 +156,24 @@ export async function firstFreeFrom(usual: number): Promise<number> {
 export async function portHere(port: number, askDocker: boolean): Promise<PortHere> {
   if (!(await listening(port))) return { kind: 'free' }
   let by: string | null = null
+  let container: string | null = null
+  let image: string | null = null
   let runs: Found | null = null
   if (askDocker) {
     const ran = await docker(['ps', '--filter', `publish=${port}`, '--format', '{{.Names}}'])
     const name = ran.code === 0 ? (ran.out.trim().split(/\r?\n/)[0] ?? '') : ''
     if (name) {
       by = `the container ${name}`
+      container = name
       // The image it was made from, by name: `docker ps` gives an id once the name has moved to a newer image.
-      const image = await docker(['container', 'inspect', '--format', '{{.Config.Image}}', name])
-      if (image.code === 0) runs = kindOfImage(image.out.trim())
+      const made = await docker(['container', 'inspect', '--format', '{{.Config.Image}}', name])
+      if (made.code === 0) {
+        image = made.out.trim() || null
+        runs = kindOfImage(made.out.trim())
+      }
     }
   }
-  return { kind: 'taken', by, runs: runs ?? (await greeted(port)) }
+  return { kind: 'taken', by, container, image, runs: runs ?? (await greeted(port)) }
 }
 
 /** The kind of database an image is of, by the names Docker Hub gives them. */
@@ -356,4 +362,85 @@ export async function stop(draft: DockerDraft, remove: boolean): Promise<Contain
   if (ran.code !== 0) throw new Error(lastLine(ran.err))
   jobs.delete(run.name)
   return container(run)
+}
+
+/** The ports on this machine a container publishes, as `docker inspect` gives them, running or stopped. */
+export function publishedPorts(inspected: unknown): number[] {
+  const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { HostConfig?: { PortBindings?: Record<string, { HostPort?: string }[] | null> | null } } | undefined
+  return Object.values(it?.HostConfig?.PortBindings ?? {}).flatMap(bindings => (bindings ?? []).map(b => Number(b.HostPort)).filter(Number.isInteger))
+}
+
+/** A container named by a link: there or not, running or not, its port the connection's where it publishes it. */
+async function linkedContainer(name: string, port: number): Promise<Container> {
+  const ran = await docker(['container', 'inspect', name])
+  if (ran.code !== 0) return { kind: 'missing' }
+  try {
+    const inspected = JSON.parse(ran.out) as unknown
+    const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { State?: { Running?: boolean } } | undefined
+    if (!it) return { kind: 'missing' }
+    return { kind: it.State?.Running ? 'running' : 'stopped', ours: false, port: publishedPorts(inspected).includes(port) ? port : null }
+  } catch {
+    return { kind: 'missing' }
+  }
+}
+
+/** A connection's settings as its container is worked out from them. */
+const draftFor = (connection: Connection): DockerDraft => ({
+  type: connection.type,
+  host: connection.host,
+  port: connection.port ? String(connection.port) : '',
+  user: connection.user ?? '',
+  password: connection.password ?? '',
+  database: connection.database ?? '',
+})
+
+/** The port a connection reaches its database on: its own, else its kind's usual one, as its container publishes it. */
+const portOf = (connection: Connection): number | null => {
+  const made = dockerCommand(draftFor(connection))
+  return made.kind === 'command' ? made.run.port : connection.port ?? null
+}
+
+/**
+ * How a connection's Docker container stands (#193): the studio's own, where New in Docker made it, or the one the person
+ * linked it to; and, for one with neither, a container that publishes its port now and serves its kind, to offer to
+ * link. Never the environment's connection, which has no container of the studio's (#181), nor a SQLite file.
+ */
+export async function dockerOf(connection: Connection): Promise<DockerOfConnection> {
+  const none: DockerOfConnection = { docker: { kind: 'ready' }, made: false, linked: null, container: null, servedBy: null }
+  if (connection.source === 'environment' || connection.type === 'SQLITE') return none
+  const here = await dockerHere()
+  const made = connection.madeInDocker === true
+  const linked = made ? null : (connection.dockerContainer ?? null)
+  const port = portOf(connection)
+  if (here.kind !== 'ready' || port === null) return { ...none, docker: here, made, linked }
+  if (made) return { docker: here, made, linked: null, container: await container(runOf(draftFor(connection)).run), servedBy: null }
+  if (linked !== null) return { docker: here, made, linked, container: await linkedContainer(linked, port), servedBy: null }
+  // On the connection's port exactly, of its kind: named with its image, so it can't be mistaken for another.
+  const taken = await portHere(port, true)
+  const servedBy = taken.kind === 'taken' && taken.container && sameKind(taken.runs, connection.type) ? { name: taken.container, image: taken.image ?? null } : null
+  return { ...none, docker: here, servedBy }
+}
+
+/**
+ * Starts the container a connection is linked to, one the person made: only `docker start`, never a run or a removal,
+ * and only where it is there and still publishes the connection's port, so a link can't start any other container.
+ */
+export async function startLinked(connection: Connection): Promise<void> {
+  const name = connection.madeInDocker === true || connection.source === 'environment' ? undefined : connection.dockerContainer
+  if (!name) throw new ConnectionError('This connection is linked to no Docker container of its own.')
+  const here = await dockerHere()
+  if (here.kind !== 'ready') throw new ConnectionError(here.why)
+  const port = portOf(connection)
+  const there = port === null ? ({ kind: 'missing' } as Container) : await linkedContainer(name, port)
+  if (there.kind === 'missing') throw new ConnectionError(`The container ${name} is no longer here.`)
+  if (there.port === null) throw new ConnectionError(`The container ${name} no longer publishes port ${port}, so the studio leaves it alone.`)
+  if (there.kind === 'running') return
+  const ran = await docker(['start', name])
+  if (ran.code !== 0) throw new Error(lastLine(ran.err))
+}
+
+/** The container to link a connection to (#193): the one that publishes its port now and serves its kind, or none. */
+export async function linkable(connection: Connection): Promise<string | null> {
+  if (connection.madeInDocker === true || connection.source === 'environment') return null
+  return (await dockerOf({ ...connection, dockerContainer: undefined })).servedBy?.name ?? null
 }
