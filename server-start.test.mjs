@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
-import { answers, waitForServer } from './server-start.cjs'
+import { answers, ownPage, waitForServer } from './server-start.cjs'
 
 let server = null
 
@@ -61,5 +61,26 @@ describe('waitForServer', () => {
       waitForServer(url, { timeoutMs: 10000, intervalMs: 10, stopped: () => 'The studio server exited with code 1' }),
     ).rejects.toThrow('exited with code 1')
     expect(Date.now() - started).toBeLessThan(1000)
+  })
+})
+
+describe('the studio\'s own page (#205)', () => {
+  const studio = 'http://localhost:5187'
+  it('is any page of the same origin', () => {
+    expect(ownPage('http://localhost:5187/', studio)).toBe(true)
+    expect(ownPage('http://localhost:5187/explore?x=1#y', studio)).toBe(true)
+  })
+
+  it('is not another origin that only starts the same', () => {
+    expect(ownPage('http://localhost:51870/', studio)).toBe(false)
+    expect(ownPage('http://localhost:5187.example.com/', studio)).toBe(false)
+    expect(ownPage('https://localhost:5187/', studio)).toBe(false)
+    expect(ownPage('http://127.0.0.1:5187/', studio)).toBe(false)
+  })
+
+  it('is not a URL that doesn\'t parse, or none', () => {
+    expect(ownPage('not a url', studio)).toBe(false)
+    expect(ownPage(undefined, studio)).toBe(false)
+    expect(ownPage('', studio)).toBe(false)
   })
 })

@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeThem
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { answers, waitForServer } = require('./server-start.cjs');
+const { answers, ownPage, waitForServer } = require('./server-start.cjs');
 const { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
 const PORT = process.env.PORT ?? '5187';
@@ -212,7 +212,7 @@ function setMenu(win = null, studioMenus = []) {
 let drawn = { win: null, bar: null, status: null };
 ipcMain.on('studio:menus', (event, menus) => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (process.platform !== 'darwin' || !win || !event.senderFrame?.url.startsWith(URL) || !Array.isArray(menus)) return;
+  if (process.platform !== 'darwin' || !win || !ownPage(event.senderFrame?.url, URL) || !Array.isArray(menus)) return;
   const status = menus.find(menu => menu?.status);
   const next = { win, bar: JSON.stringify(menus.filter(menu => menu !== status)), status: JSON.stringify(status ?? null) };
   if (rebuildsBar(drawn, next)) setMenu(win, menus);
@@ -222,16 +222,16 @@ ipcMain.on('studio:menus', (event, menus) => {
 
 // Off a Mac, the page's drawn app menu has what the native one had: the log, and Quit. Only from the studio's own page.
 ipcMain.on('studio:show-log', event => {
-  if (event.senderFrame?.url.startsWith(URL)) shell.showItemInFolder(logPath);
+  if (ownPage(event.senderFrame?.url, URL)) shell.showItemInFolder(logPath);
 });
 ipcMain.on('studio:quit', event => {
-  if (event.senderFrame?.url.startsWith(URL)) app.quit();
+  if (ownPage(event.senderFrame?.url, URL)) app.quit();
 });
 
 // The appearance chosen in the studio's Settings: the app's own menus, dialogs and window follow it, as the page does.
 // Only from the studio's own page, and only one of the three.
 ipcMain.on('studio:theme', (event, theme) => {
-  if (!event.senderFrame?.url.startsWith(URL) || !['system', 'light', 'dark'].includes(theme)) return;
+  if (!ownPage(event.senderFrame?.url, URL) || !['system', 'light', 'dark'].includes(theme)) return;
   nativeTheme.themeSource = theme;
 });
 
@@ -239,7 +239,7 @@ ipcMain.on('studio:theme', (event, theme) => {
 // studio's own page; it is the person's choice, made in the system's own dialog, so nothing is read without it.
 ipcMain.handle('studio:pick-folder', async event => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || !event.senderFrame?.url.startsWith(URL)) return null;
+  if (!win || !ownPage(event.senderFrame?.url, URL)) return null;
   const chosen = await dialog.showOpenDialog(win, {
     title: 'Link a Project',
     message: 'Choose a project that uses Drivine: the studio reads the model files under it.',
@@ -253,7 +253,7 @@ ipcMain.handle('studio:pick-folder', async event => {
 // folder picker, only for the studio's own page, and the person's choice in the system's own dialog.
 ipcMain.handle('studio:pick-file', async event => {
   const win = BrowserWindow.fromWebContents(event.sender);
-  if (!win || !event.senderFrame?.url.startsWith(URL)) return null;
+  if (!win || !ownPage(event.senderFrame?.url, URL)) return null;
   const chosen = await dialog.showOpenDialog(win, {
     title: 'Choose a SQLite File',
     message: 'Choose the SQLite file an application using Drivine keeps its graph in.',

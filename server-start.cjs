@@ -30,4 +30,17 @@ async function waitForServer(url, { timeoutMs = 30000, intervalMs = 250, stopped
   throw new Error(`The studio server did not answer at ${url} within ${timeoutMs / 1000}s`);
 }
 
-module.exports = { answers, waitForServer };
+/**
+ * Whether a page's URL is the studio's own: the same origin (scheme, host and port) as the server it serves, compared
+ * parsed, never as a prefix, which would let http://localhost:51870 or http://localhost:5187.example.com pass (#205).
+ * A URL that doesn't parse isn't.
+ */
+function ownPage(url, studio) {
+  try {
+    return typeof url === 'string' && new URL(url).origin === new URL(studio).origin;
+  } catch {
+    return false;
+  }
+}
+
+module.exports = { answers, ownPage, waitForServer };
