@@ -760,3 +760,22 @@ test('copies a large list without a clipboard, and keeps focus in the sheet', as
   // Where the press left it: on Copy, or, in WebKit, which focuses no button pressed, on the sheet itself.
   expect(await sheet.evaluate(panel => panel.contains(document.activeElement))).toBe(true)
 })
+
+/*
+ * A large list held in a map or a list of a row is a chip in its text: the cell opens the whole of it, so no value is
+ * kept out of reach (#195).
+ */
+test('opens a large list held in a map or a list of a row', async ({ studio: page }) => {
+  await open(page, 'Cypher')
+  await cypher(page, 'RETURN {v: range(1, 100)} AS held, [range(1, 40), range(1, 2)] AS lists')
+  await ran(page)
+  await page.getByRole('button', { name: '{v: [100 numbers]}' }).click()
+  const map = page.getByRole('dialog', { name: 'held' })
+  await expect(map.getByText(`{"v":[${Array.from({ length: 100 }, (_, i) => i + 1).join(',')}]}`, { exact: true })).toBeVisible()
+  await map.getByRole('button', { name: 'Done' }).click()
+  await expect(map).toBeHidden()
+  await page.getByRole('button', { name: '[[40 numbers], [1, 2]]' }).click()
+  const list = page.getByRole('dialog', { name: 'lists' })
+  await expect(list.getByText('2 items', { exact: true })).toBeVisible()
+  await expect(list.getByLabel('All 2 items')).toHaveText(`[${Array.from({ length: 40 }, (_, i) => i + 1).join(',')}], [1,2]`)
+})

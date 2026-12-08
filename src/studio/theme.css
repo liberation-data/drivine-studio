@@ -148,6 +148,8 @@
   border: 1px solid var(--desk-rule); background: var(--desk-surface); color: var(--desk-muted);
 }
 .studio-chip:hover { color: var(--desk-ink); }
+/* A list or a map of a row holding a large list: its text, as a cell's, that opens it. */
+.studio-held { display: block; max-width: 48ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; font-family: var(--desk-font-mono); }
 .studio-large-values {
   max-height: 50vh; overflow: auto; margin: 0; white-space: pre-wrap; word-break: break-all;
   font-family: var(--desk-font-mono); font-size: var(--desk-text-small);

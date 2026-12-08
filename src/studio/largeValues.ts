@@ -38,6 +38,12 @@ export function collapsedCell(cell: Cell): Collapsed | null {
   return shape ? { ...shape, vector: false } : null
 }
 
+/** Whether a list or a map of a row, not collapsed itself, holds a list that is, at any depth: its text shows only the chip. */
+export function holdsCollapsed(cell: Cell): boolean {
+  const inner = cell.kind === 'list' ? cell.items : cell.kind === 'map' ? cell.entries.map(e => e.value) : []
+  return inner.some(item => collapsedCell(item) !== null || holdsCollapsed(item))
+}
+
 /** A collapsed list's chip: `[embedding · 1536 dims]` where the model says it is a vector, `[1536 numbers]`, `[200 items]`. */
 export const chipText = (collapsed: Collapsed): string =>
   collapsed.vector ? `[embedding · ${collapsed.count} dims]` : `[${collapsed.count} ${collapsed.numbers ? 'numbers' : 'items'}]`

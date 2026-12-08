@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { Fragment, Property } from './api'
 import type { Cell } from './database'
 import { graphOf, plainOf } from './results'
-import { chipText, collapsedCell, collapsedValue, ITEMS_OVER, NUMBERS_OVER, vectorProperty } from './largeValues'
+import { chipText, collapsedCell, collapsedValue, holdsCollapsed, ITEMS_OVER, NUMBERS_OVER, vectorProperty } from './largeValues'
 
 const numbers = (n: number) => Array.from({ length: n }, (_, i) => i / 10)
 const cells = (values: unknown[]): Cell => ({ kind: 'list', items: values.map(value => (value === null ? { kind: 'null' } : { kind: 'value', value: value as number | string })) })
@@ -84,5 +84,15 @@ describe('a large list\'s values, for Copy as JSON', () => {
     const inner: Cell = cells(numbers(40))
     expect(plainOf({ kind: 'list', items: [inner, { kind: 'map', entries: [{ key: 'v', value: inner }] }] }))
       .toEqual([numbers(40), { v: numbers(40) }])
+  })
+})
+
+describe('a list or a map of a row holding a large list', () => {
+  it('is told at any depth, so its cell opens the whole of it', () => {
+    const large = cells(numbers(40))
+    expect(holdsCollapsed({ kind: 'map', entries: [{ key: 'v', value: large }] })).toBe(true)
+    expect(holdsCollapsed({ kind: 'list', items: [{ kind: 'map', entries: [{ key: 'v', value: large }] }] })).toBe(true)
+    expect(holdsCollapsed({ kind: 'list', items: [cells(numbers(3))] })).toBe(false)
+    expect(holdsCollapsed(large)).toBe(false)
   })
 })

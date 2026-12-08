@@ -8,15 +8,34 @@ import type { Collapsed } from './largeValues'
  * opens every value, scrollable, with how many there are, and Copy as JSON. `name` says whose it is, as the sheet's title.
  */
 export function LargeValue({ values, collapsed, name }: { values: readonly unknown[]; collapsed: Collapsed; name: string }) {
-  const [open, setOpen] = useState(false)
   const count = `${collapsed.count} ${collapsed.vector ? 'dimensions' : collapsed.numbers ? 'numbers' : 'items'}`
+  return <Opens label={chipText(collapsed)} values={values} name={name} count={count} vector={collapsed.vector} />
+}
+
+/**
+ * A list or a map of a row that holds a large list, whose text shows that list as its chip: chosen, it opens the whole
+ * of it, so no value is kept out of reach. `values` are a list's items, or the map alone; `count` says how many.
+ */
+export function HeldValues({ values, text, name, count }: { values: readonly unknown[]; text: string; name: string; count: string }) {
+  return <Opens label={text} values={values} name={name} count={count} vector={false} className="studio-chip studio-held" />
+}
+
+function Opens({ label, values, name, count, vector, className = 'studio-chip' }: {
+  label: string
+  values: readonly unknown[]
+  name: string
+  count: string
+  vector: boolean
+  className?: string
+}) {
+  const [open, setOpen] = useState(false)
   return (
     <>
-      <button type="button" className="studio-chip" title={`Show all ${count}`} onClick={() => setOpen(true)}>
-        {chipText(collapsed)}
+      <button type="button" className={className} title={`Show all ${count}`} onClick={() => setOpen(true)}>
+        {label}
       </button>
       {/* The values are written out only while open: a table may hold many chips, each of thousands of numbers. */}
-      {open && <AllValues values={values} name={name} count={count} vector={collapsed.vector} onDone={() => setOpen(false)} />}
+      {open && <AllValues values={values} name={name} count={count} vector={vector} onDone={() => setOpen(false)} />}
     </>
   )
 }
