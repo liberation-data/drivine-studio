@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
-import { answers, waitForServer } from './server-start.cjs'
+import { answers, guardWindow, ownPage, waitForServer } from './server-start.cjs'
 
 let server = null
 
@@ -61,5 +61,79 @@ describe('waitForServer', () => {
       waitForServer(url, { timeoutMs: 10000, intervalMs: 10, stopped: () => 'The studio server exited with code 1' }),
     ).rejects.toThrow('exited with code 1')
     expect(Date.now() - started).toBeLessThan(1000)
+  })
+})
+
+describe('the studio\'s own page (#205)', () => {
+  const studio = 'http://localhost:5187'
+  it('is any page of the same origin', () => {
+    expect(ownPage('http://localhost:5187/', studio)).toBe(true)
+    expect(ownPage('http://localhost:5187/explore?x=1#y', studio)).toBe(true)
+  })
+
+  it('is not another origin that only starts the same', () => {
+    expect(ownPage('http://localhost:51870/', studio)).toBe(false)
+    expect(ownPage('http://localhost:5187.example.com/', studio)).toBe(false)
+    expect(ownPage('https://localhost:5187/', studio)).toBe(false)
+    expect(ownPage('http://127.0.0.1:5187/', studio)).toBe(false)
+  })
+
+  it('is not a URL that doesn\'t parse, or none', () => {
+    expect(ownPage('not a url', studio)).toBe(false)
+    expect(ownPage(undefined, studio)).toBe(false)
+    expect(ownPage('', studio)).toBe(false)
+  })
+
+  it('is not one page with no origin because another has none', () => {
+    expect(ownPage('data:text/html,a', 'data:text/html,b')).toBe(false)
+    expect(ownPage('about:blank', 'about:blank')).toBe(false)
+  })
+})
+
+describe('the studio\'s window (#205)', () => {
+  const studio = 'http://localhost:5187'
+  const windowOf = () => {
+    const listeners = {}
+    const opened = []
+    const contents = {
+      on: (name, listener) => { listeners[name] = listener },
+      setWindowOpenHandler: handler => { listeners.open = handler },
+    }
+    guardWindow(contents, studio, url => opened.push(url))
+    const navigate = url => {
+      let prevented = false
+      listeners['will-navigate']({ url, preventDefault: () => { prevented = true } })
+      return prevented
+    }
+    return { navigate, open: url => listeners.open({ url }), opened }
+  }
+
+  it('stays on the studio\'s own pages', () => {
+    const win = windowOf()
+    expect(win.navigate('http://localhost:5187/explore')).toBe(false)
+    expect(win.opened).toEqual([])
+  })
+
+  it('doesn\'t go to another origin, but opens a web page in the browser', () => {
+    const win = windowOf()
+    expect(win.navigate('http://localhost:51870/')).toBe(true)
+    expect(win.navigate('https://example.com/docs')).toBe(true)
+    expect(win.opened).toEqual(['http://localhost:51870/', 'https://example.com/docs'])
+  })
+
+  it('opens a new window\'s web page in the browser, never in the studio', () => {
+    const win = windowOf()
+    expect(win.open('https://example.com/')).toEqual({ action: 'deny' })
+    expect(win.open('mailto:someone@example.com')).toEqual({ action: 'deny' })
+    expect(win.opened).toEqual(['https://example.com/', 'mailto:someone@example.com'])
+  })
+
+  it('hands the system nothing but a web page or a mail address', () => {
+    const win = windowOf()
+    expect(win.navigate('file:///Applications/Calculator.app')).toBe(true)
+    expect(win.open('file:///etc/passwd')).toEqual({ action: 'deny' })
+    expect(win.open('smb://evil.example/share')).toEqual({ action: 'deny' })
+    expect(win.open('javascript:alert(1)')).toEqual({ action: 'deny' })
+    expect(win.opened).toEqual([])
   })
 })
