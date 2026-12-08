@@ -8,7 +8,7 @@ import type { DatabaseType } from '../studio/database'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
 import { check, forget, StatementError } from './datasources'
-import { readHomeFile, writeHomeFile } from './home'
+import { readHomeFile, serially, writeHomeFile } from './home'
 import { hostPorts, inspectedAll, linkEligible, serves, WHOLE_ID } from './containerLink'
 import { chooseTool, qualifiedImage, toolName } from './containerTool'
 import type { ContainerSetting, ContainerTool, ToolHere } from './containerTool'
@@ -121,14 +121,28 @@ const SETTINGS = 'settings.json'
 export async function containerSetting(): Promise<ContainerSetting> {
   const fixed = containerSettingOfEnvironment()
   if (fixed !== null) return fixed
-  const kept = (await readHomeFile<{ containers?: unknown }>(SETTINGS))?.containers
+  const kept = (await readSettings()).containers
   return kept === 'docker' || kept === 'podman' ? kept : 'auto'
+}
+
+/**
+ * The settings file, or none where it is not there or can't be read as an object: a broken one is the studio's choice,
+ * and the next setting chosen is written over it, so Settings can mend it and no Docker route fails for it.
+ */
+async function readSettings(): Promise<Record<string, unknown>> {
+  try {
+    const kept = await readHomeFile<unknown>(SETTINGS)
+    return kept !== null && typeof kept === 'object' && !Array.isArray(kept) ? (kept as Record<string, unknown>) : {}
+  } catch (e) {
+    if (e instanceof SyntaxError) return {}
+    throw e
+  }
 }
 
 /** Keeps the Containers setting chosen in Settings, and asks again which tool to use. */
 export async function chooseContainerSetting(setting: ContainerSetting): Promise<void> {
-  const kept = (await readHomeFile<Record<string, unknown>>(SETTINGS)) ?? {}
-  await writeHomeFile(SETTINGS, { ...kept, containers: setting })
+  // One change to the studio's files at a time, as each is read, changed and written over.
+  await serially(async () => writeHomeFile(SETTINGS, { ...(await readSettings()), containers: setting }))
   forgetChosenTool()
 }
 

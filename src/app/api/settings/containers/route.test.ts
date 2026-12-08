@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,5 +46,21 @@ describe('the Containers setting (#193)', () => {
     process.env.DRIVINE_STUDIO_CONTAINERS = 'podman'
     expect(await (await GET(request('GET'))).json()).toMatchObject({ setting: 'podman', fixed: true })
     expect((await PUT(request('PUT', { setting: 'docker' }))).status).toBe(400)
+  })
+})
+
+describe('a settings file the studio can\'t read (#193)', () => {
+  it('is the studio\'s choice, and is written over by the next one chosen', async () => {
+    await writeFile(join(home, 'settings.json'), '{ "containers": "podman",')
+    expect(await (await GET(request('GET'))).json()).toMatchObject({ setting: 'auto', fixed: false })
+    expect(await (await PUT(request('PUT', { setting: 'docker' }))).json()).toMatchObject({ setting: 'docker' })
+    expect(JSON.parse(await readFile(join(home, 'settings.json'), 'utf8'))).toEqual({ containers: 'docker' })
+  })
+
+  it('is the studio\'s choice where it holds no object', async () => {
+    await writeFile(join(home, 'settings.json'), '"podman"')
+    expect(await (await GET(request('GET'))).json()).toMatchObject({ setting: 'auto' })
+    expect(await (await PUT(request('PUT', { setting: 'podman' }))).json()).toMatchObject({ setting: 'podman' })
+    expect(JSON.parse(await readFile(join(home, 'settings.json'), 'utf8'))).toEqual({ containers: 'podman' })
   })
 })
