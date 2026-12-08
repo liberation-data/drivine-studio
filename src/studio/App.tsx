@@ -25,7 +25,8 @@ import { connectionWidget } from './connectionWidget'
 import { ALLOWS_WRITES, listConnections, writeRefusal } from './database'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
-import { nativeMenuBar, nativeMenus, onMac, useNativeMenus } from './nativeMenu'
+import { cliItem, nativeMenuBar, nativeMenus, onMac, useNativeMenus } from './nativeMenu'
+import type { CliState } from './nativeMenu'
 import { useOnline } from './online'
 import type { Subject } from './model'
 
@@ -310,6 +311,17 @@ export function App() {
     ],
   )
 
+  // The drivine command the desktop app carries (#94), for its app menu's item: asked once, and answered by each action.
+  const [cli, setCli] = useState<CliState>(null)
+  useEffect(() => {
+    void native?.cli?.().then(setCli, () => setCli(null))
+  }, [])
+  const cliMenu = cliItem(cli)
+  const cliAction = useCallback((install: boolean) => {
+    const done = install ? native?.installCli?.() : native?.uninstallCli?.()
+    void done?.then(setCli, () => undefined)
+  }, [])
+
   // In a page, the graph goes back as it started when it is asked to, and where a statement had to be stopped: said, as
   // what was written is gone.
   const [notice, setNotice] = useState<string | null>(null)
@@ -331,6 +343,7 @@ export function App() {
           menuCommand('Connections…', StudioCommands.connections),
           menuAction('Reload Connections', reloadConnections),
         ] : []),
+        ...(cliMenu ? [menuSeparator(), menuAction(cliMenu.label, () => cliAction(cliMenu.install))] : []),
         // Off a Mac the desktop app has no menu bar of its own: what its app menu had, the page's has (#162).
         ...(native && !nativeBar ? [
           menuSeparator(),
@@ -374,7 +387,7 @@ export function App() {
         ...windowMenuItems(desk.getState(), id => desk.focus(id), title),
       ],
     },
-  ], [reload, reloadConnections, openInCypher, resetGraph])
+  ], [reload, reloadConnections, openInCypher, resetGraph, cliMenu, cliAction])
 
   // Whether each is up, tried every few seconds: a menu gives no word of opening or closing to try it then.
   const up = useOnline((connections ?? []).map(c => c.id))

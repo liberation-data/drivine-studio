@@ -1,10 +1,11 @@
 // main.cjs: the desktop app. It runs the studio's standalone Next.js server in Electron's own Node and
 // opens a window on it, so the browser app talks to the same server here as it does from npm start.
-const { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, shell, utilityProcess } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage, nativeTheme, shell, utilityProcess } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { answers, guardWindow, ownPage, waitForServer } = require('./server-start.cjs');
+const cli = require('./drivine-command.cjs');
 const { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
 const PORT = process.env.PORT ?? '5187';
@@ -260,6 +261,142 @@ ipcMain.handle('studio:pick-file', async event => {
   return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
 });
 
+/*
+ * The drivine command (#94): Install drivine Command… and Uninstall drivine Command…, in the studio's own app menu,
+ * which a Mac draws in its menu bar and the page draws elsewhere. Only for the studio's own page, and only where the app
+ * carries drivine (drivine-command.cjs). Studio links it for this user, in ~/.local/bin, with no password, and runs
+ * nothing as an administrator: for all users it shows the line to run, with Copy. No shell profile is edited.
+ */
+const cliTargets = () => cli.installTargets({ platform: process.platform });
+const cliBundled = () => (app.isPackaged ? cli.bundledCli({ resourcesPath: process.resourcesPath }) : null);
+
+/** What the page's menu needs: null where the app carries no drivine, else where Studio's runs this copy's, if it does. */
+const cliState = () => cli.menuState({ targets: cliTargets(), bundled: cliBundled() });
+
+const fromOwnPage = event => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  return win && ownPage(event.senderFrame?.url, URL) ? win : null;
+};
+
+/** A line for the person to run in a terminal: shown, with Copy, and never run here. */
+async function showLine(win, { message, detail, line }) {
+  const { response } = await dialog.showMessageBox(win, {
+    message,
+    detail: `${detail}\n\n${line}`,
+    buttons: ['Copy Line', 'Done'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response === 0) clipboard.writeText(line);
+}
+
+/** Links file to the bundled drivine with no password, then says where, and the profile line where it isn't on PATH. */
+async function linkForMe(win, file, bundled, version) {
+  try {
+    cli.linkCommand(file, bundled);
+  } catch (error) {
+    logError('[CLI] Install failed:', error);
+    await dialog.showMessageBox(win, { type: 'error', message: 'The drivine command was not installed', detail: error.message });
+    return;
+  }
+  log('[CLI] Installed', file, '->', bundled);
+  const dir = path.dirname(file);
+  if (cli.onPath(dir, await cli.terminalPath())) {
+    await dialog.showMessageBox(win, { message: `${version} is installed`, detail: `The drivine command is at ${file}. Open a new terminal and run drivine --version.` });
+    return;
+  }
+  const { file: profile, line } = cli.profileLine({ dir, platform: process.platform });
+  await showLine(win, {
+    message: `${version} is installed, in a folder a terminal doesn’t search yet`,
+    detail: `The drivine command is at ${file}. To run it as drivine, add this line to ${profile}, then open a new terminal:`,
+    line,
+  });
+}
+
+ipcMain.handle('studio:cli', event => (fromOwnPage(event) ? cliState() : null));
+
+ipcMain.handle('studio:cli-install', async event => {
+  const win = fromOwnPage(event);
+  const bundled = cliBundled();
+  const targets = cliTargets();
+  if (!win || !bundled || !targets) return null;
+  const problem = cli.locationProblem({ platform: process.platform, resourcesPath: process.resourcesPath });
+  if (problem) {
+    await dialog.showMessageBox(win, { type: 'warning', message: 'The drivine command can’t be installed from here', detail: problem });
+    return cliState();
+  }
+  const version = (await cli.versionOf(bundled)) ?? 'drivine';
+  const found = cli.installed(targets);
+  if (found && found.target === bundled) {
+    await dialog.showMessageBox(win, { message: `${version} is installed`, detail: `The drivine command is at ${found.file}. Open a new terminal and run drivine --version.` });
+    return cliState();
+  }
+  if (found) {
+    // Studio's link, to another copy of the app: pointed at this one, once asked where that copy is still there.
+    const question = cli.repointQuestion({ found, bundled });
+    if (question) {
+      const { response } = await dialog.showMessageBox(win, { ...question, buttons: ['Point at This Copy', 'Cancel'], defaultId: 0, cancelId: 1 });
+      if (response !== 0) return cliState();
+    }
+    if (cli.writable(path.dirname(found.file))) {
+      await linkForMe(win, found.file, bundled, version);
+      return cliState();
+    }
+    const admin = cli.adminRepoint({ found, targets, bundled });
+    if (admin.line) {
+      await showLine(win, { message: 'Point the drivine command at this copy', detail: `${found.file} is for all users, so an administrator points it here, in a terminal:`, line: admin.line });
+    } else {
+      await dialog.showMessageBox(win, { type: 'warning', message: 'The drivine command is left as it is', detail: admin.why });
+    }
+    return cliState();
+  }
+  const forMe = cli.forMeLink({ targets });
+  const allUsers = cli.allUsersLine({ targets, bundled });
+  const buttons = [...(forMe.offered ? ['Install for Me'] : []), ...(allUsers.line ? ['Copy All-Users Line'] : [])];
+  const notes = [
+    forMe.offered ? `For you: in ${targets.user}, with no password.` : forMe.why,
+    allUsers.line ? `For every user: an administrator runs this in a terminal (Studio never does):\n${allUsers.line}` : allUsers.why,
+  ];
+  const { response } = await dialog.showMessageBox(win, {
+    type: buttons.length === 0 ? 'warning' : 'none',
+    message: 'Install the drivine command',
+    detail: `So a terminal can run ${version}, the one this app carries. An update of the app updates it too.\n\n${notes.join('\n\n')}`,
+    buttons: [...buttons, buttons.length === 0 ? 'OK' : 'Cancel'],
+    defaultId: 0,
+    cancelId: buttons.length,
+  });
+  if (buttons[response] === 'Install for Me') await linkForMe(win, targets.user, bundled, version);
+  else if (buttons[response] === 'Copy All-Users Line') clipboard.writeText(allUsers.line);
+  return cliState();
+});
+
+ipcMain.handle('studio:cli-uninstall', async event => {
+  const win = fromOwnPage(event);
+  const found = cli.installed(cliTargets());
+  if (!win || !found) return cliState();
+  if (!cli.writable(path.dirname(found.file))) {
+    // For all users, or in a folder of this user's they can't write in: removed in a terminal, with the line shown.
+    await showLine(win, { message: 'Uninstall the drivine command', ...cli.adminRemoval({ found, targets: cliTargets() }) });
+    return cliState();
+  }
+  const { response } = await dialog.showMessageBox(win, {
+    message: 'Uninstall the drivine command?',
+    detail: `Removes ${found.file}, Studio’s link to a Drivine Studio’s drivine. The app keeps its own, to install again.`,
+    buttons: ['Uninstall', 'Cancel'],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (response !== 0) return cliState();
+  try {
+    if (cli.unlinkCommand(found.file)) log('[CLI] Uninstalled', found.file);
+    else await dialog.showMessageBox(win, { type: 'warning', message: 'The drivine command was left as it is', detail: `${found.file} is no longer Studio’s link.` });
+  } catch (error) {
+    logError('[CLI] Uninstall failed:', error);
+    await dialog.showMessageBox(win, { type: 'error', message: 'The drivine command was not removed', detail: error.message });
+  }
+  return cliState();
+});
+
 app.whenReady().then(async () => {
   log('[Electron] App ready');
   try {
@@ -272,6 +409,13 @@ app.whenReady().then(async () => {
     return;
   }
   serverReady = true;
+  // A drivine command another place of this app installed follows it here, where that needs no password (#94).
+  try {
+    const moved = cli.repoint({ targets: cliTargets(), bundled: cliBundled() });
+    if (moved) log('[CLI] Pointed', moved, 'at this app\'s drivine');
+  } catch (error) {
+    logError('[CLI] Could not re-point the drivine command:', error);
+  }
   if (process.platform === 'darwin' && !app.isPackaged && fs.existsSync(ICON)) app.dock.setIcon(ICON);
   setMenu();
   createWindow();

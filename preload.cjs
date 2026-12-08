@@ -14,6 +14,10 @@ contextBridge.exposeInMainWorld('studioNative', {
   // Off a Mac, where the page draws the menu bar (#162): its app menu's Open Log File and Quit.
   showLog: () => ipcRenderer.send('studio:show-log'),
   quit: () => ipcRenderer.send('studio:quit'),
+  // The drivine command (#94): null where the app carries none, else where it is installed; each action answers the same.
+  cli: () => ipcRenderer.invoke('studio:cli'),
+  installCli: () => ipcRenderer.invoke('studio:cli-install'),
+  uninstallCli: () => ipcRenderer.invoke('studio:cli-uninstall'),
   onMenu: handler => {
     const listener = (_event, id) => handler(id);
     ipcRenderer.on('studio:menu', listener);

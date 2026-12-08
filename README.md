@@ -261,6 +261,26 @@ npm run package:mac         # an unpacked app in dist/; package:mac:dmg, package
 
 The packages are unsigned, and use Electron's default icon for now.
 
+### The drivine command
+
+The macOS and Linux apps carry `drivine`, the Drivine command, at the version `package.json` pins (`drivineCli`): the
+signed binary of drivine4j's release, checked against the sha256 `package.json` pins for it and the one drivine4j
+published beside it (`npm run fetch:cli`, which each macOS and Linux `package:` script runs for its system).
+**Drivine Studio ▸ Install drivine Command…** puts it on your PATH, as a link to the one in the app, so an update of the
+app updates it too:
+
+- **For you:** Studio links it in `~/.local/bin`, with no password.
+- **For all users:** Studio runs nothing as an administrator. It shows the one line an administrator runs in a terminal
+  (`sudo mkdir -p /usr/local/bin && sudo ln -sfn '…/cli/drivine' /usr/local/bin/drivine`), with Copy, and only for an app only an administrator can
+  change, as the .deb and .rpm put it under `/opt`: the command runs for every user, root too, so it never points at an
+  app you copied in yourself, such as one dragged into Applications. Uninstalling one for all users shows the `sudo rm`
+  line the same way.
+
+Where that folder isn't on a new terminal's PATH, the app shows the one line to add to your shell's profile, with Copy:
+it never edits a profile. It replaces or removes only a link it made, and leaves any other `drivine` as it is. Run from
+a disk image or another disk in /Volumes, or a copy macOS has moved to open it, it asks you to move the app to Applications first. Once installed,
+the item reads **Uninstall drivine Command…**; while the link runs another copy's `drivine`, it stays Install, which asks before pointing it at this copy. There is no Windows build of `drivine` yet, so no item on Windows.
+
 ### Install it yourself
 
 There are no downloads to install yet: build the app on the machine that will run it. A downloaded app is marked by
