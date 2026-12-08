@@ -240,7 +240,9 @@ describe('a port for a new database', () => {
 describe('a connection\'s container, the studio\'s own or one linked (#193)', () => {
   const made = { id: 'made', name: 'Postgres in Docker', type: 'POSTGRES' as const, host: 'localhost', port: 55432, user: 'postgres', password: 'p', database: 'postgres', madeInDocker: true, source: 'studio' as const }
   const linked = { id: 'linked', name: 'My Postgres', type: 'POSTGRES' as const, host: 'localhost', port: 55433, user: 'postgres', password: 'p', database: 'postgres', dockerContainer: 'my-pg', source: 'studio' as const }
-  const theirs = (running: boolean, port: string) => JSON.stringify([{ State: { Running: running }, Config: { Labels: null }, HostConfig: { PortBindings: { '5432/tcp': [{ HostPort: port }] } } }])
+  const ID = 'a'.repeat(64)
+  const theirs = (running: boolean, port: string, it: { Id?: string; Name?: string } = {}) =>
+    JSON.stringify([{ Id: ID, Name: '/my-pg', ...it, State: { Running: running }, Config: { Labels: null }, HostConfig: { PortBindings: { '5432/tcp': [{ HostPort: port }] } } }])
 
   it('reads the ports a container publishes, running or stopped', () => {
     expect(publishedPorts(JSON.parse(theirs(false, '55433')))).toEqual([55433])
@@ -303,7 +305,7 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
   it('starts a stopped linked container with docker start alone, and only one that publishes the connection\'s port', async () => {
     answer = dockerWith({ container: theirs(false, '55433') })
     await startLinked(linked)
-    expect(calls).toContainEqual(['start', 'my-pg'])
+    expect(calls).toContainEqual(['start', ID])
     expect(calls.some(args => args[0] === 'run' || args[0] === 'rm' || args[0] === 'stop')).toBe(false)
     calls.length = 0
     answer = dockerWith({ container: theirs(false, '6000') })
@@ -314,10 +316,27 @@ describe('a connection\'s container, the studio\'s own or one linked (#193)', ()
   })
 
   it('starts the very container it inspected, by its id, so one put in its place under the same name is not started', async () => {
-    answer = dockerWith({ container: JSON.stringify([{ Id: 'abc123', State: { Running: false }, HostConfig: { PortBindings: { '5432/tcp': [{ HostPort: '55433' }] } } }]) })
+    const other = 'b'.repeat(64)
+    answer = dockerWith({ container: theirs(false, '55433', { Id: other }) })
     await startLinked(linked)
-    expect(calls).toContainEqual(['start', 'abc123'])
+    expect(calls).toContainEqual(['start', other])
     expect(calls).not.toContainEqual(['start', 'my-pg'])
+  })
+
+  it('starts nothing that Docker found by the link\'s name but is not named so, as a container whose id begins with it', async () => {
+    // `docker container inspect my-pg` falls back to a container whose id begins with the name once none is named so.
+    answer = dockerWith({ container: theirs(false, '55433', { Name: '/someone-elses' }) })
+    await expect(startLinked(linked)).rejects.toThrow('The container my-pg is no longer here.')
+    expect(await dockerOf(linked)).toMatchObject({ linked: 'my-pg', container: { kind: 'missing' } })
+    expect(calls.some(args => args[0] === 'start')).toBe(false)
+  })
+
+  it('starts nothing by a name, or by an id that is not a whole one, where the inspection gives no whole id', async () => {
+    for (const Id of [undefined, 'abc123', `${'a'.repeat(64)}\n`, `--${'a'.repeat(62)}`]) {
+      answer = dockerWith({ container: theirs(false, '55433', { Id }) })
+      await expect(startLinked(linked)).rejects.toThrow()
+    }
+    expect(calls.some(args => args[0] === 'start')).toBe(false)
   })
 
   it('links, and starts, no container here for a connection to another machine, nor for Neptune', async () => {

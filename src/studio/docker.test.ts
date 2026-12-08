@@ -50,6 +50,14 @@ describe('a database to try the studio on, in Docker', () => {
     expect(dockerCommand(draft({ host: '127.0.0.1' })).kind).toBe('command')
   })
 
+  it('counts as this machine only its loopback names, so a container here is never taken for another machine\'s database', () => {
+    for (const host of ['', 'localhost', ' localhost ', '127.0.0.1', '::1', '[::1]']) expect(dockerCommand(draft({ host })).kind).toBe('command')
+    // Another machine, or a name for this one the studio can't be sure of: no container here is taken for its database.
+    for (const host of ['localhost.', 'LOCALHOST', 'host.docker.internal', '0.0.0.0', '127.0.0.2', '192.168.1.10', 'localhost.example.com', 'db.local']) {
+      expect(dockerCommand(draft({ host })).kind).toBe('none')
+    }
+  })
+
   it('quotes what the shell would read otherwise', () => {
     expect(shellWord('drivine-test')).toBe('drivine-test')
     expect(shellWord('two words')).toBe("'two words'")

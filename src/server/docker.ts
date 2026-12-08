@@ -372,20 +372,21 @@ export function publishedPorts(inspected: unknown): number[] {
 
 /**
  * A container named by a link: there or not, running or not, its port the connection's where it publishes it; and its
- * id, by which it is started, so a container put in its place under the same name since it was inspected is not.
+ * whole id, by which it is started, so a container put in its place under the same name since it was inspected is not.
+ * Missing where Docker found another by the name: one whose id begins with it, once no container is named so.
  */
 async function linkedContainer(name: string, port: number): Promise<Container & { id?: string }> {
   const ran = await docker(['container', 'inspect', name])
   if (ran.code !== 0) return { kind: 'missing' }
   try {
     const inspected = JSON.parse(ran.out) as unknown
-    const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { Id?: unknown; State?: { Running?: boolean } } | undefined
-    if (!it) return { kind: 'missing' }
+    const it = (Array.isArray(inspected) ? inspected[0] : inspected) as { Id?: unknown; Name?: unknown; State?: { Running?: boolean } } | undefined
+    if (!it || it.Name !== `/${name}`) return { kind: 'missing' }
     return {
       kind: it.State?.Running ? 'running' : 'stopped',
       ours: false,
       port: publishedPorts(inspected).includes(port) ? port : null,
-      ...(typeof it.Id === 'string' && /^[0-9a-f]+$/.test(it.Id) ? { id: it.Id } : {}),
+      ...(typeof it.Id === 'string' && /^[0-9a-f]{64}$/.test(it.Id) ? { id: it.Id } : {}),
     }
   } catch {
     return { kind: 'missing' }
@@ -451,7 +452,8 @@ export async function startLinked(connection: Connection): Promise<void> {
   if (there.kind === 'missing') throw new ConnectionError(`The container ${name} is no longer here.`)
   if (there.port === null) throw new ConnectionError(`The container ${name} no longer publishes port ${port}, so the studio leaves it alone.`)
   if (there.kind === 'running') return
-  const ran = await docker(['start', there.id ?? name])
+  if (there.id === undefined) throw new ConnectionError(`Docker gave no id for the container ${name}, so the studio leaves it alone.`)
+  const ran = await docker(['start', there.id])
   if (ran.code !== 0) throw new Error(lastLine(ran.err))
 }
 
