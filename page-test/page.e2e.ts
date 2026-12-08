@@ -771,7 +771,16 @@ test('opens a large list held in a map or a list of a row', async ({ studio: pag
   await ran(page)
   await page.getByRole('button', { name: '{v: [100 numbers]}' }).click()
   const map = page.getByRole('dialog', { name: 'held' })
-  await expect(map.getByText(`{"v":[${Array.from({ length: 100 }, (_, i) => i + 1).join(',')}]}`, { exact: true })).toBeVisible()
+  const whole = `{"v":[${Array.from({ length: 100 }, (_, i) => i + 1).join(',')}]}`
+  await expect(map.getByText(whole, { exact: true })).toBeVisible()
+  // Copied as the map itself, as shown, not a list of one.
+  await page.evaluate(() => {
+    const w = window as unknown as { copied?: string }
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => { w.copied = t } }, configurable: true })
+  })
+  await map.getByRole('button', { name: 'Copy as JSON' }).click()
+  await expect(map.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(await page.evaluate(() => (window as unknown as { copied?: string }).copied)).toBe(whole)
   await map.getByRole('button', { name: 'Done' }).click()
   await expect(map).toBeHidden()
   await page.getByRole('button', { name: '[[40 numbers], [1, 2]]' }).click()

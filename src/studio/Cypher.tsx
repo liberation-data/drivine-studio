@@ -494,8 +494,7 @@ function Rows({ result }: { result: CypherResult }) {
             const collapsed = cell ? collapsedCell(cell) : null
             if (cell?.kind === 'list' && collapsed) return <LargeValue values={cell.items.map(plainOf)} collapsed={collapsed} name={column} />
             // One holding a large list shows that list as its chip, and opens the whole of it (#195).
-            if (cell?.kind === 'list' && holdsCollapsed(cell)) return <HeldValues values={cell.items.map(plainOf)} text={text} name={column} count={`${cell.items.length} items`} />
-            if (cell?.kind === 'map' && holdsCollapsed(cell)) return <HeldValues values={[plainOf(cell)]} text={text} name={column} count={`${cell.entries.length} ${cell.entries.length === 1 ? 'entry' : 'entries'}`} />
+            if (cell && holdsCollapsed(cell)) return <HeldValues value={plainOf(cell)} text={text} name={column} />
             return <span className={cell?.kind === 'null' ? 'studio-cell desk-text-muted' : 'studio-cell'} title={text}>{text}</span>
           },
         }))}

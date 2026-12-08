@@ -1,6 +1,6 @@
 import type { Fragment, GraphNode } from './api'
-import { collapsedValue, vectorProperty } from './largeValues'
-import { LargeValue } from './LargeValue'
+import { collapsedValue, heldText, holdsLarge, vectorProperty } from './largeValues'
+import { HeldValues, LargeValue } from './LargeValue'
 import { captionOf, colourOf } from './GraphView'
 import type { Selection } from './GraphView'
 
@@ -63,11 +63,16 @@ function Properties({ values, empty, vector = () => false }: { values: Record<st
   )
 }
 
-/** A property's value as the inspector shows it: a large list as a chip that opens it (#195), else as it is. */
+/**
+ * A property's value as the inspector shows it: a large list as a chip that opens it (#195), a map or a list holding one
+ * as its JSON with that chip, opening the whole of it, else as it is.
+ */
 function shown(name: string, value: unknown, vector: (key: string) => boolean) {
   if (value === null) return 'absent'
   const collapsed = collapsedValue(value, vector(name))
   if (collapsed && Array.isArray(value)) return <LargeValue values={value} collapsed={collapsed} name={name} />
+  // A map or a list holding one, as Memgraph and the SQL stores keep: the list is a chip in its JSON, and it opens whole.
+  if (holdsLarge(value)) return <HeldValues value={value} text={heldText(value)} name={name} />
   return typeof value === 'object' ? JSON.stringify(value) : String(value)
 }
 

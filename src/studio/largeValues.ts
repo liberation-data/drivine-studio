@@ -44,6 +44,22 @@ export function holdsCollapsed(cell: Cell): boolean {
   return inner.some(item => collapsedCell(item) !== null || holdsCollapsed(item))
 }
 
+/** Whether a list or a map of plain values, not collapsed itself, holds a list that is, at any depth (a property's value). */
+export function holdsLarge(value: unknown): boolean {
+  const inner = Array.isArray(value) ? value : value !== null && typeof value === 'object' ? Object.values(value) : []
+  return inner.some(item => collapsedValue(item) !== null || holdsLarge(item))
+}
+
+/** A plain value as its JSON, but for each large list in it, which is its chip: `{"v":[1536 numbers]}`. */
+export function heldText(value: unknown): string {
+  if (Array.isArray(value)) {
+    const collapsed = collapsedValue(value)
+    return collapsed ? chipText(collapsed) : `[${value.map(heldText).join(',')}]`
+  }
+  if (value !== null && typeof value === 'object') return `{${Object.entries(value).map(([k, v]) => `${JSON.stringify(k)}:${heldText(v)}`).join(',')}}`
+  return JSON.stringify(value) ?? String(value)
+}
+
 /** A collapsed list's chip: `[embedding · 1536 dims]` where the model says it is a vector, `[1536 numbers]`, `[200 items]`. */
 export const chipText = (collapsed: Collapsed): string =>
   collapsed.vector ? `[embedding · ${collapsed.count} dims]` : `[${collapsed.count} ${collapsed.numbers ? 'numbers' : 'items'}]`

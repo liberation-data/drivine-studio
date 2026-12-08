@@ -9,20 +9,24 @@ import type { Collapsed } from './largeValues'
  */
 export function LargeValue({ values, collapsed, name }: { values: readonly unknown[]; collapsed: Collapsed; name: string }) {
   const count = `${collapsed.count} ${collapsed.vector ? 'dimensions' : collapsed.numbers ? 'numbers' : 'items'}`
-  return <Opens label={chipText(collapsed)} values={values} name={name} count={count} vector={collapsed.vector} />
+  return <Opens label={chipText(collapsed)} value={values} name={name} count={count} vector={collapsed.vector} />
 }
 
 /**
- * A list or a map of a row that holds a large list, whose text shows that list as its chip: chosen, it opens the whole
- * of it, so no value is kept out of reach. `values` are a list's items, or the map alone; `count` says how many.
+ * A list or a map that holds a large list, whose text (`text`) shows that list as its chip: a row's cell, or a property
+ * of a node or a relationship. Chosen, it opens the whole of it, so no value is kept out of reach, and copies it as it is:
+ * a map as a map. `value` is the whole list or map, as plain values.
  */
-export function HeldValues({ values, text, name, count }: { values: readonly unknown[]; text: string; name: string; count: string }) {
-  return <Opens label={text} values={values} name={name} count={count} vector={false} className="studio-chip studio-held" />
+export function HeldValues({ value, text, name }: { value: unknown; text: string; name: string }) {
+  const count = Array.isArray(value)
+    ? `${value.length} items`
+    : `${Object.keys(value as object).length} ${Object.keys(value as object).length === 1 ? 'entry' : 'entries'}`
+  return <Opens label={text} value={value} name={name} count={count} vector={false} className="studio-chip studio-held" />
 }
 
-function Opens({ label, values, name, count, vector, className = 'studio-chip' }: {
+function Opens({ label, value, name, count, vector, className = 'studio-chip' }: {
   label: string
-  values: readonly unknown[]
+  value: unknown
   name: string
   count: string
   vector: boolean
@@ -35,16 +39,20 @@ function Opens({ label, values, name, count, vector, className = 'studio-chip' }
         {label}
       </button>
       {/* The values are written out only while open: a table may hold many chips, each of thousands of numbers. */}
-      {open && <AllValues values={values} name={name} count={count} vector={vector} onDone={() => setOpen(false)} />}
+      {open && <AllValues value={value} name={name} count={count} vector={vector} onDone={() => setOpen(false)} />}
     </>
   )
 }
 
-function AllValues({ values, name, count, vector, onDone }: { values: readonly unknown[]; name: string; count: string; vector: boolean; onDone: () => void }) {
+/** Every value: a list's items, one after another, or a map as its JSON. Copy as JSON copies the value as it is. */
+function AllValues({ value, name, count, vector, onDone }: { value: unknown; name: string; count: string; vector: boolean; onDone: () => void }) {
   const [copied, setCopied] = useState<'no' | 'yes' | 'failed'>('no')
-  const text = useMemo(() => values.map(v => (typeof v === 'string' ? v : JSON.stringify(v))).join(', '), [values])
+  const text = useMemo(
+    () => (Array.isArray(value) ? value.map(v => (typeof v === 'string' ? v : JSON.stringify(v))).join(', ') : JSON.stringify(value)),
+    [value],
+  )
   const copy = () => {
-    const json = JSON.stringify(values)
+    const json = JSON.stringify(value)
     const written = navigator.clipboard ? navigator.clipboard.writeText(json) : Promise.reject(new Error('no clipboard'))
     written.then(() => setCopied('yes'), () => setCopied(copiedByCommand(json) ? 'yes' : 'failed'))
   }
