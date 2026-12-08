@@ -699,3 +699,23 @@ test('in a browser, offers no log or Quit: those are the desktop app\'s', async 
   await expect(page.getByRole('menuitem', { name: /^Quit/ })).toHaveCount(0)
   await page.keyboard.press('Escape')
 })
+
+/*
+ * Hosted by a Desk host with a theme, the host sets its wallpaper as --desk-wallpaper on the page's root: the studio's
+ * water gives way to it, centred and covering, as Desk's stage draws it (worlds#4659). With none, the water.
+ */
+test('draws its own water with no host wallpaper, and the host\'s wallpaper where one is set', async ({ studio: page }) => {
+  const ground = () => page.locator('.studio').evaluate(e => {
+    const s = getComputedStyle(e)
+    return { image: s.backgroundImage, position: s.backgroundPosition, size: s.backgroundSize, repeat: s.backgroundRepeat }
+  })
+  const own = await ground()
+  expect(own.image).toMatch(/lines[^,]*\.png.*linear-gradient.*ocean[^,]*\.jpg/)
+  await page.evaluate(() => document.documentElement.style.setProperty('--desk-wallpaper', 'linear-gradient(rgb(10, 20, 30), rgb(40, 50, 60))'))
+  expect(await ground()).toEqual({ image: 'linear-gradient(rgb(10, 20, 30), rgb(40, 50, 60))', position: '50% 50%', size: 'cover', repeat: 'no-repeat' })
+  // A picture, as a theme's wallpaper often is.
+  await page.evaluate(() => document.documentElement.style.setProperty('--desk-wallpaper', 'url("data:image/gif;base64,R0lGODlhAQABAAAAACw=")'))
+  expect((await ground()).image).toMatch(/^url\("data:image\/gif/)
+  await page.evaluate(() => document.documentElement.style.removeProperty('--desk-wallpaper'))
+  expect(await ground()).toEqual(own)
+})

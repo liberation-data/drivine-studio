@@ -73,15 +73,20 @@
 
 /*
  * The water, behind the menu bar, the dock and the windows: the hero photo, tinted, with the site's fine lines over it
- * (drawn at 40%, as the site draws them at 55% over a lighter tint).
+ * (drawn at 40%, as the site draws them at 55% over a lighter tint). Hosted by a Desk host with a theme, the host's
+ * wallpaper instead, as Desk's stage draws it (worlds#4659): --studio-wallpaper is that, where the host sets
+ * --desk-wallpaper, and else no value at all, so the water is drawn.
  */
 .studio-screen .desk-stage { background: none; }
 .studio {
-  background:
+  --studio-wallpaper: var(--desk-wallpaper) center / cover no-repeat;
+  background: var(
+    --studio-wallpaper,
     url('/desk/lines.png'),
     linear-gradient(var(--studio-water), var(--studio-water)),
     url('/desk/ocean.jpg') center 38% / cover,
-    var(--desk-ground);
+    var(--desk-ground)
+  );
 }
 
 /* What is said on the empty desk is on the water, so it is drawn in the water's colours. */
