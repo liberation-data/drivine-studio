@@ -139,6 +139,9 @@ describe('starting one', () => {
       // The tool a connection then keeps is the start's for its own port, and none for another.
       expect(startedWith({ type: 'POSTGRES', host: 'localhost', port: Number(postgres.port) })).toBe('docker')
       expect(startedWith({ type: 'POSTGRES', host: 'localhost', port: Number(other) })).toBeNull()
+      // Nor does a draft for another port show that start as its own.
+      expect((await status(postgres)).job).toBe(first)
+      expect((await status({ ...postgres, port: other })).job).toBeNull()
     } finally {
       vi.mocked(check).mockImplementation(async () => ({ milliseconds: 1 }))
       // Removed, so its start is forgotten for the tests after this one.
