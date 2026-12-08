@@ -13,3 +13,4 @@ test-results
 playwright-report
 # The page's icon model, downloaded by scripts/build-page.mjs.
 .cache
+/build/cli/

@@ -72,6 +72,12 @@ jobs:
       - name: Build the app
         run: npm run build
 
+      # The drivine command the app carries (#94): drivine4j's signed, notarized
+      # binary at the version package.json pins, checked against its .sha256.
+      # electron-builder signs it with the app, as every Mach-O inside it.
+      - name: Fetch the drivine command
+        run: node scripts/fetch-cli.mjs darwin ${{ matrix.arch }}
+
       - name: Write Apple API key
         # notarytool authenticates with an App Store Connect API key (.p8).
         # electron-builder reads APPLE_API_KEY (a path), APPLE_API_KEY_ID and
@@ -123,6 +129,15 @@ jobs:
           codesign --verify --deep --strict --verbose=2 "$APP"
           xcrun stapler validate "$APP"
           spctl -a -vvv -t exec "$APP"
+
+      # Install drivine Command… links to this binary (#94): it must be in the
+      # signed app, signed, and run under the hardened runtime.
+      - name: Check the drivine command runs
+        run: |
+          set -euo pipefail
+          CLI="$(ls -d dist/mac*/*.app | head -n 1)/Contents/Resources/cli/drivine"
+          codesign --verify --strict --verbose=2 "$CLI"
+          "$CLI" --version
 
       # The signed app must carry, and load, the native modules its server
       # needs: sharp, and onnxruntime-node for the icons' model. v0.1.0 shipped

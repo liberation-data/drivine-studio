@@ -27,6 +27,7 @@ on:
     paths:
       - .github/workflows/linux-build.yml
       - package.json
+      - scripts/fetch-cli.mjs
       - package-lock.json
       - next.config.ts
       - main.cjs
@@ -97,8 +98,20 @@ jobs:
       - name: Build the app
         run: npm run build
 
+      # The drivine command the app carries (#94), at the version package.json
+      # pins, checked against drivine4j's .sha256.
+      - name: Fetch the drivine command
+        run: node scripts/fetch-cli.mjs linux x64
+
       - name: Package
         run: npx electron-builder --linux --x64 --publish never
+
+      # Install drivine Command… links to this binary: it must be in the package,
+      # and run.
+      - name: Check the drivine command runs
+        run: |
+          set -euo pipefail
+          "dist/linux-unpacked/resources/cli/drivine" --version
 
       # The packaged app must carry the linux-x64 builds of its native modules,
       # and its own Node (Electron's, as utilityProcess runs the server) must

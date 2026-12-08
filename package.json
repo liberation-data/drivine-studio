@@ -2,6 +2,14 @@
   "name": "drivine-studio",
   "productName": "Drivine Studio",
   "version": "0.4.6",
+  "drivineCli": {
+    "version": "10.0.0",
+    "sha256": {
+      "drivine-macos-arm64.zip": "df374fb9d386a559d5668979ee72adc87943bda3f1786f81e74f31bd8aab4cf9",
+      "drivine-linux-x64.tar.gz": "6bcd5279b84c7edddbfe01715a67e216898349ea08daf4e3fecde2020aad4877",
+      "drivine-linux-arm64.tar.gz": "1cb30fcaedd98348c702d5d85fccd3336ff420c47fe51c0a6150f48ebe4f651f"
+    }
+  },
   "main": "main.cjs",
   "deskHost": {
     "protocol": 1
@@ -20,18 +28,19 @@
     "electron": "npm run build && electron .",
     "electron:dev": "ELECTRON_DEV=1 electron .",
     "electron:watch": "concurrently \"npm run dev\" \"ELECTRON_DEV=1 ELECTRON_DEVTOOLS=1 electron .\"",
-    "package:mac": "npm run build && electron-builder --mac --dir",
-    "package:mac:dmg": "npm run build && electron-builder --mac",
+    "package:mac": "npm run build && node scripts/fetch-cli.mjs darwin && electron-builder --mac --dir",
+    "package:mac:dmg": "npm run build && node scripts/fetch-cli.mjs darwin && electron-builder --mac",
     "package:win": "npm run build && electron-builder --win --dir",
     "package:win:installer": "npm run build && electron-builder --win",
-    "package:linux": "npm run build && electron-builder --linux --dir",
-    "package:linux:installers": "npm run build && electron-builder --linux",
-    "package:all": "npm run build && electron-builder --mac --win --linux",
+    "package:linux": "npm run build && node scripts/fetch-cli.mjs linux && electron-builder --linux --dir",
+    "package:linux:installers": "npm run build && node scripts/fetch-cli.mjs linux && electron-builder --linux",
+    "package:all": "npm run build && node scripts/fetch-cli.mjs darwin && node scripts/fetch-cli.mjs linux && electron-builder --mac --win --linux",
     "test": "vitest run --exclude '**/*.db.test.ts' --exclude '**/*.podman.test.ts' --exclude '**/*.model.test.ts' --exclude '**/*.built.test.ts' --exclude '**/node_modules/**' --exclude '.next/**'",
     "test:db": "vitest run db.test",
     "test:standalone": "vitest run built.test",
     "test:icons": "STUDIO_ICON_MODEL=1 vitest run src/server/icons/labels.model.test.ts",
-    "icon-vectors": "node scripts/icon-vectors.mjs"
+    "icon-vectors": "node scripts/icon-vectors.mjs",
+    "fetch:cli": "node scripts/fetch-cli.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -118,11 +127,21 @@
       "preload.cjs",
       "server-start.cjs",
       "native-menus.cjs",
+      "drivine-command.cjs",
       "package.json",
       "!node_modules/**/*"
     ],
     "directories": {
       "output": "dist"
-    }
+    },
+    "extraResources": [
+      {
+        "from": "build/cli/${os}-${arch}",
+        "to": "cli",
+        "filter": [
+          "drivine"
+        ]
+      }
+    ]
   }
 }

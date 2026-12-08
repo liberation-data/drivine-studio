@@ -1,7 +1,7 @@
 import { DeskCommands } from '@liberation-data/desk'
 import { menuAction, menuCommand, menuHeader, menuSeparator } from '@liberation-data/desk/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { acceleratorOf, describeMenus, nativeMenuBar, nativeMenus, onMac } from './nativeMenu'
+import { acceleratorOf, cliItem, describeMenus, nativeMenuBar, nativeMenus, onMac } from './nativeMenu'
 
 describe('acceleratorOf', () => {
   it('writes a desk shortcut as Electron writes an accelerator', () => {
@@ -110,5 +110,18 @@ describe('the desktop app’s menus', () => {
     expect(onMac(bridge('darwin'))).toBe(true)
     expect(onMac(bridge('linux'))).toBe(false)
     expect(onMac(undefined)).toBe(false)
+  })
+})
+
+describe('the drivine command\'s item (#94)', () => {
+  it('is Install, or Uninstall once installed, and none where the app carries no drivine', () => {
+    expect(cliItem(null)).toBeNull()
+    expect(cliItem({ installed: null })).toEqual({ label: 'Install drivine Command…', install: true })
+    expect(cliItem({ installed: '/home/a/.local/bin/drivine' })).toEqual({ label: 'Uninstall drivine Command…', install: false })
+  })
+
+  it('is the same item while the state reads the same, so the menus aren\'t made, and sent to the app, again on each render', () => {
+    expect(cliItem({ installed: null })).toBe(cliItem({ installed: null }))
+    expect(cliItem({ installed: '/a' })).toBe(cliItem({ installed: '/b' }))
   })
 })

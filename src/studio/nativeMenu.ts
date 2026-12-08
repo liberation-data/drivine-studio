@@ -44,7 +44,27 @@ export interface StudioNative {
   showLog?(): void
   /** Off a Mac, where the page draws the menu bar (#162): quits the app. */
   quit?(): void
+  /** The drivine command (#94): null where the app carries none, else where Studio's is installed, if it is. */
+  cli?(): Promise<CliState>
+  /** Installs the drivine command, asking where in the app's own dialogs; answers the state after. */
+  installCli?(): Promise<CliState>
+  /** Uninstalls the drivine command, once asked; answers the state after. */
+  uninstallCli?(): Promise<CliState>
 }
+
+/** The drivine command the desktop app carries (#94): null where it carries none. */
+export type CliState = { installed: string | null } | null
+
+/**
+ * The app menu's item for the drivine command (#94): Install, or Uninstall once it is installed; none where the app
+ * carries no drivine (a browser, the page, a build without it).
+ */
+export const cliItem = (state: CliState): { label: string; install: boolean } | null =>
+  state === null ? null : state.installed ? UNINSTALL_CLI : INSTALL_CLI
+
+// The same item while the state reads the same: the app's menus depend on it, and are sent to the app again when made.
+const INSTALL_CLI = Object.freeze({ label: 'Install drivine Command…', install: true })
+const UNINSTALL_CLI = Object.freeze({ label: 'Uninstall drivine Command…', install: false })
 
 /** The desktop app's folder picker, on any system, when the page is in the desktop app. */
 export const folderPicker = (): (() => Promise<string | null>) | undefined => {
