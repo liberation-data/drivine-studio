@@ -132,7 +132,7 @@ export function Connections() {
 
   return (
     <>
-      <Split side={list} size={260} min={230} remember="drivine-studio.connections" label="Resize the list of connections">
+      <Split side={list} size={300} min={240} remember="drivine-studio.connections" label="Resize the list of connections">
         {shown ? (
           <ConnectionEditor
             // A different connection is a fresh draft.
@@ -349,7 +349,7 @@ function TestMark({ test }: { test: Test }) {
   )
 }
 
-interface EntryProps {
+export interface EntryProps {
   readonly connection: StudioConnection
   readonly chosen: boolean
   readonly inUse: boolean
@@ -363,7 +363,7 @@ interface EntryProps {
 }
 
 /** A connection in the list: a click shows it, a double-click uses it, and its menu holds what can be done to it. */
-function ConnectionEntry({ connection: c, chosen, inUse, test, online, onChoose, onUse, onTest, onRemove }: EntryProps) {
+export function ConnectionEntry({ connection: c, chosen, inUse, test, online, onChoose, onUse, onTest, onRemove }: EntryProps) {
   const { target, menu } = useContextMenu({
     label: `Actions for ${c.name}`,
     items: () => [
@@ -384,13 +384,13 @@ function ConnectionEntry({ connection: c, chosen, inUse, test, online, onChoose,
       >
         <span className="studio-entry-name">
           <Led color={lampOf(online)} label={online === undefined ? undefined : online ? 'Up' : down(c.type, c.problem).replace(/^./, first => first.toUpperCase())} />
-          {c.name}
+          <span className="studio-connection-name" title={c.name}>{c.name}</span>
           {test && test.state !== 'testing' && (
             <span className={test.state === 'passed' ? 'studio-test-passed' : 'studio-bad'} aria-label={test.state === 'passed' ? 'Connected' : 'Failed'}>
               {test.state === 'passed' ? '✓' : '✕'}
             </span>
           )}
-          {inUse && <span className="studio-tag">In use</span>}
+          {inUse && <span className="studio-tag studio-tag-ok">In use</span>}
           {c.allowWrites && <span className="studio-tag studio-tag-warn">Writes allowed</span>}
         </span>
         <span className="studio-entry-detail desk-text-caption desk-text-muted">

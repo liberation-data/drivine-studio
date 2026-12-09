@@ -1,4 +1,4 @@
-import { addCommandHandler, createDesk, DeskCommands } from '@liberation-data/desk'
+import { addCommandHandler, createDesk, DeskCommands, WINDOW_SIZES } from '@liberation-data/desk'
 import type { WindowLimits } from '@liberation-data/desk'
 import {
   Button, DeskShell, Desktop, Dock, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
@@ -56,12 +56,14 @@ const nativeBar = nativeMenuBar(native)
  * How small each window may be made: room for its side panel at its narrowest and for what it shows beside or below
  * it, so a control is never squeezed past reading.
  */
-const LIMITS: Record<string, WindowLimits> = {
+export const LIMITS: Record<string, WindowLimits> = {
   explore: { minWidth: 640, minHeight: 360 },
   cypher: { minWidth: 520, minHeight: 360 },
-  connections: { minWidth: 560, minHeight: 360 },
-  // Its sections, and Icons' table beside them.
-  settings: { minWidth: 760, minHeight: 400 },
+  // The forms open at Desk's size for a document, free, not filling a large desk (#211): Connections' list and its
+  // editor with two fields to a row; Settings' sections and Icons' table beside them. Not Desk's form size: at 720 wide it
+  // is narrower than Settings' minimum, and than Connections' list beside its editor's 640.
+  connections: { ...WINDOW_SIZES.document, minWidth: 560, minHeight: 360 },
+  settings: { ...WINDOW_SIZES.document, minWidth: 760, minHeight: 400 },
   files: { minWidth: 640, minHeight: 360 },
 }
 
@@ -520,18 +522,21 @@ export function App() {
               limits={id => LIMITS[id] ?? null}
               widgets={widgets}
               // The studio opens on nothing: one person came to explore the model, another to run a statement.
+              // Hosted, it is on the host's wallpaper, which may be any colour, so it is on Desk's panel for text there (#207).
               empty={
                 <div className="studio-hint">
-                  <h2>Drivine Studio</h2>
-                  {page()
-                    ? <>
-                        <p>A sample sandbox to try Cypher in, on a graph of films. Runs entirely in your browser: what you change in the graph is gone when the page is. Alpha.</p>
-                        <p>Want to use your own data? <a href={DOWNLOAD} target="_blank" rel="noopener noreferrer">Download Drivine Studio</a></p>
-                      </>
-                    : <p>Explore the views and fragments your code declares, or write Cypher of your own.</p>}
-                  <div className="studio-hint-actions">
-                    {offers('explore') && <Button onClick={() => desk.open('explore')}>Explore</Button>}
-                    <Button onClick={() => desk.open('cypher')}>Cypher</Button>
+                  <div className={hosted ? 'studio-hint-panel desk-on-wallpaper' : 'studio-hint-panel'}>
+                    <h2>Drivine Studio</h2>
+                    {page()
+                      ? <>
+                          <p>A sample sandbox to try Cypher in, on a graph of films. Runs entirely in your browser: what you change in the graph is gone when the page is. Alpha.</p>
+                          <p>Want to use your own data? <a href={DOWNLOAD} target="_blank" rel="noopener noreferrer">Download Drivine Studio</a></p>
+                        </>
+                      : <p>Explore the views and fragments your code declares, or write Cypher of your own.</p>}
+                    <div className="studio-hint-actions">
+                      {offers('explore') && <Button onClick={() => desk.open('explore')}>Explore</Button>}
+                      <Button onClick={() => desk.open('cypher')}>Cypher</Button>
+                    </div>
                   </div>
                 </div>
               }

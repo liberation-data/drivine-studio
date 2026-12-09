@@ -88,10 +88,18 @@
     var(--desk-ground)
   );
 }
+/*
+ * A host that draws the wallpaper under the studio's view (its role says so, and DeskProvider marks the root): the
+ * studio draws no water or wallpaper of its own, so the host's one picture shows through with no seam (#212).
+ */
+:root[data-host-draws-wallpaper] .studio { background: none; }
 
 /* What is said on the empty desk is on the water, so it is drawn in the water's colours. */
 .studio-screen .desk-stage > .studio-hint { color: rgb(255 255 255 / 82%); text-shadow: 0 1px 12px rgb(2 28 38 / 60%); }
 .studio-screen .desk-stage > .studio-hint h2 { color: #ffffff; }
+/* Hosted, it is on Desk's panel for text on a wallpaper instead, in the panel's ink (#207). */
+.studio-screen .desk-stage > .studio-hint:has(> .desk-on-wallpaper) { color: inherit; text-shadow: none; }
+.studio-screen .desk-stage > .studio-hint .desk-on-wallpaper h2 { color: inherit; }
 
 /* The menu bar is a strip of frosted glass over the water, and Drivine's cow stands before the studio's menu. */
 /*
