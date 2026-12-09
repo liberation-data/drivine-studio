@@ -522,8 +522,8 @@ test.describe('the icon model', () => {
 
 test.describe('hosted by a Desk host', () => {
   /** A host as desk's protocol has one: the bridge on `globalThis.deskHost`, keeping what the page sends it. */
-  const hosted = async (page: Page, { theme, appearance }: { theme?: unknown; appearance?: string } = {}) => {
-    await page.addInitScript(({ theme, appearance }) => {
+  const hosted = async (page: Page, { theme, appearance, drawsWallpaper }: { theme?: unknown; appearance?: string; drawsWallpaper?: boolean } = {}) => {
+    await page.addInitScript(({ theme, appearance, drawsWallpaper }) => {
       // The studio's own Appearance, as chosen before it was ever hosted.
       if (appearance) localStorage.setItem('drivine-studio.appearance', appearance)
       const sent: unknown[] = []
@@ -535,7 +535,7 @@ test.describe('hosted by a Desk host', () => {
           version: 1,
           send: (message: { kind: string }) => {
             sent.push(message)
-            if (message.kind === 'hello') setTimeout(() => listeners.forEach(l => l({ desk: 1, kind: 'role', primary: false })))
+            if (message.kind === 'hello') setTimeout(() => listeners.forEach(l => l({ desk: 1, kind: 'role', primary: false, ...(drawsWallpaper === undefined ? {} : { drawsWallpaper }) })))
             // A host that has the primary's theme already replays it at once, as the subscribe arrives.
             if (message.kind === 'subscribe' && theme) listeners.forEach(l => l({ desk: 1, kind: 'broadcast', from: { id: 'console', role: 'primary' }, topic: 'theme', payload: theme }))
           },
@@ -546,7 +546,7 @@ test.describe('hosted by a Desk host', () => {
           token: async () => null,
         },
       })
-    }, { theme, appearance })
+    }, { theme, appearance, drawsWallpaper })
     await page.goto('./')
   }
   type Chrome = {
@@ -617,9 +617,58 @@ test.describe('hosted by a Desk host', () => {
     expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBeUndefined()
   })
 
+  test('draws no water of its own where the host draws the wallpaper (#212)', async ({ page }) => {
+    const ground = () => page.locator('.studio').evaluate(e => getComputedStyle(e).backgroundImage)
+    await hosted(page, { drawsWallpaper: true })
+    await expect.poll(() => page.evaluate(() => document.documentElement.hasAttribute('data-host-draws-wallpaper')), { timeout: 20_000 }).toBe(true)
+    expect(await ground()).toBe('none')
+    expect(await page.locator('.studio').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    // Nor the host theme's wallpaper, which the host draws itself.
+    await page.evaluate(() => document.documentElement.style.setProperty('--desk-wallpaper', 'linear-gradient(rgb(10, 20, 30), rgb(40, 50, 60))'))
+    expect(await ground()).toBe('none')
+    await page.evaluate(() => document.documentElement.style.removeProperty('--desk-wallpaper'))
+    // Nor does the stage or the page beneath it, so nothing covers the host's picture.
+    expect(await page.locator('.desk-stage').first().evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
+    // The windows and the studio's own chrome draw as ever.
+    await expect(page.locator('.studio-connection-widget')).toBeVisible()
+    // A host that stops drawing it says so with a new role: the water is drawn again.
+    await page.evaluate(() => (globalThis as unknown as { hostSays: (m: unknown) => void }).hostSays({ desk: 1, kind: 'role', primary: false, drawsWallpaper: false }))
+    await expect.poll(ground).toMatch(/ocean[^/]*\.jpg/)
+  })
+
+  test('draws its water when hosted by a host that does not draw the wallpaper', async ({ page }) => {
+    await hosted(page, { drawsWallpaper: false })
+    await expect.poll(async () => (await chrome(page))?.about?.name, { timeout: 20_000 }).toBe('Drivine Studio')
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-host-draws-wallpaper'))).toBe(false)
+    expect(await page.locator('.studio').evaluate(e => getComputedStyle(e).backgroundImage)).toMatch(/ocean[^/]*\.jpg/)
+  })
+
+  test("puts the welcome on Desk's panel for text on a wallpaper, in the panel's ink (#207)", async ({ page }) => {
+    await hosted(page, { drawsWallpaper: true })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel).toBeVisible({ timeout: 20_000 })
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Cypher' })).toBeVisible()
+    // A panel of the surface, see-through but not clear, behind text in the stage ink with no shadow of the water's.
+    expect(await panel.evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+    const ink = await panel.evaluate(e => getComputedStyle(e).color)
+    expect(await panel.locator('h2').evaluate(e => getComputedStyle(e).color)).toBe(ink)
+    expect(await panel.locator('p').first().evaluate(e => getComputedStyle(e).color)).toBe(ink)
+    expect(await page.locator('.desk-stage > .studio-hint').evaluate(e => getComputedStyle(e).textShadow)).toBe('none')
+  })
+
+  test("puts the welcome on the panel too where the host does not draw the wallpaper, as its theme's may be behind it (#207)", async ({ page }) => {
+    await hosted(page, { drawsWallpaper: false })
+    await expect(page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')).toBeVisible({ timeout: 20_000 })
+  })
+
   test('stays as it was where nothing hosts it', async ({ studio: page }) => {
     await expect(page.locator('[aria-label="Studio dock"]')).toBeVisible()
     expect(await page.evaluate(() => 'sentToHost' in globalThis)).toBe(false)
+    // Its welcome is on its own water, in the water's white, with no panel.
+    await expect(page.locator('.desk-stage > .studio-hint h2')).toHaveCSS('color', 'rgb(255, 255, 255)')
+    await expect(page.locator('.desk-on-wallpaper')).toHaveCount(0)
   })
 })
 
