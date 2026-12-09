@@ -366,7 +366,9 @@ The server refuses to start where only some of these are set, or where it would 
   the versions its About lists, and its Settings section (Icons), which opens the studio's own Settings window. It
   wears the host's theme, so it has no Appearance of its own there. Its dock goes with each icon drawn as a PNG in the
   theme's ink, drawn again when the theme changes, and its menu without About and Settings…, which the host's frame
-  has. Its widget (the connection in use) stays on its own desk, which the host doesn't draw.
+  has. Its widget (the connection in use) stays on its own desk, which the host doesn't draw. Where the host says it
+  draws the wallpaper itself (its role's `drawsWallpaper`, from desk 0.63), the studio draws no water or wallpaper of
+  its own, so the host's one picture shows through behind its windows.
 
 With none of these set, the studio is as it always was.
 
