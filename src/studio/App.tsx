@@ -1,4 +1,4 @@
-import { addCommandHandler, createDesk, DeskCommands } from '@liberation-data/desk'
+import { addCommandHandler, createDesk, DeskCommands, WINDOW_SIZES } from '@liberation-data/desk'
 import type { WindowLimits } from '@liberation-data/desk'
 import {
   Button, DeskShell, Desktop, Dock, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
@@ -56,12 +56,14 @@ const nativeBar = nativeMenuBar(native)
  * How small each window may be made: room for its side panel at its narrowest and for what it shows beside or below
  * it, so a control is never squeezed past reading.
  */
-const LIMITS: Record<string, WindowLimits> = {
+export const LIMITS: Record<string, WindowLimits> = {
   explore: { minWidth: 640, minHeight: 360 },
   cypher: { minWidth: 520, minHeight: 360 },
-  connections: { minWidth: 560, minHeight: 360 },
-  // Its sections, and Icons' table beside them.
-  settings: { minWidth: 760, minHeight: 400 },
+  // The forms open at Desk's size for a document, free, not filling a large desk (#211): Connections' list and its
+  // editor with two fields to a row; Settings' sections and Icons' table beside them. Not Desk's form size: at 720 wide it
+  // is narrower than Settings' minimum, and than Connections' list beside its editor's 640.
+  connections: { ...WINDOW_SIZES.document, minWidth: 560, minHeight: 360 },
+  settings: { ...WINDOW_SIZES.document, minWidth: 760, minHeight: 400 },
   files: { minWidth: 640, minHeight: 360 },
 }
 

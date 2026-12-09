@@ -166,7 +166,8 @@ html, body, #root { height: 100%; margin: 0; }
 .studio-file > .desk-field { display: contents; }
 .studio-file > .desk-field > * { grid-column: 1; }
 .studio-file > :not(.desk-field) { grid-column: 2; grid-row: 2; }
-.studio-fields { margin-bottom: var(--desk-space-3); container-type: inline-size; }
+/* Its fields stop at a width a field is read at, however wide the window is (#211). */
+.studio-fields { margin-bottom: var(--desk-space-3); container-type: inline-size; max-width: 640px; }
 /* Too narrow for two side by side, as when the list is dragged wide: one to a row. */
 @container (max-width: 440px) {
   .studio-fields fieldset { grid-template-columns: minmax(0, 1fr); }

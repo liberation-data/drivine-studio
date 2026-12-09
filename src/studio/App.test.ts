@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { infoOf, pageInfoOf } from './App'
+import { WINDOW_SIZES } from '@liberation-data/desk'
+import { infoOf, LIMITS, pageInfoOf } from './App'
 import type { StudioConnection } from './database'
 
 describe("the Settings window's (i)", () => {
@@ -20,5 +21,14 @@ describe("the Cypher window's (i)", () => {
     const given = renderToStaticMarkup(infoOf('cypher', { ...own, id: 'environment', name: 'World graph (read-only)', source: 'environment' }, true))
     expect(given).toContain('World graph (read-only) is read-only by design')
     expect(given).not.toContain('Allow writes')
+  })
+})
+
+describe('the windows that are forms (#211)', () => {
+  it("open at Desk's size for a document, free, and keep their minimums; the workspaces declare no size", () => {
+    for (const id of ['connections', 'settings']) expect(LIMITS[id]).toMatchObject(WINDOW_SIZES.document)
+    expect(LIMITS.connections).toMatchObject({ minWidth: 560, minHeight: 360 })
+    expect(LIMITS.settings).toMatchObject({ minWidth: 760, minHeight: 400 })
+    for (const id of ['explore', 'cypher', 'files']) expect(LIMITS[id]).not.toHaveProperty('preferredWidth')
   })
 })
