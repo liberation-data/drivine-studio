@@ -368,7 +368,8 @@ The server refuses to start where only some of these are set, or where it would 
   theme's ink, drawn again when the theme changes, and its menu without About and Settings…, which the host's frame
   has. Its widget (the connection in use) stays on its own desk, which the host doesn't draw. Where the host says it
   draws the wallpaper itself (its role's `drawsWallpaper`, from desk 0.63), the studio draws no water or wallpaper of
-  its own, so the host's one picture shows through behind its windows.
+  its own, so the host's one picture shows through behind its windows. Its welcome on the empty desk is on Desk's
+  panel for text on a wallpaper (`.desk-on-wallpaper`), in the theme's ink, as a host's picture can be any colour.
 
 With none of these set, the studio is as it always was.
 

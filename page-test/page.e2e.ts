@@ -644,9 +644,31 @@ test.describe('hosted by a Desk host', () => {
     expect(await page.locator('.studio').evaluate(e => getComputedStyle(e).backgroundImage)).toMatch(/ocean[^/]*\.jpg/)
   })
 
+  test("puts the welcome on Desk's panel for text on a wallpaper, in the panel's ink (#207)", async ({ page }) => {
+    await hosted(page, { drawsWallpaper: true })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel).toBeVisible({ timeout: 20_000 })
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Cypher' })).toBeVisible()
+    // A panel of the surface, see-through but not clear, behind text in the stage ink with no shadow of the water's.
+    expect(await panel.evaluate(e => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)')
+    const ink = await panel.evaluate(e => getComputedStyle(e).color)
+    expect(await panel.locator('h2').evaluate(e => getComputedStyle(e).color)).toBe(ink)
+    expect(await panel.locator('p').first().evaluate(e => getComputedStyle(e).color)).toBe(ink)
+    expect(await page.locator('.desk-stage > .studio-hint').evaluate(e => getComputedStyle(e).textShadow)).toBe('none')
+  })
+
+  test("puts the welcome on the panel too where the host does not draw the wallpaper, as its theme's may be behind it (#207)", async ({ page }) => {
+    await hosted(page, { drawsWallpaper: false })
+    await expect(page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')).toBeVisible({ timeout: 20_000 })
+  })
+
   test('stays as it was where nothing hosts it', async ({ studio: page }) => {
     await expect(page.locator('[aria-label="Studio dock"]')).toBeVisible()
     expect(await page.evaluate(() => 'sentToHost' in globalThis)).toBe(false)
+    // Its welcome is on its own water, in the water's white, with no panel.
+    await expect(page.locator('.desk-stage > .studio-hint h2')).toHaveCSS('color', 'rgb(255, 255, 255)')
+    await expect(page.locator('.desk-on-wallpaper')).toHaveCount(0)
   })
 })
 
