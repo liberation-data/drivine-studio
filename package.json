@@ -3,11 +3,11 @@
   "productName": "Drivine Studio",
   "version": "0.4.8",
   "drivineCli": {
-    "version": "10.0.0",
+    "version": "10.1.0",
     "sha256": {
-      "drivine-macos-arm64.zip": "df374fb9d386a559d5668979ee72adc87943bda3f1786f81e74f31bd8aab4cf9",
-      "drivine-linux-x64.tar.gz": "6bcd5279b84c7edddbfe01715a67e216898349ea08daf4e3fecde2020aad4877",
-      "drivine-linux-arm64.tar.gz": "1cb30fcaedd98348c702d5d85fccd3336ff420c47fe51c0a6150f48ebe4f651f"
+      "drivine-macos-arm64.zip": "cc5efe6d23b08487b4e8d814f3e71d19561606f50a8b2608f69c9406ff04fb38",
+      "drivine-linux-x64.tar.gz": "9e5064254301be66aa6c740bc71cfa0821fb849f016d0abe3a35e2fa03ab2493",
+      "drivine-linux-arm64.tar.gz": "43e562b133f3721db67b6d21d31e2a25ae6d95311c804eaadc66fd6d0b4a5d51"
     }
   },
   "main": "main.cjs",
