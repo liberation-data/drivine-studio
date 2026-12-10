@@ -413,18 +413,37 @@ test.describe('on a large screen (#222)', () => {
     const left = await frame(page, 'cypher')
     expect(Math.round(left.width)).toBe(Math.round(first.width) - 300)
     expect(Math.round(left.height)).toBe(Math.round(first.height) - 200)
+    // Under the key LAYOUTS names: renamed, every window would forget where it was left.
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('desk.layouts.drivine-studio') ?? '{}'))
+    expect([kept.cypher?.mode, Math.round(kept.cypher?.frame?.width), Math.round(kept.cypher?.frame?.height)]).toEqual(['floating', Math.round(left.width), Math.round(left.height)])
 
     await page.reload()
     await open(page, 'Cypher')
     const again = await frame(page, 'cypher')
     expect([again.x, again.y, again.width, again.height].map(Math.round)).toEqual([left.x, left.y, left.width, left.height].map(Math.round))
 
-    // Kept on this large screen, it opens on a smaller one moved back on and no bigger than it.
+    // Kept on this large screen, it opens on a smaller one moved back on and no bigger than it: still free, not
+    // given up for filling, which would be on the screen too.
     await page.setViewportSize({ width: 1000, height: 700 })
     await page.reload()
     await open(page, 'Cypher')
-    const window = (await page.locator('[data-desk-window="cypher"]').boundingBox())!
+    const window = await frame(page, 'cypher')
+    expect(Math.round(window.height), 'made shorter').toBeLessThan(Math.round(left.height))
     expect([window.x >= 0, window.y >= 0, window.x + window.width <= 1000 + 1, window.y + window.height <= 700 + 1], JSON.stringify(window)).toEqual([true, true, true, true])
+  })
+
+  test('opens a window left zoomed filling the desk again, and freed from it at the size it opens at', async ({ studio: page }) => {
+    await open(page, 'Cypher')
+    const window = page.locator('[data-desk-window="cypher"]')
+    await window.locator('[data-control="mode"]').click()
+    await expect(window).toHaveAttribute('data-mode', 'filled')
+
+    await page.reload()
+    await open(page, 'Cypher')
+    await expect(window).toHaveAttribute('data-mode', 'filled')
+    await window.locator('[data-control="mode"]').click()
+    const box = await frame(page, 'cypher')
+    expect([Math.round(box.width), Math.round(box.height)]).toEqual([1280, 900])
   })
 })
 

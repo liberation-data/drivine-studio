@@ -31,9 +31,9 @@ import type { Subject } from './model'
 
 /*
  * Each kind of window opens the way the person last left it: at the frame they moved or resized it to, or filling the
- * desk if they zoomed it (#222). Kept in this browser or the desktop app, by kind, so a second Cypher opens a step on
- * from where the first was left; a frame kept on a bigger screen is moved back on and made smaller, and opens filling
- * when that would make it too small to use. Until a kind is left somewhere, it opens at its preferred size (LIMITS).
+ * desk if they zoomed it (#222). Kept in this browser or the desktop app, by kind, under desk.layouts.drivine-studio; a
+ * frame kept on a bigger screen is moved back on and made smaller, and opens filling when that would make it too small
+ * to use. Until a kind is left somewhere, it opens at its preferred size (LIMITS).
  */
 export const LAYOUTS = 'drivine-studio'
 const desk = createDesk({ layouts: localLayoutStore(LAYOUTS) })
