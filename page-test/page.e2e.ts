@@ -764,6 +764,20 @@ test.describe('hosted by a Desk host', () => {
     await expect(panel.getByRole('link', { name: 'Go' })).toHaveCount(0)
   })
 
+  test("keeps the host's longest welcome on a phone's width, a long word broken, its action and the studio's buttons on the desk (#218)", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 })
+    const body = `${'https://example.org/'.padEnd(120, 'w')} ${'Studio reads this world. '.repeat(15)}`.slice(0, 500)
+    await hosted(page, { drawsWallpaper: true, welcome: { title: 'T'.repeat(80), body, action: { label: 'Show me how', command: 'tour.studio' } } })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel).toBeVisible({ timeout: 20_000 })
+    for (const shown of [panel, panel.locator('h2'), panel.locator('.studio-hint-host'), panel.getByRole('button', { name: 'Show me how' }), panel.getByRole('button', { name: 'Cypher' })]) {
+      const box = (await shown.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(390)
+      expect(box.y + box.height).toBeLessThanOrEqual(780)
+    }
+  })
+
   test("puts the welcome on the panel too where the host does not draw the wallpaper, as its theme's may be behind it (#207)", async ({ page }) => {
     await hosted(page, { drawsWallpaper: false })
     await expect(page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')).toBeVisible({ timeout: 20_000 })
