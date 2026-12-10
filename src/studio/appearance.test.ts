@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DESK_PROTOCOL, findDeskHost, THEME_CHANGE } from '@liberation-data/desk'
-import { APPEARANCE_KEY, appearance, applyAppearance, EARLY_APPEARANCE, onAppearanceChange, onThemeChange, setAppearance } from './appearance'
+import { APPEARANCE_KEY, appearance, applyAppearance, EARLY_APPEARANCE, onAppearanceChange, onThemeChange, setAppearance, STUDIO_HOSTED } from './appearance'
 
 // No DOM here: a root, a store and the system's scheme, as small as appearance.ts needs them.
 const rootOf = () => {
@@ -131,7 +131,9 @@ describe('appearance', () => {
     expect(findDeskHost()).not.toBeNull()
     const run = new Function('localStorage', 'document', EARLY_APPEARANCE) as (s: unknown, d: unknown) => void
     run({ getItem: () => 'dark' }, { documentElement: { ...root, style: root.style_ } })
-    expect(root.attributes.size).toBe(0)
+    // Only the mark that it is hosted, before the first paint, so it never shows Drivine's teal for a frame (#216).
+    expect([...root.attributes]).toEqual([['data-studio-hosted', '']])
+    expect(root.style.size).toBe(0)
   })
 
   it("puts the studio's own on a page whose deskHost is no bridge desk would speak to, as desk counts it unhosted", () => {
@@ -143,6 +145,7 @@ describe('appearance', () => {
       const plain = rootOf()
       run({ getItem: () => 'dark' }, { documentElement: { ...plain, style: plain.style_ } })
       expect(plain.attributes.get('data-theme')).toBe('dark')
+      expect(plain.attributes.has(STUDIO_HOSTED)).toBe(false)
     }
   })
 })

@@ -1,7 +1,8 @@
 /*
  * Drivine's colours, from drivine.org: the deep water of its hero photo, teal, paper and coral, in place of the desk's
  * own. Light and dark follow the system, as the desk's do, or the page's `data-theme` when it is set. The selectors are
- * the desk's, so this sheet, loaded after it, wins without raising anything's specificity.
+ * the desk's, so this sheet, loaded after it, wins without raising anything's specificity; the teal accent alone is
+ * held to a studio nothing hosts (below).
  */
 :root {
   --studio-abyss: #021c26;
@@ -14,8 +15,6 @@
   --desk-ink: #0b2530;
   --desk-muted: #3e5a64;
   --desk-rule: #d5e3e6;
-  --desk-accent: #0f6e7a;
-  --desk-on-accent: #ffffff;
   --desk-field-bg: #ffffff;
   --desk-badge: var(--studio-coral);
   --desk-badge-ink: #0b2530;
@@ -39,9 +38,6 @@
     --desk-ink: #e6f2f4;
     --desk-muted: #9dbac1;
     --desk-rule: #154552;
-    /* The site's teal lifted to be seen on the deep water; the deep water is the text on it. */
-    --desk-accent: #4fb4c0;
-    --desk-on-accent: #021c26;
     --desk-field-bg: rgb(0 0 0 / 28%);
     --desk-dock-glass: rgb(2 28 38 / 62%);
     --desk-dock-icon: linear-gradient(160deg, #0d3b49, #052530);
@@ -60,8 +56,6 @@
   --desk-ink: #e6f2f4;
   --desk-muted: #9dbac1;
   --desk-rule: #154552;
-  --desk-accent: #4fb4c0;
-  --desk-on-accent: #021c26;
   --desk-field-bg: rgb(0 0 0 / 28%);
   --desk-dock-glass: rgb(2 28 38 / 62%);
   --desk-dock-icon: linear-gradient(160deg, #0d3b49, #052530);
@@ -69,6 +63,27 @@
   --desk-shadow-floating: 0 30px 80px rgb(0 8 12 / 72%);
   --studio-water: rgb(2 28 38 / 72%);
   --studio-frost: rgb(255 255 255 / 16%);
+}
+
+/*
+ * Drivine's teal is the accent on its own. Hosted in another app (data-studio-hosted, appearance.ts), the accent is
+ * the host's, which says which app this is: the host's theme's where it gives one, else Desk's, as the host's own
+ * controls have it (#216). The rest of Drivine's palette stays.
+ */
+:root:not([data-studio-hosted]) {
+  --desk-accent: #0f6e7a;
+  --desk-on-accent: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  /* The site's teal lifted to be seen on the deep water; the deep water is the text on it. */
+  :root:not([data-theme="light"]):not([data-studio-hosted]) {
+    --desk-accent: #4fb4c0;
+    --desk-on-accent: #021c26;
+  }
+}
+:root[data-theme="dark"]:not([data-studio-hosted]) {
+  --desk-accent: #4fb4c0;
+  --desk-on-accent: #021c26;
 }
 
 /*

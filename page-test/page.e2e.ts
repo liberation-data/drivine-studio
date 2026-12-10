@@ -649,9 +649,37 @@ test.describe('hosted by a Desk host', () => {
     await expect(page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')).toBeVisible({ timeout: 20_000 })
   })
 
+  test("wears the host's accent, or Desk's where the host's theme gives none, in place of Drivine's teal (#216)", async ({ page }) => {
+    const accent = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--desk-accent').trim())
+    await page.emulateMedia({ colorScheme: 'light' })
+    await hosted(page, { theme: { mode: 'light', look: 'mac', tokens: {} } })
+    // Started, and listening to its host: the head's early script marks the root before that.
+    await expect.poll(async () => (await chrome(page))?.about?.name, { timeout: 20_000 }).toBe('Drivine Studio')
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-studio-hosted'))).toBe(true)
+    // Desk's own accent, as the host's controls have it.
+    await expect.poll(accent).toBe('#5b57f5')
+    // In dark too, by the system's or the host's: Drivine's dark teal stays its own.
+    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.evaluate(() => (globalThis as unknown as { hostSays: (m: unknown) => void }).hostSays({
+      desk: 1, kind: 'broadcast', from: { id: 'console', role: 'primary' }, topic: 'theme',
+      payload: { mode: 'dark', look: 'mac', tokens: {} },
+    }))
+    await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
+    expect(await accent()).toBe('#5b57f5')
+    // The host's, once its theme gives one.
+    await page.evaluate(() => (globalThis as unknown as { hostSays: (m: unknown) => void }).hostSays({
+      desk: 1, kind: 'broadcast', from: { id: 'console', role: 'primary' }, topic: 'theme',
+      payload: { mode: 'dark', look: 'mac', tokens: { '--desk-accent': '#c0392b', '--desk-on-accent': '#ffffff' } },
+    }))
+    await expect.poll(accent).toBe('#c0392b')
+  })
+
   test('stays as it was where nothing hosts it', async ({ studio: page }) => {
     await expect(page.locator('[aria-label="Studio dock"]')).toBeVisible()
     expect(await page.evaluate(() => 'sentToHost' in globalThis)).toBe(false)
+    // In Drivine's teal, with no host's to wear.
+    expect(await page.evaluate(() => document.documentElement.hasAttribute('data-studio-hosted'))).toBe(false)
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--desk-accent').trim())).toMatch(/^#(0f6e7a|4fb4c0)$/)
     // Its welcome is on its own water, in the water's white, with no panel.
     await expect(page.locator('.desk-stage > .studio-hint h2')).toHaveCSS('color', 'rgb(255, 255, 255)')
     await expect(page.locator('.desk-on-wallpaper')).toHaveCount(0)
