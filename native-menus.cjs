@@ -154,6 +154,20 @@ function menuTemplate({ name, menus, items, showLog }) {
 const rebuildsBar = (drawn, next) => next.win !== drawn.win || next.bar !== drawn.bar;
 
 /*
+ * Which key a press was, as the native bar's accelerators read it on any layout (#188): its name where it has one
+ * (F11, or Process and Dead, which are none of these keys); the character it types where that is a Latin letter, a
+ * digit, =, + or -, so a remapped Latin layout keeps its own letters (AZERTY's Ctrl+A is not Ctrl+Q); else, where the
+ * layout types no such character there (Russian's й, Greek's ;), the letter or digit printed on that key on a US
+ * keyboard. Only a letter or digit key falls back: AZERTY types ) where US has -, and that is not Ctrl+-.
+ */
+function keyOf(input) {
+  const typed = String(input.key ?? '').toLowerCase();
+  if (/^[a-z0-9=+-]$/.test(typed) || typed.length > 1) return typed;
+  const at = /^(?:Key([A-Z])|Digit([0-9]))$/.exec(String(input.code ?? ''));
+  return at ? (at[1] ?? at[2]).toLowerCase() : typed;
+}
+
+/*
  * Off a Mac the app has no menu bar of its own: the page draws Desk's, whose items bind their own shortcuts (Settings…
  * Ctrl+, among them), and the connection in use is its top-right item (#162). What the native bar's roles did by key,
  * the page can't: offMacKey says which a key press was, for main.cjs to do, and null for any other, which the page gets.
@@ -161,7 +175,7 @@ const rebuildsBar = (drawn, next) => next.win !== drawn.win || next.bar !== draw
  */
 function offMacKey(input) {
   if (!input || input.type !== 'keyDown' || input.meta) return null;
-  const key = String(input.key ?? '').toLowerCase();
+  const key = keyOf(input);
   if (key === 'f11') return input.control || input.alt || input.shift ? null : 'togglefullscreen';
   if (!input.control || input.alt) return null;
   if (key === 'q') return input.shift ? null : 'quit';
