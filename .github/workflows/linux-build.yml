@@ -198,6 +198,36 @@ jobs:
             ls -l dist/*.deb dist/*.rpm | awk '{print "- " $NF ": " $5 " bytes"}'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The launcher a running window is grouped under (#85): a desktop puts it under the .desktop entry whose
+      # StartupWMClass is the window's class. Electron takes the class (WM_CLASS on X11, app_id on Wayland) from
+      # package.json's desktopName, and electron-builder, with syncDesktopName, names the entry and its StartupWMClass
+      # after it. Both packages' entries say drivine-studio, and so does the window the app opens.
+      - name: Check the window's class is the launcher's
+        run: |
+          set -euo pipefail
+          entry=./usr/share/applications/drivine-studio.desktop
+          deb=$(dpkg-deb --fsys-tarfile dist/*.deb | tar -xO "$entry" | sed -n 's/^StartupWMClass=//p')
+          rpm=$(rpm2cpio dist/*.rpm | cpio -i --to-stdout --quiet "$entry" | sed -n 's/^StartupWMClass=//p')
+          [ "$deb" = drivine-studio ] || { echo "::error::the .deb's StartupWMClass is '$deb', not drivine-studio"; exit 1; }
+          [ "$rpm" = drivine-studio ] || { echo "::error::the .rpm's StartupWMClass is '$rpm', not drivine-studio"; exit 1; }
+          sudo apt-get install -y -qq x11-utils > /dev/null
+          # The window's WM_CLASS, as xwininfo gives it: ("instance" "class").
+          xvfb-run -a bash -c '
+            dist/linux-unpacked/drivine-studio --no-sandbox > "$RUNNER_TEMP/wm.log" 2>&1 &
+            pid=$!
+            found=
+            for _ in $(seq 1 90); do
+              if xwininfo -root -tree 2>/dev/null | grep -q "(\"drivine-studio\" \"drivine-studio\")"; then found=1; break; fi
+              kill -0 "$pid" 2>/dev/null || break
+              sleep 2
+            done
+            [ -n "$found" ] || { echo "::error::no window with WM_CLASS drivine-studio"; xwininfo -root -tree 2>/dev/null | grep -i "drivine" || true; cat "$RUNNER_TEMP/wm.log"; }
+            pkill -f drivine-studio || true
+            wait "$pid" 2>/dev/null || true
+            [ -n "$found" ]
+          '
+          echo "The packages' StartupWMClass and the window's WM_CLASS are both drivine-studio."
+
       # The page's icon model, which build:page downloads at the revision it names.
       - name: Keep the page's icon model
         uses: actions/cache@v4

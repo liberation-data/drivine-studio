@@ -1,6 +1,7 @@
 {
   "name": "drivine-studio",
   "productName": "Drivine Studio",
+  "desktopName": "drivine-studio.desktop",
   "version": "0.4.9",
   "drivineCli": {
     "version": "10.1.0",
@@ -115,7 +116,8 @@
       "category": "Development",
       "icon": "build/icons",
       "artifactName": "drivine-studio-linux-${arch}.${ext}",
-      "maintainer": "Jasper Blues <jasper@liberation-data.com>"
+      "maintainer": "Jasper Blues <jasper@liberation-data.com>",
+      "syncDesktopName": true
     },
     "files": [
       ".next/standalone/**/*",
