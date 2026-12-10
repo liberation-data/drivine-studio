@@ -222,7 +222,8 @@ jobs:
               sleep 2
             done
             [ -n "$found" ] || { echo "::error::no window with WM_CLASS drivine-studio"; xwininfo -root -tree 2>/dev/null | grep -i "drivine" || true; cat "$RUNNER_TEMP/wm.log"; }
-            pkill -f drivine-studio || true
+            # By process name: -f would match this script too, whose command line holds the path to the app, and end it here.
+            pkill -x drivine-studio || true
             wait "$pid" 2>/dev/null || true
             [ -n "$found" ]
           '
