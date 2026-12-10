@@ -261,6 +261,11 @@ npm run package:mac         # an unpacked app in dist/; package:mac:dmg, package
 
 The packages are unsigned, and use Electron's default icon for now.
 
+`package.json`'s `overrides` hold electron-builder's `tar` at 8 (`app-builder-lib`'s own, and node-gyp 13's), as tar 7
+has advisories fixed only in 8 and electron-builder still asks for `^7`. electron-builder calls tar only to make and
+read archives by file, which tar 8 keeps; packaging rebuilds no native module, so node-gyp is not run. Remove them once
+electron-builder depends on tar 8 itself.
+
 ### The drivine command
 
 The macOS and Linux apps carry `drivine`, the Drivine command, at the version `package.json` pins (`drivineCli`): the
