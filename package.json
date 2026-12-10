@@ -144,5 +144,11 @@
         ]
       }
     ]
+  },
+  "overrides": {
+    "node-gyp": "^13.2.0",
+    "app-builder-lib": {
+      "tar": "^8.0.2"
+    }
   }
 }
