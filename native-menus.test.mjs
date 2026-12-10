@@ -175,6 +175,13 @@ describe('offMacKey', () => {
     expect(offMacKey(key(';', { control: true, code: 'KeyQ' }))).toBe('quit')
     // AZERTY: the key printed 0 types à.
     expect(offMacKey(key('à', { control: true, code: 'Digit0' }))).toBe('resetZoom')
+    // Czech: the key printed 0 types é, and the one printed 2 types ě, which is no key of these.
+    expect(offMacKey(key('é', { control: true, code: 'Digit0' }))).toBe('resetZoom')
+    expect(offMacKey(key('ě', { control: true, code: 'Digit2' }))).toBeNull()
+    // The keypad's + and - and 0 type them, as on the native bar.
+    expect(offMacKey(key('+', { control: true, code: 'NumpadAdd' }))).toBe('zoomIn')
+    expect(offMacKey(key('-', { control: true, code: 'NumpadSubtract' }))).toBe('zoomOut')
+    expect(offMacKey(key('0', { control: true, code: 'Numpad0' }))).toBe('resetZoom')
   })
 
   it('keeps a Latin layout\'s own letters, wherever its keys are (#188)', () => {
@@ -187,6 +194,9 @@ describe('offMacKey', () => {
     expect(offMacKey(key('p', { control: true, code: 'KeyR' }))).toBeNull()
     // A key that types nothing of these, and has no letter or digit, stays the page's.
     expect(offMacKey(key('ж', { control: true, code: 'Semicolon' }))).toBeNull()
+    // A key an input method or a dead key holds types no character yet: it is not the letter printed on it.
+    expect(offMacKey(key('Process', { control: true, code: 'KeyQ', isComposing: true }))).toBeNull()
+    expect(offMacKey(key('Dead', { control: true, code: 'KeyR' }))).toBeNull()
   })
 
   it('leaves the page every other key: its own shortcuts, typing, and a key let go', () => {

@@ -252,7 +252,8 @@ studio's menus are the app's menu bar, at the top of the screen, with the connec
 and Windows the window draws the studio's own menu bar, as the browser does, with the connection menu at its top right,
 and the app has none of its own: Ctrl+Q quits, Ctrl+R reloads, Ctrl+Shift+I opens the developer tools, Ctrl+0, Ctrl+=
 and Ctrl+- zoom, and F11 is full screen, as the native bar's were, on any keyboard layout: where a layout types no
-Latin letter on a key (Russian, Greek), the letter printed on it on a US keyboard counts.
+Latin letter or digit on a letter or digit key (Russian, Greek, AZERTY's à), the one printed on it on a US keyboard
+counts.
 
 ```sh
 npm run electron            # build, then open the app

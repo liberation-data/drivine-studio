@@ -154,10 +154,11 @@ function menuTemplate({ name, menus, items, showLog }) {
 const rebuildsBar = (drawn, next) => next.win !== drawn.win || next.bar !== drawn.bar;
 
 /*
- * Which key a press was, as the native bar's accelerators read it on any layout (#188): the character it types where
- * that is a Latin letter, a digit, =, + or -, so a remapped Latin layout keeps its own letters (AZERTY's Ctrl+A is not
- * Ctrl+Q); else, where the layout types no such character there (Russian's й, Greek's ;), the letter or digit printed on
- * that key on a US keyboard. Only a letter or digit key falls back: AZERTY types ) where US has -, and that is not Ctrl+-.
+ * Which key a press was, as the native bar's accelerators read it on any layout (#188): its name where it has one
+ * (F11, or Process and Dead, which are none of these keys); the character it types where that is a Latin letter, a
+ * digit, =, + or -, so a remapped Latin layout keeps its own letters (AZERTY's Ctrl+A is not Ctrl+Q); else, where the
+ * layout types no such character there (Russian's й, Greek's ;), the letter or digit printed on that key on a US
+ * keyboard. Only a letter or digit key falls back: AZERTY types ) where US has -, and that is not Ctrl+-.
  */
 function keyOf(input) {
   const typed = String(input.key ?? '').toLowerCase();
