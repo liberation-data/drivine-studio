@@ -17,7 +17,7 @@ import { Cypher } from './Cypher'
 import { Files, QueryIcon } from './Files'
 import { Settings } from './Settings'
 import { hostedByDesk, dockWithDesksSettings, menusLessAboutAndSettings, studioApp, useDockImages, withImages } from './hostedDesk'
-import { appearance, applyAppearance } from './appearance'
+import { STUDIO_HOSTED, appearance, applyAppearance } from './appearance'
 import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
 import { connectionChoices, connectionInUse } from './connectionMenu'
@@ -422,7 +422,11 @@ export function App() {
    * and has the one Settings and About. Read after the first render, as the server renders the page unhosted.
    */
   const [hosted, setHosted] = useState(false)
-  useEffect(() => setHosted(hostedByDesk()), [])
+  useEffect(() => {
+    const isHosted = hostedByDesk()
+    setHosted(isHosted)
+    document.documentElement.toggleAttribute(STUDIO_HOSTED, isHosted)
+  }, [])
   const app = useMemo(() => studioApp({ hosted, open: route => desk.open('settings', route ? { route } : undefined) }), [hosted])
   useNativeMenus(nativeBar, menus, desk, status)
   /*

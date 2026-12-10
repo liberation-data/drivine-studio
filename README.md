@@ -364,7 +364,8 @@ The server refuses to start where only some of these are set, or where it would 
 - **The host's frame:** where the page has a Desk host's bridge (`globalThis.deskHost`, from desk 0.44), the host
   draws the one menu bar, dock, Settings and About. The studio declares itself to it: its name, version, links and
   the versions its About lists, and its Settings section (Icons), which opens the studio's own Settings window. It
-  wears the host's theme, so it has no Appearance of its own there. Its dock goes with each icon drawn as a PNG in the
+  wears the host's theme, so it has no Appearance of its own there, and the host's accent in place of Drivine's teal
+  (Desk's, where the host's theme gives none), so it reads as part of the host. Its dock goes with each icon drawn as a PNG in the
   theme's ink, drawn again when the theme changes, and its menu without About and Settings…, which the host's frame
   has. Its widget (the connection in use) stays on its own desk, which the host doesn't draw. Where the host says it
   draws the wallpaper itself (its role's `drawsWallpaper`, from desk 0.63), the studio draws no water or wallpaper of

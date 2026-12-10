@@ -13,6 +13,12 @@ export type Appearance = (typeof APPEARANCES)[number]
 
 export const APPEARANCE_KEY = 'drivine-studio.appearance'
 
+/**
+ * The root's attribute that says another app hosts the studio: its accent is then the host's, not Drivine's teal
+ * (theme.css, #216). Set by EARLY_APPEARANCE before the first paint, and by App.
+ */
+export const STUDIO_HOSTED = 'data-studio-hosted'
+
 export const isAppearance = (it: unknown): it is Appearance => APPEARANCES.includes(it as Appearance)
 
 /** The appearance chosen, or System when none is, or it can't be read. */
@@ -79,6 +85,7 @@ export const onAppearanceChange = (listener: () => void): (() => void) => {
  * The same as applyAppearance, as a script run in the page's head before anything is drawn: the root gets its
  * `data-theme` before the first paint, rather than after React has started. The desktop app is told later, once the
  * studio has started (see App). Where a Desk host runs the page (a bridge on `deskHost`, there before the page's first
- * script, tested as desk's `findDeskHost` tests it), the studio wears the host's theme, and its own choice is not put on.
+ * script, tested as desk's `findDeskHost` tests it), the studio wears the host's theme, and its own choice is not put on:
+ * the root is marked STUDIO_HOSTED instead, so the first frame already wears the host's accent (#216).
  */
-export const EARLY_APPEARANCE = `try{var a=localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)});var h=window.deskHost;if(!(h&&typeof h==='object'&&h.version===${DESK_PROTOCOL}&&typeof h.send==='function'&&typeof h.onMessage==='function')&&(a==='light'||a==='dark')){document.documentElement.setAttribute('data-theme',a);document.documentElement.style.setProperty('color-scheme',a)}}catch(e){}`
+export const EARLY_APPEARANCE = `try{var a=localStorage.getItem(${JSON.stringify(APPEARANCE_KEY)});var h=window.deskHost;if(h&&typeof h==='object'&&h.version===${DESK_PROTOCOL}&&typeof h.send==='function'&&typeof h.onMessage==='function'){document.documentElement.setAttribute(${JSON.stringify(STUDIO_HOSTED)},'')}else if(a==='light'||a==='dark'){document.documentElement.setAttribute('data-theme',a);document.documentElement.style.setProperty('color-scheme',a)}}catch(e){}`
