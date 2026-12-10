@@ -16,7 +16,7 @@ export interface OnlineStore {
 /**
  * Tries each watched connection with `probe`, then again `every` ms after that try settles, never at an interval: a
  * down host can take longer than `every` to time out, and tries begun on a clock would pile up behind it. One loop per
- * id however many watch it, so the menu bar, Connections and the connection widget showing the same database try it once. An
+ * id however many watch it, so the menu bar and Connections showing the same database try it once. An
  * id no longer watched is dropped with its state, and a try that settles after that is ignored.
  */
 export function onlineStore(probe: (id: string) => Promise<unknown>, every = EVERY_MS): OnlineStore {

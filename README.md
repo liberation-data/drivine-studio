@@ -86,9 +86,9 @@ FalkorDB, Postgres, Oracle and SQLite. Each may be set to allow writes from the 
 `DRIVINE_STUDIO_HOME`. The file holds passwords, so the studio writes it readable by its owner alone; the browser
 is only ever told whether a connection has one.
 
-The connection in use also shows as a widget on the desk, under the windows: its lamp, its name, and its database or
-why it can't be used now. A click opens Connections; Window ▸ Widgets in front ▸ Connection keeps it in front of the
-windows. Hosted by a Desk host, it stays on the studio's own desk.
+The connection in use is the connection menu at the end of the menu bar, with its lamp before its name where the
+studio draws the bar itself: off while it is first tried, then green, or red where it doesn't answer or can't be used
+as set. The menu lists each connection with its database, or why it can't be used now, and choosing one switches to it.
 
 On Postgres and Oracle, the connection names the graph as well as the database: the graph names its tables,
 `<graph>_node` and `<graph>_edge`, and is `drivine` unless named, as in Drivine. A test reads the graph's nodes, so
@@ -366,7 +366,7 @@ The server refuses to start where only some of these are set, or where it would 
   the versions its About lists, and its Settings section (Icons), which opens the studio's own Settings window. It
   wears the host's theme, so it has no Appearance of its own there. Its dock goes with each icon drawn as a PNG in the
   theme's ink, drawn again when the theme changes, and its menu without About and Settings…, which the host's frame
-  has. Its widget (the connection in use) stays on its own desk, which the host doesn't draw. Where the host says it
+  has. The connection in use is its status menu, at the end of the host's bar. Where the host says it
   draws the wallpaper itself (its role's `drawsWallpaper`, from desk 0.63), the studio draws no water or wallpaper of
   its own, so the host's one picture shows through behind its windows. Its welcome on the empty desk is on Desk's
   panel for text on a wallpaper (`.desk-on-wallpaper`), in the theme's ink, as a host's picture can be any colour.

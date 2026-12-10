@@ -385,51 +385,34 @@ test('opens its other windows, each drawn', async ({ studio: page }) => {
   expect((await drawn(page, page)).colours).toBeGreaterThan(60)
 })
 
-test('shows the connection in use as a widget on the desk, which the Window menu can keep in front', async ({ studio: page }) => {
-  const widget = page.locator('.studio-connection-widget')
-  await expect(widget).toBeVisible()
-  await expect(widget).toContainText(/\S/)
-  // The page has no Connections window to open, so the widget only shows.
-  await expect(page.getByRole('button').filter({ has: widget })).toHaveCount(0)
+test('shows the connection in use once, in the menu bar with its lamp, and no widget on the desk says it again (#213)', async ({ studio: page }) => {
+  const bar = page.locator('.studio-connection-menu')
+  await expect(bar).toBeVisible()
+  await expect(bar.locator('.desk-led')).toHaveCount(1)
+  // Off while the connection is first tried, then green or red as it answers or not.
+  await expect(bar.locator('.desk-led')).not.toHaveAttribute('data-color', 'off')
+  await expect(page.locator('.desk-widget')).toHaveCount(0)
   await page.getByText('Window', { exact: true }).first().click()
-  await expect(page.getByRole('menuitemcheckbox', { name: 'Connection' })).toBeVisible()
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Connection' })).toHaveCount(0)
   await page.keyboard.press('Escape')
 })
 
-test('cuts a long connection name short in the widget, with its lamp and database still shown', async ({ studio: page }) => {
-  const widget = page.locator('.studio-connection-widget')
-  await expect(widget).toBeVisible()
-  await widget.locator('.studio-connection-widget-name').evaluate(name => (name.textContent = 'A connection named at length, '.repeat(6)))
-  const fits = await widget.evaluate(w => {
-    const outer = w.closest('.desk-widget')!.getBoundingClientRect()
-    const name = w.querySelector('.studio-connection-widget-name')!
-    const detail = w.querySelector('.studio-connection-widget-detail')!.getBoundingClientRect()
-    const box = name.getBoundingClientRect()
-    return { name: box.right <= outer.right, detail: detail.right <= outer.right, cut: name.scrollWidth > name.clientWidth }
-  })
-  expect(fits).toEqual({ name: true, detail: true, cut: true })
-})
-
-test('ticks the connection widget in the Mac’s own Window menu once it is kept in front, as the app draws the menus', async ({ page }) => {
-  // The desktop app's bridge on a Mac, as preload.cjs lends it: the menus it is given, and a way to choose an item.
+test('lists no connection widget in the Mac’s own Window menu, as the app draws the menus (#213)', async ({ page }) => {
+  // The desktop app's bridge on a Mac, as preload.cjs lends it: the menus it is given.
   await page.addInitScript(() => {
-    const w = window as unknown as { sent: unknown[]; choose?: (id: string) => void; studioNative: unknown }
+    const w = window as unknown as { sent: unknown[]; studioNative: unknown }
     w.sent = []
-    w.studioNative = { platform: 'darwin', setMenus: (menus: unknown) => w.sent.push(menus), onMenu: (handler: (id: string) => void) => ((w.choose = handler), () => {}) }
+    w.studioNative = { platform: 'darwin', setMenus: (menus: unknown) => w.sent.push(menus), onMenu: () => () => {} }
   })
   await page.goto('./')
-  type Item = { id?: string; label: string; checked?: boolean }
-  const widgetItem = () => page.evaluate(() => {
+  type Item = { label: string }
+  const windowItems = () => page.evaluate(() => {
     const menus = (window as unknown as { sent: { label: string; items: Item[] }[][] }).sent.at(-1) ?? []
-    return menus.find(m => m.label === 'Window')?.items.find(i => i.label === 'Connection')
+    return menus.find(m => m.label === 'Window')?.items.map(i => i.label) ?? null
   })
-  // Once the connection's lamp has settled, so nothing else has the menus sent again.
-  await expect(page.locator('.studio-connection-widget .desk-led')).not.toHaveAttribute('data-color', 'off')
-  await page.waitForTimeout(500)
-  await expect.poll(widgetItem).toMatchObject({ checked: false })
-  await page.evaluate(id => (window as unknown as { choose: (id: string) => void }).choose(id), (await widgetItem())!.id!)
-  await expect(page.locator('.desk-widget[data-front]')).toHaveCount(1)
-  await expect.poll(widgetItem).toMatchObject({ checked: true })
+  await expect.poll(windowItems).toContain('Arrange')
+  expect(await windowItems()).not.toContain('Connection')
+  await expect(page.locator('.desk-widget')).toHaveCount(0)
 })
 
 test.describe('at a phone’s width', () => {
@@ -550,7 +533,7 @@ test.describe('hosted by a Desk host', () => {
     await page.goto('./')
   }
   type Chrome = {
-    menus: { primary?: boolean; items: { label?: string }[] }[]
+    menus: { primary?: boolean; status?: boolean; label?: string; items: { label?: string }[] }[]
     dock: { type?: string; id: string; image?: string }[]
     settings: { id: string }[]
     about: { name: string } | null
@@ -574,9 +557,12 @@ test.describe('hosted by a Desk host', () => {
     await expect(page.locator('[aria-label="Studio dock"]')).toHaveCount(0)
   })
 
-  test('keeps the connection widget on its own desk, as the host draws only the bar and dock', async ({ page }) => {
+  test("gives the host the connection in use as a status menu for its bar, and draws no widget saying it again (#213)", async ({ page }) => {
     await hosted(page)
-    await expect(page.locator('.studio-connection-widget')).toBeVisible({ timeout: 20_000 })
+    await expect.poll(async () => (await chrome(page))?.about?.name, { timeout: 20_000 }).toBe('Drivine Studio')
+    const status = (await chrome(page))!.menus.filter(m => m.status)
+    expect(status).toHaveLength(1)
+    await expect(page.locator('.desk-widget')).toHaveCount(0)
   })
 
   test("draws the dock's pictures again in the ink of the system's new scheme", async ({ page }) => {
@@ -630,8 +616,8 @@ test.describe('hosted by a Desk host', () => {
     // Nor does the stage or the page beneath it, so nothing covers the host's picture.
     expect(await page.locator('.desk-stage').first().evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
     expect(await page.evaluate(() => getComputedStyle(document.body).backgroundColor)).toBe('rgba(0, 0, 0, 0)')
-    // The windows and the studio's own chrome draw as ever.
-    await expect(page.locator('.studio-connection-widget')).toBeVisible()
+    // What the studio draws on its desk draws as ever.
+    await expect(page.locator('.desk-stage > .studio-hint')).toBeVisible()
     // A host that stops drawing it says so with a new role: the water is drawn again.
     await page.evaluate(() => (globalThis as unknown as { hostSays: (m: unknown) => void }).hostSays({ desk: 1, kind: 'role', primary: false, drawsWallpaper: false }))
     await expect.poll(ground).toMatch(/ocean[^/]*\.jpg/)

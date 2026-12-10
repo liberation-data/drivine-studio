@@ -380,8 +380,3 @@ html, body, #root { height: 100%; margin: 0; }
   border: 1px solid var(--desk-rule); border-radius: var(--desk-control-radius); background: var(--desk-surface); color: var(--desk-ink);
   font: var(--desk-text-body) var(--desk-font); box-shadow: var(--desk-shadow-floating);
 }
-
-/* The connection widget on the desk: its lamp and name on one line, its database or why not under them. */
-.studio-connection-widget { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 6px; }
-.studio-connection-widget-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.studio-connection-widget-detail { grid-column: 2; color: var(--desk-muted); font-size: var(--desk-text-caption); }
