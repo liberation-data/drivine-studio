@@ -165,6 +165,30 @@ describe('offMacKey', () => {
     expect(offMacKey(key('F11'))).toBe('togglefullscreen')
   })
 
+  it('answers them on a layout that types no Latin letter there, by the key pressed (#188)', () => {
+    // Russian: the keys printed Q, R and I type й, к and ш.
+    expect(offMacKey(key('й', { control: true, code: 'KeyQ' }))).toBe('quit')
+    expect(offMacKey(key('к', { control: true, code: 'KeyR' }))).toBe('reload')
+    expect(offMacKey(key('К', { control: true, shift: true, code: 'KeyR' }))).toBe('forceReload')
+    expect(offMacKey(key('Ш', { control: true, shift: true, code: 'KeyI' }))).toBe('toggleDevTools')
+    // Greek: the key printed Q types ;.
+    expect(offMacKey(key(';', { control: true, code: 'KeyQ' }))).toBe('quit')
+    // AZERTY: the key printed 0 types à.
+    expect(offMacKey(key('à', { control: true, code: 'Digit0' }))).toBe('resetZoom')
+  })
+
+  it('keeps a Latin layout\'s own letters, wherever its keys are (#188)', () => {
+    // AZERTY: the key where US has Q types a, and the key where US has - types ).
+    expect(offMacKey(key('a', { control: true, code: 'KeyQ' }))).toBeNull()
+    expect(offMacKey(key('q', { control: true, code: 'KeyA' }))).toBe('quit')
+    expect(offMacKey(key(')', { control: true, code: 'Minus' }))).toBeNull()
+    expect(offMacKey(key('-', { control: true, code: 'Digit6' }))).toBe('zoomOut')
+    // Dvorak: the key where US has R types p.
+    expect(offMacKey(key('p', { control: true, code: 'KeyR' }))).toBeNull()
+    // A key that types nothing of these, and has no letter or digit, stays the page's.
+    expect(offMacKey(key('ж', { control: true, code: 'Semicolon' }))).toBeNull()
+  })
+
   it('leaves the page every other key: its own shortcuts, typing, and a key let go', () => {
     for (const k of [key('q'), key('i', { control: true }), key(',', { control: true }), key('s', { control: true }), key('o', { control: true }),
       key('q', { control: true, shift: true }), key('q', { control: true, alt: true }), key('r', { meta: true }), key('F11', { control: true }),
