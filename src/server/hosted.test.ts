@@ -1,8 +1,10 @@
 import { createHmac, randomBytes } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { HOST_HOST, HOST_ORIGIN, hostedEachTest, hostedEnv, hostToken, newSecret } from './fixtures/hosted'
 import {
-  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, sessionCookie, sessionCookies, SIGN_IN_REFUSED, TOKEN_MAX, tokenRefused,
+  gate, hostedMode, HostedMisconfigured, isSession, listeningRefused, newSession, Nonces, SESSION_COOKIE, sessionCookie, sessionCookies, SIGN_IN_REFUSED, TOKEN_MAX,
+  tokenRefused,
   underApi,
 } from './hosted'
 import type { Hosted } from './hosted'
@@ -170,6 +172,17 @@ describe('the session cookie', () => {
     // Everything after the first =, as sent: quotes and all, never unquoted or decoded into a session.
     expect(sessionCookies('drivine-studio-session=a=b; drivine-studio-session="c.d"; drivine-studio-session=e%2Ef')).toEqual(['a=b', '"c.d"', 'e%2Ef'])
     expect(sessionCookies(Array.from({ length: 300 }, (_, i) => `drivine-studio-session=${i}`).join('; '))).toHaveLength(300)
+  })
+})
+
+describe('the deskHost marker (#143)', () => {
+  // Desk's launch contract: an app whose backend sets a session cookie names it in its marker, so the host can remove
+  // copies of it in any other shape, and with them a session the page should no longer have.
+  it('names the session cookie the studio sets, by a name every host accepts', () => {
+    const { deskHost } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+    expect(deskHost).toEqual({ protocol: 1, sessionCookie: SESSION_COOKIE })
+    expect(SESSION_COOKIE).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+    expect(sessionCookie('x')).toMatch(new RegExp(`^${SESSION_COOKIE}=x;`))
   })
 })
 

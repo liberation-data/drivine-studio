@@ -12,7 +12,8 @@
   },
   "main": "main.cjs",
   "deskHost": {
-    "protocol": 1
+    "protocol": 1,
+    "sessionCookie": "drivine-studio-session"
   },
   "private": true,
   "description": "Browse a Drivine model, load it, and see the graph. Reads, and writes only where a connection allows it.",
