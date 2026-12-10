@@ -1,7 +1,7 @@
 {
   "name": "drivine-studio",
   "productName": "Drivine Studio",
-  "version": "0.4.8",
+  "version": "0.4.9",
   "drivineCli": {
     "version": "10.1.0",
     "sha256": {
