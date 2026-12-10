@@ -1,8 +1,8 @@
 import { addCommandHandler, createDesk, DeskCommands, WINDOW_SIZES } from '@liberation-data/desk'
 import type { WindowLimits } from '@liberation-data/desk'
 import {
-  Button, DeskShell, Desktop, Dock, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
-  widgetMenuItems, windowMenuItems,
+  Button, DeskShell, Desktop, Dock, Led, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
+  windowMenuItems,
 } from '@liberation-data/desk/react'
 import type { Drag } from '@liberation-data/desk/react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
@@ -20,8 +20,7 @@ import { hostedByDesk, dockWithDesksSettings, menusLessAboutAndSettings, studioA
 import { appearance, applyAppearance } from './appearance'
 import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
-import { connectionChoices, connectionInUse } from './connectionMenu'
-import { connectionWidget } from './connectionWidget'
+import { connectionChoices, connectionInUse, lampOf } from './connectionMenu'
 import { ALLOWS_WRITES, listConnections, writeRefusal } from './database'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
@@ -382,9 +381,6 @@ export function App() {
         ...['files', 'explore', 'cypher', 'connections', 'settings'].filter(offers).map(id => menuAction(title(id), () => desk.open(id))),
         menuSeparator(),
         menuCommand('Arrange', DeskCommands.arrange, { shortcut: 'mod+alt+a' }),
-        // "Widgets in front": the connection's, kept in front of the windows or behind them.
-        menuSeparator(),
-        ...widgetMenuItems([connectionWidget(null, {})]),
         menuSeparator(),
         ...windowMenuItems(desk.getState(), id => desk.focus(id), title),
       ],
@@ -395,7 +391,8 @@ export function App() {
   const up = useOnline((connections ?? []).map(c => c.id))
   /*
    * The connection in use, at the trailing end of the menu bar: one for the whole studio, so chosen where the whole
-   * studio is, not in a window. Each window's title bar names it too.
+   * studio is, not in a window. Each window's title bar names it too. Its lamp says whether it answers; its menu
+   * says each connection's database. The one place the studio shows it (#213): no widget on the desk says it again.
    */
   const status = useMemo(() => [{
     id: 'connection',
@@ -403,6 +400,7 @@ export function App() {
     title: (
       <span className="studio-connection-menu">
         <span className="studio-connection-icon" aria-hidden="true" />
+        {connection && <Led color={lampOf(up[connection.id], connection.problem)} />}
         {connection?.name ?? 'No Connection'}
       </span>
     ),
@@ -425,14 +423,6 @@ export function App() {
   useEffect(() => setHosted(hostedByDesk()), [])
   const app = useMemo(() => studioApp({ hosted, open: route => desk.open('settings', route ? { route } : undefined) }), [hosted])
   useNativeMenus(nativeBar, menus, desk, status)
-  /*
-   * The connection in use as a widget on the desk too, where it shows at a glance what the windows are looking at,
-   * standalone and hosted alike: a click opens Connections, which says the same in full.
-   */
-  const widgets = useMemo(
-    () => [connectionWidget(connection, up, offers('connections') ? () => desk.open('connections') : undefined)],
-    [connection, up],
-  )
 
   /*
    * Queries kept in the dock: dragged there from Files, as a file is dragged to a Mac's Dock, after the studio's own
@@ -520,7 +510,6 @@ export function App() {
               note={id => noteOf(id, connection)}
               info={id => infoOf(id, connection, hosted)}
               limits={id => LIMITS[id] ?? null}
-              widgets={widgets}
               // The studio opens on nothing: one person came to explore the model, another to run a statement.
               // Hosted, it is on the host's wallpaper, which may be any colour, so it is on Desk's panel for text there (#207).
               empty={
