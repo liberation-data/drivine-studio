@@ -1,4 +1,4 @@
-import { addCommandHandler, createDesk, DeskCommands, WINDOW_SIZES } from '@liberation-data/desk'
+import { addCommandHandler, createDesk, DeskCommands, localLayoutStore, WINDOW_SIZES } from '@liberation-data/desk'
 import type { WindowLimits } from '@liberation-data/desk'
 import {
   Button, DeskShell, Desktop, Dock, Led, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
@@ -29,7 +29,14 @@ import type { CliState } from './nativeMenu'
 import { useOnline } from './online'
 import type { Subject } from './model'
 
-const desk = createDesk()
+/*
+ * Each kind of window opens the way the person last left it: at the frame they moved or resized it to, or filling the
+ * desk if they zoomed it (#222). Kept in this browser or the desktop app, by kind, so a second Cypher opens a step on
+ * from where the first was left; a frame kept on a bigger screen is moved back on and made smaller, and opens filling
+ * when that would make it too small to use. Until a kind is left somewhere, it opens at its preferred size (LIMITS).
+ */
+export const LAYOUTS = 'drivine-studio'
+const desk = createDesk({ layouts: localLayoutStore(LAYOUTS) })
 
 /** What the menus ask of a window, which the window that can do it answers. */
 export const StudioCommands = {
@@ -53,17 +60,21 @@ const nativeBar = nativeMenuBar(native)
 
 /*
  * How small each window may be made: room for its side panel at its narrowest and for what it shows beside or below
- * it, so a control is never squeezed past reading.
+ * it, so a control is never squeezed past reading. And the size each opens at the first time, before it has been left
+ * anywhere (LAYOUTS): about as big as what it shows, so none fills a large desk.
  */
 export const LIMITS: Record<string, WindowLimits> = {
-  explore: { minWidth: 640, minHeight: 360 },
-  cypher: { minWidth: 520, minHeight: 360 },
+  // The workspaces open at Desk's size for one, free beside the rest rather than filling a large desk (#222): Explore's
+  // canvas and its views; Cypher's editor and its answers. On a desk too small for one, as a laptop's often is, filling.
+  explore: { ...WINDOW_SIZES.workspace, minWidth: 640, minHeight: 360 },
+  cypher: { ...WINDOW_SIZES.workspace, minWidth: 520, minHeight: 360 },
   // The forms open at Desk's size for a document, free, not filling a large desk (#211): Connections' list and its
   // editor with two fields to a row; Settings' sections and Icons' table beside them. Not Desk's form size: at 720 wide it
   // is narrower than Settings' minimum, and than Connections' list beside its editor's 640.
   connections: { ...WINDOW_SIZES.document, minWidth: 560, minHeight: 360 },
   settings: { ...WINDOW_SIZES.document, minWidth: 760, minHeight: 400 },
-  files: { minWidth: 640, minHeight: 360 },
+  // Files' folders beside the query chosen: a document's size (#222).
+  files: { ...WINDOW_SIZES.document, minWidth: 640, minHeight: 360 },
 }
 
 /**

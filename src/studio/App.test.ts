@@ -24,11 +24,17 @@ describe("the Cypher window's (i)", () => {
   })
 })
 
-describe('the windows that are forms (#211)', () => {
-  it("open at Desk's size for a document, free, and keep their minimums; the workspaces declare no size", () => {
-    for (const id of ['connections', 'settings']) expect(LIMITS[id]).toMatchObject(WINDOW_SIZES.document)
+describe('the size each window opens at the first time (#211, #222)', () => {
+  it("opens the forms and Files at Desk's size for a document, and keeps their minimums", () => {
+    for (const id of ['connections', 'settings', 'files']) expect(LIMITS[id]).toMatchObject(WINDOW_SIZES.document)
     expect(LIMITS.connections).toMatchObject({ minWidth: 560, minHeight: 360 })
     expect(LIMITS.settings).toMatchObject({ minWidth: 760, minHeight: 400 })
-    for (const id of ['explore', 'cypher', 'files']) expect(LIMITS[id]).not.toHaveProperty('preferredWidth')
+    expect(LIMITS.files).toMatchObject({ minWidth: 640, minHeight: 360 })
+  })
+
+  it("opens Explore and Cypher at Desk's size for a workspace, and keeps their minimums", () => {
+    for (const id of ['explore', 'cypher']) expect(LIMITS[id]).toMatchObject(WINDOW_SIZES.workspace)
+    expect(LIMITS.explore).toMatchObject({ minWidth: 640, minHeight: 360 })
+    expect(LIMITS.cypher).toMatchObject({ minWidth: 520, minHeight: 360 })
   })
 })

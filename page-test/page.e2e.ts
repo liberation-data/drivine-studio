@@ -385,6 +385,49 @@ test('opens its other windows, each drawn', async ({ studio: page }) => {
   expect((await drawn(page, page)).colours).toBeGreaterThan(60)
 })
 
+test.describe('on a large screen (#222)', () => {
+  test.use({ viewport: { width: 1800, height: 1200 } })
+  const frame = async (page: Page, id: string) => {
+    const window = page.locator(`[data-desk-window="${id}"]`)
+    await expect(window).toHaveAttribute('data-mode', 'floating')
+    return (await window.boundingBox())!
+  }
+
+  test('opens each window at about the size of what it shows the first time, not filling the desk', async ({ studio: page }) => {
+    for (const [name, id, width, height] of [['Cypher', 'cypher', 1280, 900], ['Files', 'files', 960, 820], ['Settings', 'settings', 960, 820]] as const) {
+      await open(page, name)
+      const box = await frame(page, id)
+      expect([Math.round(box.width), Math.round(box.height)], name).toEqual([width, height])
+    }
+  })
+
+  test('opens a window again at the size and place it was left, and on a smaller screen still on it', async ({ studio: page }) => {
+    await open(page, 'Cypher')
+    const first = await frame(page, 'cypher')
+    const corner = page.locator('[data-desk-window="cypher"] [data-corner="bottom-right"]')
+    const grip = (await corner.boundingBox())!
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + grip.width / 2 - 300, grip.y + grip.height / 2 - 200, { steps: 5 })
+    await page.mouse.up()
+    const left = await frame(page, 'cypher')
+    expect(Math.round(left.width)).toBe(Math.round(first.width) - 300)
+    expect(Math.round(left.height)).toBe(Math.round(first.height) - 200)
+
+    await page.reload()
+    await open(page, 'Cypher')
+    const again = await frame(page, 'cypher')
+    expect([again.x, again.y, again.width, again.height].map(Math.round)).toEqual([left.x, left.y, left.width, left.height].map(Math.round))
+
+    // Kept on this large screen, it opens on a smaller one moved back on and no bigger than it.
+    await page.setViewportSize({ width: 1000, height: 700 })
+    await page.reload()
+    await open(page, 'Cypher')
+    const window = (await page.locator('[data-desk-window="cypher"]').boundingBox())!
+    expect([window.x >= 0, window.y >= 0, window.x + window.width <= 1000 + 1, window.y + window.height <= 700 + 1], JSON.stringify(window)).toEqual([true, true, true, true])
+  })
+})
+
 test('shows the connection in use once, in the menu bar with its lamp, and no widget on the desk says it again (#213)', async ({ studio: page }) => {
   const bar = page.locator('.studio-connection-menu')
   await expect(bar).toBeVisible()
