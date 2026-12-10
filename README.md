@@ -371,6 +371,9 @@ The server refuses to start where only some of these are set, or where it would 
   draws the wallpaper itself (its role's `drawsWallpaper`, from desk 0.63), the studio draws no water or wallpaper of
   its own, so the host's one picture shows through behind its windows. Its welcome on the empty desk is on Desk's
   panel for text on a wallpaper (`.desk-on-wallpaper`), in the theme's ink, as a host's picture can be any colour.
+  Where the host says a welcome for the studio (its role's `welcome`, from desk 0.64), that welcome is shown in place
+  of the studio's own: its title (or the studio's name), its text as plain text, and its one action, a link or a
+  command sent back to the host. The studio's Explore and Cypher stay under it.
 
 With none of these set, the studio is as it always was.
 

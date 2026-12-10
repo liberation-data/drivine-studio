@@ -744,6 +744,26 @@ test.describe('hosted by a Desk host', () => {
     await expect(panel.locator('.studio-hint-host')).toHaveCount(0)
   })
 
+  test("follows the host's welcome as it changes, and shows its own when the host withdraws it or says one it refuses (#218)", async ({ page }) => {
+    await hosted(page, { welcome: { title: 'First', body: 'The first welcome.' } })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel.getByRole('heading', { name: 'First' })).toBeVisible({ timeout: 20_000 })
+    const say = (welcome?: unknown) =>
+      page.evaluate(welcome => (globalThis as unknown as { hostSays: (m: unknown) => void }).hostSays({ desk: 1, kind: 'role', primary: false, ...(welcome === undefined ? {} : { welcome }) }), welcome)
+    await say({ title: 'Second', body: 'The second welcome.' })
+    await expect(panel.getByRole('heading', { name: 'Second' })).toBeVisible()
+    await expect(panel.locator('.studio-hint-host')).toHaveText('The second welcome.')
+    // Withdrawn: the studio's own is back.
+    await say()
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible()
+    await expect(panel.locator('.studio-hint-host')).toHaveCount(0)
+    // A link that is not to the web is refused, so the studio shows its own, not the host's.
+    await say({ title: 'Third', body: 'Click it.', action: { label: 'Go', href: 'javascript:alert(1)' } })
+    await page.waitForTimeout(200)
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible()
+    await expect(panel.getByRole('link', { name: 'Go' })).toHaveCount(0)
+  })
+
   test("puts the welcome on the panel too where the host does not draw the wallpaper, as its theme's may be behind it (#207)", async ({ page }) => {
     await hosted(page, { drawsWallpaper: false })
     await expect(page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')).toBeVisible({ timeout: 20_000 })
