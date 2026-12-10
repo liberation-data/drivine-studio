@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
-import { checkToken, MAX_TOKEN_LENGTH, SpentNonces, TOKEN_LIFETIME_MS } from '@liberation-data/desk/backend'
+import { checkToken, MAX_TOKEN_LENGTH, sessionCookie as deskSessionCookie, SpentNonces, TOKEN_LIFETIME_MS } from '@liberation-data/desk/backend'
 import type { TokenRefusal } from '@liberation-data/desk/backend'
 import { settings } from './launch'
 
@@ -152,8 +152,11 @@ export function isSession(value: string | undefined, hosted: Hosted): boolean {
   return macMatches(mac(hosted.secret, `session.${id}`), given)
 }
 
-/** The Set-Cookie header for a session: HttpOnly, SameSite=Strict, the whole origin's. Gone when the browser closes. */
-export const sessionCookie = (value: string): string => `${SESSION_COOKIE}=${value}; Path=/; HttpOnly; SameSite=Strict`
+/**
+ * The Set-Cookie header for a session: HttpOnly, SameSite=Strict, the whole origin's. Gone when the browser closes.
+ * Desk's own, as its README ("Signing in") has it: a host may remove a copy of the marker's cookie in any other shape.
+ */
+export const sessionCookie = (value: string): string => deskSessionCookie(SESSION_COOKIE, value)
 
 /**
  * Every copy of the session cookie a Cookie header carries, in its order. Desk's README ("Signing in") has a request

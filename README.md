@@ -309,8 +309,8 @@ a terminal with `PORT` set to another port. To update, `git pull`, `npm ci` and 
 ## Hosted in a Desk app
 
 A Desk host, such as Embabel Worlds, can run the studio as one of its workspaces. The installed app says it can be
-hosted with `"deskHost": { "protocol": 1 }` in its `package.json` (Studio 0.4.0 and later), and the host starts it
-with its own Node:
+hosted with `"deskHost": { "protocol": 1, "sessionCookie": "drivine-studio-session" }` in its `package.json` (Studio
+0.4.0 and later), and the host starts it with its own Node:
 
     node desk-server.cjs        (in resources/app/.next/standalone, with nothing secret in argv or env)
 
