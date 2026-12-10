@@ -12,8 +12,12 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .studio-hint h2 { margin: 0; font-size: var(--desk-text-title); color: var(--desk-ink); font-weight: 600; }
 .studio-hint p { margin: 0; max-width: 46ch; font-size: var(--desk-text-body); }
+/* The host's welcome is its text as it wrote it: its line breaks kept (#218). */
+.studio-hint-host { white-space: pre-line; }
 .studio-hint a { color: inherit; font-weight: 600; }
 .studio-hint-panel { display: flex; flex-direction: column; align-items: center; gap: var(--desk-space-2); }
+/* A host's title or text may be a word longer than a phone is wide, a link say: it breaks rather than runs off (#218). */
+.studio-hint-panel { max-width: 100%; overflow-wrap: anywhere; }
 .studio-hint-actions { display: flex; gap: var(--desk-space-2); margin-top: var(--desk-space-2); }
 
 /* Catalogue */

@@ -567,8 +567,11 @@ test.describe('the icon model', () => {
 
 test.describe('hosted by a Desk host', () => {
   /** A host as desk's protocol has one: the bridge on `globalThis.deskHost`, keeping what the page sends it. */
-  const hosted = async (page: Page, { theme, appearance, drawsWallpaper }: { theme?: unknown; appearance?: string; drawsWallpaper?: boolean } = {}) => {
-    await page.addInitScript(({ theme, appearance, drawsWallpaper }) => {
+  const hosted = async (
+    page: Page,
+    { theme, appearance, drawsWallpaper, welcome }: { theme?: unknown; appearance?: string; drawsWallpaper?: boolean; welcome?: unknown } = {},
+  ) => {
+    await page.addInitScript(({ theme, appearance, drawsWallpaper, welcome }) => {
       // The studio's own Appearance, as chosen before it was ever hosted.
       if (appearance) localStorage.setItem('drivine-studio.appearance', appearance)
       const sent: unknown[] = []
@@ -580,7 +583,10 @@ test.describe('hosted by a Desk host', () => {
           version: 1,
           send: (message: { kind: string }) => {
             sent.push(message)
-            if (message.kind === 'hello') setTimeout(() => listeners.forEach(l => l({ desk: 1, kind: 'role', primary: false, ...(drawsWallpaper === undefined ? {} : { drawsWallpaper }) })))
+            if (message.kind === 'hello') {
+              const role = { desk: 1, kind: 'role', primary: false, ...(drawsWallpaper === undefined ? {} : { drawsWallpaper }), ...(welcome === undefined ? {} : { welcome }) }
+              setTimeout(() => listeners.forEach(l => l(role)))
+            }
             // A host that has the primary's theme already replays it at once, as the subscribe arrives.
             if (message.kind === 'subscribe' && theme) listeners.forEach(l => l({ desk: 1, kind: 'broadcast', from: { id: 'console', role: 'primary' }, topic: 'theme', payload: theme }))
           },
@@ -591,7 +597,7 @@ test.describe('hosted by a Desk host', () => {
           token: async () => null,
         },
       })
-    }, { theme, appearance, drawsWallpaper })
+    }, { theme, appearance, drawsWallpaper, welcome })
     await page.goto('./')
   }
   type Chrome = {
@@ -704,6 +710,76 @@ test.describe('hosted by a Desk host', () => {
     expect(await panel.locator('h2').evaluate(e => getComputedStyle(e).color)).toBe(ink)
     expect(await panel.locator('p').first().evaluate(e => getComputedStyle(e).color)).toBe(ink)
     expect(await page.locator('.desk-stage > .studio-hint').evaluate(e => getComputedStyle(e).textShadow)).toBe('none')
+  })
+
+  test("shows the host's welcome in place of its own, as text, and sends its command back to the host (#218)", async ({ page }) => {
+    const welcome = { title: 'Your world\'s graph', body: 'Studio reads this world.\nOpen Cypher from the dock.', action: { label: 'Show me', command: 'tour.studio' } }
+    await hosted(page, { drawsWallpaper: true, welcome })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel.getByRole('heading', { name: 'Your world\'s graph' })).toBeVisible({ timeout: 20_000 })
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toHaveCount(0)
+    await expect(panel.getByText(/Explore the views and fragments|A sample sandbox/)).toHaveCount(0)
+    // Its text as written, line breaks and all.
+    expect(await panel.locator('.studio-hint-host').evaluate(e => (e as HTMLElement).innerText)).toBe(welcome.body)
+    // In the panel's ink, as the studio's own is (#207).
+    const ink = await panel.evaluate(e => getComputedStyle(e).color)
+    expect(await panel.locator('h2').evaluate(e => getComputedStyle(e).color)).toBe(ink)
+    expect(await panel.locator('.studio-hint-host').evaluate(e => getComputedStyle(e).color)).toBe(ink)
+    // The studio's own ways in stay under it.
+    await expect(panel.getByRole('button', { name: 'Cypher' })).toBeVisible()
+    await panel.getByRole('button', { name: 'Show me' }).click()
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { sentToHost: { kind: string }[] }).sentToHost.filter(m => m.kind === 'welcome-action').length)).toBe(1)
+  })
+
+  test("shows the host's welcome as text, never as HTML, with a link for its action and the studio's name where it gives no title (#218)", async ({ page }) => {
+    await hosted(page, { welcome: { body: '<b>bold</b> is not drawn bold', action: { label: 'Read more', href: 'https://example.org/studio' } } })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel.getByText('<b>bold</b> is not drawn bold')).toBeVisible({ timeout: 20_000 })
+    await expect(panel.locator('b')).toHaveCount(0)
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible()
+    await expect(panel.getByRole('link', { name: 'Read more' })).toHaveAttribute('href', 'https://example.org/studio')
+  })
+
+  test("shows its own welcome under a host that gives none (#218)", async ({ page }) => {
+    await hosted(page, { drawsWallpaper: true })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible({ timeout: 20_000 })
+    await expect(panel.getByText(/A sample sandbox to try Cypher/)).toBeVisible()
+    await expect(panel.locator('.studio-hint-host')).toHaveCount(0)
+  })
+
+  test("follows the host's welcome as it changes, and shows its own when the host withdraws it or says one it refuses (#218)", async ({ page }) => {
+    await hosted(page, { welcome: { title: 'First', body: 'The first welcome.' } })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel.getByRole('heading', { name: 'First' })).toBeVisible({ timeout: 20_000 })
+    const say = (welcome?: unknown) =>
+      page.evaluate(welcome => (globalThis as unknown as { hostSays: (m: unknown) => void }).hostSays({ desk: 1, kind: 'role', primary: false, ...(welcome === undefined ? {} : { welcome }) }), welcome)
+    await say({ title: 'Second', body: 'The second welcome.' })
+    await expect(panel.getByRole('heading', { name: 'Second' })).toBeVisible()
+    await expect(panel.locator('.studio-hint-host')).toHaveText('The second welcome.')
+    // Withdrawn: the studio's own is back.
+    await say()
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible()
+    await expect(panel.locator('.studio-hint-host')).toHaveCount(0)
+    // A link that is not to the web is refused, so the studio shows its own, not the host's.
+    await say({ title: 'Third', body: 'Click it.', action: { label: 'Go', href: 'javascript:alert(1)' } })
+    await page.waitForTimeout(200)
+    await expect(panel.getByRole('heading', { name: 'Drivine Studio' })).toBeVisible()
+    await expect(panel.getByRole('link', { name: 'Go' })).toHaveCount(0)
+  })
+
+  test("keeps the host's longest welcome on a phone's width, a long word broken, its action and the studio's buttons on the desk (#218)", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 780 })
+    const body = `${'https://example.org/'.padEnd(120, 'w')} ${'Studio reads this world. '.repeat(15)}`.slice(0, 500)
+    await hosted(page, { drawsWallpaper: true, welcome: { title: 'T'.repeat(80), body, action: { label: 'Show me how', command: 'tour.studio' } } })
+    const panel = page.locator('.desk-stage > .studio-hint > .desk-on-wallpaper')
+    await expect(panel).toBeVisible({ timeout: 20_000 })
+    for (const shown of [panel, panel.locator('h2'), panel.locator('.studio-hint-host'), panel.getByRole('button', { name: 'Show me how' }), panel.getByRole('button', { name: 'Cypher' })]) {
+      const box = (await shown.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(390)
+      expect(box.y + box.height).toBeLessThanOrEqual(780)
+    }
   })
 
   test("puts the welcome on the panel too where the host does not draw the wallpaper, as its theme's may be behind it (#207)", async ({ page }) => {
