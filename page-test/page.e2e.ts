@@ -721,6 +721,10 @@ test.describe('hosted by a Desk host', () => {
     await expect(panel.getByText(/Explore the views and fragments|A sample sandbox/)).toHaveCount(0)
     // Its text as written, line breaks and all.
     expect(await panel.locator('.studio-hint-host').evaluate(e => (e as HTMLElement).innerText)).toBe(welcome.body)
+    // In the panel's ink, as the studio's own is (#207).
+    const ink = await panel.evaluate(e => getComputedStyle(e).color)
+    expect(await panel.locator('h2').evaluate(e => getComputedStyle(e).color)).toBe(ink)
+    expect(await panel.locator('.studio-hint-host').evaluate(e => getComputedStyle(e).color)).toBe(ink)
     // The studio's own ways in stay under it.
     await expect(panel.getByRole('button', { name: 'Cypher' })).toBeVisible()
     await panel.getByRole('button', { name: 'Show me' }).click()
