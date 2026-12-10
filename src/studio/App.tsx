@@ -2,7 +2,7 @@ import { addCommandHandler, createDesk, DeskCommands, localLayoutStore, WINDOW_S
 import type { WindowLimits } from '@liberation-data/desk'
 import {
   Button, DeskShell, Desktop, Dock, Led, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
-  windowMenuItems,
+  useHostWelcome, windowMenuItems,
 } from '@liberation-data/desk/react'
 import type { Drag } from '@liberation-data/desk/react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
@@ -140,6 +140,43 @@ export function infoOf(id: string, connection: StudioConnection | null, hosted: 
 // About is Desk's panel, which its title bar names 'About' (appWindowTitle); the Window menu names it the same.
 const TITLES: Record<string, string> = { files: 'Files', explore: 'Explore', cypher: 'Cypher', connections: 'Connections', settings: 'Settings', about: 'About' }
 const title = (id: string) => TITLES[id] ?? id
+
+/**
+ * What the desk shows with no window open: the studio's own welcome, or, hosted, the host's in its place (#218). A host
+ * knows how the studio is reached inside it, which the studio cannot, so its title and text stand for the studio's;
+ * they are plain text, drawn as text, never as HTML. Its one action is a link, opened as any link, or a command sent
+ * back to the host. The studio's own Explore and Cypher stay under either: they are how its work is begun, not words.
+ * Hosted, it is on the host's wallpaper, which may be any colour, so it is on Desk's panel for text there (#207).
+ */
+function Welcome({ hosted }: { hosted: boolean }) {
+  const host = useHostWelcome()
+  const welcome = hosted ? host?.welcome : undefined
+  const action = welcome?.action
+  return (
+    <div className="studio-hint">
+      <div className={hosted ? 'studio-hint-panel desk-on-wallpaper' : 'studio-hint-panel'}>
+        <h2>{welcome?.title ?? 'Drivine Studio'}</h2>
+        {welcome
+          ? <>
+              <p className="studio-hint-host">{welcome.body}</p>
+              {action && ('href' in action
+                ? <p><a href={action.href} target="_blank" rel="noopener noreferrer">{action.label}</a></p>
+                : <p><Button onClick={host!.run}>{action.label}</Button></p>)}
+            </>
+          : page()
+            ? <>
+                <p>A sample sandbox to try Cypher in, on a graph of films. Runs entirely in your browser: what you change in the graph is gone when the page is. Alpha.</p>
+                <p>Want to use your own data? <a href={DOWNLOAD} target="_blank" rel="noopener noreferrer">Download Drivine Studio</a></p>
+              </>
+            : <p>Explore the views and fragments your code declares, or write Cypher of your own.</p>}
+        <div className="studio-hint-actions">
+          {offers('explore') && <Button onClick={() => desk.open('explore')}>Explore</Button>}
+          <Button onClick={() => desk.open('cypher')}>Cypher</Button>
+        </div>
+      </div>
+    </div>
+  )
+}
 
 /** A saved query as the Cypher window knows the one it holds. */
 export interface SavedAs {
@@ -526,24 +563,7 @@ export function App() {
               info={id => infoOf(id, connection, hosted)}
               limits={id => LIMITS[id] ?? null}
               // The studio opens on nothing: one person came to explore the model, another to run a statement.
-              // Hosted, it is on the host's wallpaper, which may be any colour, so it is on Desk's panel for text there (#207).
-              empty={
-                <div className="studio-hint">
-                  <div className={hosted ? 'studio-hint-panel desk-on-wallpaper' : 'studio-hint-panel'}>
-                    <h2>Drivine Studio</h2>
-                    {page()
-                      ? <>
-                          <p>A sample sandbox to try Cypher in, on a graph of films. Runs entirely in your browser: what you change in the graph is gone when the page is. Alpha.</p>
-                          <p>Want to use your own data? <a href={DOWNLOAD} target="_blank" rel="noopener noreferrer">Download Drivine Studio</a></p>
-                        </>
-                      : <p>Explore the views and fragments your code declares, or write Cypher of your own.</p>}
-                    <div className="studio-hint-actions">
-                      {offers('explore') && <Button onClick={() => desk.open('explore')}>Explore</Button>}
-                      <Button onClick={() => desk.open('cypher')}>Cypher</Button>
-                    </div>
-                  </div>
-                </div>
-              }
+              empty={<Welcome hosted={hosted} />}
             />
             <Dock entries={shownDock} label="Studio dock" pins={pins} />
           </main>
