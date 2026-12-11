@@ -2,7 +2,7 @@
   "name": "drivine-studio",
   "productName": "Drivine Studio",
   "desktopName": "drivine-studio.desktop",
-  "version": "0.4.9",
+  "version": "0.4.10",
   "drivineCli": {
     "version": "10.1.0",
     "sha256": {
@@ -54,7 +54,7 @@
     "@huggingface/transformers": "^4.3.1",
     "@lezer/highlight": "^1.2.5",
     "@liberation-data/desk": "^0.65.0",
-    "@liberation-data/drivine": "^10.1.0",
+    "@liberation-data/drivine": "^10.1.1",
     "@liberation-data/drivine-cypher-compiler": "0.59.0",
     "3d-force-graph": "^1.80.1",
     "cytoscape": "^3.30.0",
