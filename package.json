@@ -2,13 +2,13 @@
   "name": "drivine-studio",
   "productName": "Drivine Studio",
   "desktopName": "drivine-studio.desktop",
-  "version": "0.4.9",
+  "version": "0.5.0",
   "drivineCli": {
-    "version": "10.1.0",
+    "version": "11.0.0",
     "sha256": {
-      "drivine-macos-arm64.zip": "cc5efe6d23b08487b4e8d814f3e71d19561606f50a8b2608f69c9406ff04fb38",
-      "drivine-linux-x64.tar.gz": "9e5064254301be66aa6c740bc71cfa0821fb849f016d0abe3a35e2fa03ab2493",
-      "drivine-linux-arm64.tar.gz": "43e562b133f3721db67b6d21d31e2a25ae6d95311c804eaadc66fd6d0b4a5d51"
+      "drivine-macos-arm64.zip": "f5f7926791edc8795481e986498e44a37a20064c2b56c83c7f12688076b535d4",
+      "drivine-linux-x64.tar.gz": "6e2c9f74878f49adc5daa254938c7971c2abe7e89cb1c564850e2c6f0bf09216",
+      "drivine-linux-arm64.tar.gz": "6154d0bec98fe322bb059dd79bdb88de40aa35f5c86dd8598a12321c2c2dcd88"
     }
   },
   "main": "main.cjs",
@@ -54,8 +54,8 @@
     "@huggingface/transformers": "^4.3.1",
     "@lezer/highlight": "^1.2.5",
     "@liberation-data/desk": "^0.65.0",
-    "@liberation-data/drivine": "^10.1.0",
-    "@liberation-data/drivine-cypher-compiler": "0.59.0",
+    "@liberation-data/drivine": "^11.0.0",
+    "@liberation-data/drivine-cypher-compiler": "0.61.1",
     "3d-force-graph": "^1.80.1",
     "cytoscape": "^3.30.0",
     "cytoscape-cola": "^2.5.1",
