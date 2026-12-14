@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clip, degrees, edgeLit, fits3D, focusSetOf, hubOf, keyAction, legendOf, litOf, MAX_3D_NODES, namePriority, overlaps, shownDepth, shownOf, toggled, uncrowded } from './graph3d'
+import { clip, degrees, edgeLit, fits3D, focusSetOf, hubOf, keyAction, legendOf, litOf, MAX_3D_NODES, namePriority, nearer, NEAREST_3D, overlaps, shownDepth, shownOf, toggled, uncrowded } from './graph3d'
 
 const node = (id: string, fragment = 'Person') => ({ id, fragment })
 const edge = (from: string, to: string) => ({ from, to })
@@ -185,5 +185,25 @@ describe('overlaps', () => {
   it('is true when boxes share area and false when they only meet', () => {
     expect(overlaps({ id: 'a', x: 0, y: 0, width: 10, height: 10 }, { id: 'b', x: 5, y: 5, width: 10, height: 10 })).toBe(true)
     expect(overlaps({ id: 'a', x: 0, y: 0, width: 10, height: 10 }, { id: 'b', x: 10, y: 0, width: 10, height: 10 })).toBe(false)
+  })
+})
+
+describe('nearer', () => {
+  const target = { x: 10, y: 0, z: 0 }
+
+  it('brings the camera nearer by the factor, along the line it looks along', () => {
+    const at = nearer(target, { x: 10, y: 0, z: 390 }, 1.3)
+    expect(at.x).toBe(10)
+    expect(at.y).toBe(0)
+    expect(at.z).toBeCloseTo(300)
+  })
+
+  it('brings it no nearer than the nearest a fit goes, so a few nodes stay small', () => {
+    expect(nearer(target, { x: 10, y: 0, z: 70 }, 1.3).z).toBeCloseTo(NEAREST_3D)
+  })
+
+  it('leaves a camera that was nearer already where it is, and one on its target too', () => {
+    expect(nearer(target, { x: 10, y: 0, z: 40 }, 1.3)).toEqual({ x: 10, y: 0, z: 40 })
+    expect(nearer(target, target, 1.3)).toEqual(target)
   })
 })
