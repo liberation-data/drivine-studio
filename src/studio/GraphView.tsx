@@ -105,6 +105,7 @@ const FURTHEST = 0.02
  * can be read. The outermost nodes may sit just past the edge; zooming out shows them.
  */
 export const FIT_MARGIN = 16
+/** How much nearer than the zoom that frames it a graph opens, in 2D and 3D alike: see FIT_MARGIN. */
 export const OPEN_ZOOM_IN = 1.3
 /** The nearest a graph opens: a handful of nodes is not blown up to fill the window, names and all. */
 const NEAREST = 1

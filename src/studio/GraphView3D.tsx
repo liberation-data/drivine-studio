@@ -390,7 +390,8 @@ export function GraphView3D({ graph, fragments, onSelect }: Props) {
 
       // With no height yet there is nothing to fit to: three-forcegraph would put the camera at NaN.
       const fit = () => {
-        if (element.clientHeight === 0) return
+        // Nor with no nodes, where a fit moves nothing and the camera would only be brought nearer.
+        if (element.clientHeight === 0 || !g.graphData().nodes.length) return
         flyingUntil = performance.now() + FLY_MS
         touched()
         // Where a fit puts the camera, worked out in place, then flown to from here, a little nearer: the graph opens
