@@ -6,8 +6,7 @@ import { SQL_STORES } from '../studio/database'
 /*
  * The SQL Drivine runs for a Cypher statement on Postgres, Oracle or SQLite: the statement as written, compiled by the
  * shared compiler as Drivine compiles it, not the one the studio wraps it in to read each node whole (see sqlCypher.ts).
- * Nothing is run. Whatever shows it asks this: the results' SQL tab, and anything that compiles as the statement is
- * typed.
+ * Nothing is run. Whatever shows it asks this: the SQL shown beside the editor, compiled as the statement is typed.
  */
 
 /**
