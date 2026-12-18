@@ -17,7 +17,7 @@
  * and the browser's menu bar and dock place About and Settings… as a host's frame does. Settings keep Appearance and
  * open the studio's own window. The desktop app's native menu bar keeps the studio's own About and Settings… items.
  */
-import { createElement, useEffect, useState } from 'react'
+import { createElement, Fragment, useEffect, useState } from 'react'
 import { findDeskHost, THEME_CHANGE } from '@liberation-data/desk'
 import { dockSettings } from '@liberation-data/desk/react'
 import type { AboutSection, DeskApp, DockEntry, Menu } from '@liberation-data/desk/react'
@@ -57,10 +57,16 @@ export function studioApp({ open, hosted }: { readonly open: (route?: string) =>
     ...(STUDIO_VERSION ? { version: STUDIO_VERSION } : {}),
     description: 'Explore the views and fragments your code declares, and run Cypher on any database Drivine reads.',
     links: [
-      { label: 'Drivine', url: 'https://drivine.org/' },
-      { label: 'Source', url: 'https://github.com/liberation-data/drivine-studio' },
+      { label: 'Website', url: 'https://drivine.org/' },
+      { label: 'Source code', url: 'https://github.com/liberation-data/drivine-studio' },
     ],
-    legal: 'Apache License 2.0',
+    legal: createElement(
+      Fragment,
+      null,
+      'Made by Jasper Blues, with Claude as AI assistant.',
+      createElement('br'),
+      'Open source under the Apache License 2.0. © 2026 Liberation Data.',
+    ),
     facts: studioFacts,
     // A host gives the theme; on its own the studio keeps Appearance.
     ...(hosted ? { themeFromHost: true } : {}),
