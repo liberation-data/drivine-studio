@@ -48,7 +48,7 @@ describe('graphsIn', () => {
   it('refuses a file that isn\'t SQLite, and leaves it as it was', async () => {
     const path = join(home, 'notes.db')
     await writeFile(path, 'not a database, only some text that is long enough to have a header')
-    await expect(graphsIn(path)).rejects.toThrow(/notes\.db isn't a SQLite file the studio can read/)
+    await expect(graphsIn(path)).rejects.toThrow(/^Didn't open notes\.db: the studio can't read it as a SQLite file\./)
     expect(await readFile(path, 'utf8')).toBe('not a database, only some text that is long enough to have a header')
   })
 })
@@ -108,16 +108,16 @@ describe('openFile', () => {
   it('refuses a file with no Drivine graph, saying so, and adds no connection', async () => {
     const path = sqliteFile('plain.db', [], ['customers'])
     await expect(openFile(path)).rejects.toThrow(new ConnectionError(
-      'plain.db isn\'t a Drivine graph: it has no tables named <graph>_node and <graph>_edge, as an application using Drivine makes.',
+      'Didn\'t open plain.db: it holds no Drivine graph, which is a pair of tables named <graph>_node and <graph>_edge. Open a file that an application using Drivine wrote.',
     ))
     expect(await listConnections()).toEqual([])
   })
 
   it('refuses a path that isn\'t there, or isn\'t whole', async () => {
-    await expect(openFile(join(home, 'gone.db'))).rejects.toThrow(/^There is no file at .*gone\.db\.$/)
+    await expect(openFile(join(home, 'gone.db'))).rejects.toThrow(/^Didn't open .*gone\.db: there is no file there\.$/)
     await expect(openFile('store.db')).rejects.toThrow('Give the whole path of the SQLite file to open.')
     await expect(openFile(undefined)).rejects.toThrow('Give the whole path of the SQLite file to open.')
-    await expect(openFile(home)).rejects.toThrow(/^There is no file at /)
+    await expect(openFile(home)).rejects.toThrow(/: there is no file there\.$/)
   })
 })
 
@@ -139,7 +139,7 @@ describe('POST /api/connections/open-file', () => {
   it('says why a file can\'t be opened, as a 400', async () => {
     const response = await POST(request({ path: sqliteFile('plain.db', []) }))
     expect(response.status).toBe(400)
-    expect(((await response.json()) as { error: string }).error).toMatch(/^plain\.db isn't a Drivine graph/)
+    expect(((await response.json()) as { error: string }).error).toMatch(/^Didn't open plain\.db: it holds no Drivine graph/)
   })
 
   it('opens nothing for a page of another site', async () => {

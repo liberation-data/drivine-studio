@@ -8,15 +8,17 @@ import { listed } from './docker'
  */
 export function openedNotice({ connection, graph, others, reused, missing }: OpenedFile): string {
   const file = connection.database?.split(/[\\/]/).pop() ?? connection.name
+  // Graph names in quotes, as `audit` or `orders` would otherwise read as words of the sentence.
+  const named = (name: string) => `“${name}”`
+  const reads = connection.allowWrites ? '' : ' read-only'
   // The person's own connection is named where it has a name of its own; one named after the file needs no naming.
-  // Nor is a graph the file lacks called its own.
-  const on = reused && connection.name !== file ? `on ${connection.name}, its graph ${graph}` : `on ${missing ? 'the' : 'its'} graph ${graph}`
-  // A reused connection may read a graph the file hasn't: said, or the empty canvas reads as an empty graph.
-  const lacks = missing ? `, which ${file} doesn't have` : ''
-  const reads = connection.allowWrites ? '' : ', read-only'
+  const on = reused && connection.name !== file ? ` on your connection ${connection.name}` : ''
+  // A reused connection may read a graph the file hasn't: said, or the empty canvas reads as an empty graph. Nor is a
+  // graph the file lacks called its own.
+  const shows = missing ? `the graph ${named(graph)}, which ${file} doesn't have` : `its graph ${named(graph)}`
   const has = missing ? 'It has' : 'It also has'
-  const rest = others.length === 0 ? '' : ` ${has} ${others.length === 1 ? 'the graph' : 'the graphs'} ${listed(others)}: change the graph in Connections to see ${others.length === 1 ? 'it' : 'one'}.`
-  return `Opened ${file} ${on}${lacks}${reads}.${rest}`
+  const rest = others.length === 0 ? '' : ` ${has} ${others.length === 1 ? 'the graph' : 'the graphs'} ${listed(others.map(named))}: choose ${others.length === 1 ? 'it' : 'one'} in Connections to see it.`
+  return `Opened ${file}${reads}${on}, showing ${shows}.${rest}`
 }
 
 /**

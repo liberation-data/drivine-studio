@@ -38,7 +38,7 @@ export async function graphsIn(path: string): Promise<string[]> {
       db.close()
     }
   } catch (e) {
-    throw new ConnectionError(`${basename(path)} isn't a SQLite file the studio can read. (${e instanceof Error ? e.message : String(e)})`)
+    throw new ConnectionError(`Didn't open ${basename(path)}: the studio can't read it as a SQLite file. Check that it is a SQLite database you may read. (${e instanceof Error ? e.message : String(e)})`)
   }
   const names = new Set(tables)
   return tables
@@ -66,11 +66,11 @@ const realFile = async (path: string): Promise<string | null> => {
 export async function openFile(path: unknown): Promise<OpenedFile> {
   if (typeof path !== 'string' || !isAbsolute(path)) throw new ConnectionError('Give the whole path of the SQLite file to open.')
   const real = await realFile(path)
-  if (!real) throw new ConnectionError(`There is no file at ${path}.`)
+  if (!real) throw new ConnectionError(`Didn't open ${path}: there is no file there.`)
   const graphs = await graphsIn(real)
   if (graphs.length === 0) {
     throw new ConnectionError(
-      `${basename(real)} isn't a Drivine graph: it has no tables named <graph>_node and <graph>_edge, as an application using Drivine makes.`,
+      `Didn't open ${basename(real)}: it holds no Drivine graph, which is a pair of tables named <graph>_node and <graph>_edge. Open a file that an application using Drivine wrote.`,
     )
   }
   for (const known of await listConnections()) {

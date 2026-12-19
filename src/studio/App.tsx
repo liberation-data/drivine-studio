@@ -2,7 +2,7 @@ import { addCommandHandler, createDesk, DeskCommands, localLayoutStore, WINDOW_S
 import type { WindowLimits } from '@liberation-data/desk'
 import {
   Button, DeskShell, Desktop, Dock, Led, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
-  useHostWelcome, windowMenuItems,
+  useHostWelcome, useToast, windowMenuItems,
 } from '@liberation-data/desk/react'
 import type { Drag } from '@liberation-data/desk/react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
@@ -298,6 +298,40 @@ const DOCK = [
   dockItem({ id: 'settings', label: 'Settings', description: 'How the studio looks, and the labels\' icons', icon: icon(DOCK_ICONS.settings) }),
 ]
 
+/**
+ * A SQLite file handed to the desktop app (#236), as `drivine-studio store.db` names one: opened on its connection, which
+ * is then the one in use, its graph drawn in Cypher, and said in a toast, or why it couldn't be. A toast, as the person
+ * asked for it and sees the result: it covers none of a window's title bar, and goes on its own. Not in Explore, which
+ * shows what model files declare, and a file comes with none. Those handed over before the page was ready are waiting
+ * for it.
+ */
+function HandedFiles({ takeFiles, reloadConnections, chooseConnection, openInCypher }: {
+  takeFiles: () => Promise<string[]>
+  reloadConnections: () => void
+  chooseConnection: (id: string) => void
+  openInCypher: (statement: string, parameters: string, saved: undefined, runOn: string) => void
+}) {
+  const toast = useToast()
+  useEffect(() => {
+    const open = (path: string) =>
+      openFile(path).then(
+        opened => {
+          reloadConnections()
+          chooseConnection(opened.connection.id)
+          openInCypher(WHOLE_GRAPH, '', undefined, opened.connection.id)
+          toast.show({ message: openedNotice(opened), tone: 'ok', duration: 10000 })
+        },
+        // Longer than the opened toast: it says what to do instead.
+        (e: unknown) => void toast.show({ message: e instanceof Error ? e.message : String(e), tone: 'bad', duration: 20000 }),
+      )
+    const take = fileTaker(takeFiles, open)
+    void take()
+    return native?.onFilesWaiting?.(() => void take())
+  }, [takeFiles, reloadConnections, chooseConnection, openInCypher, toast])
+  return null
+}
+
+
 export function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -381,27 +415,6 @@ export function App() {
   // what was written is gone.
   const [notice, setNotice] = useState<string | null>(null)
   useEffect(() => page()?.onRestart(() => setNotice('A statement was stopped, and the graph is back as it started.')), [])
-  // A SQLite file handed to the desktop app (#236), as `drivine-studio store.db` names one: opened on its connection,
-  // which is then the one in use, its graph drawn in Cypher, and said, or why it couldn't be. Not in Explore, which
-  // shows what model files declare, and a file comes with none. Those handed over before the page was ready are
-  // waiting for it.
-  useEffect(() => {
-    const takeFiles = native?.takeFiles
-    if (!takeFiles) return
-    const open = (path: string) =>
-      openFile(path).then(
-        opened => {
-          reloadConnections()
-          chooseConnection(opened.connection.id)
-          openInCypher(WHOLE_GRAPH, '', undefined, opened.connection.id)
-          setNotice(openedNotice(opened))
-        },
-        (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)),
-      )
-    const take = fileTaker(takeFiles, open)
-    void take()
-    return native?.onFilesWaiting?.(() => void take())
-  }, [reloadConnections, chooseConnection, openInCypher])
   const resetGraph = useCallback(() => {
     void page()?.reset().then(() => setNotice('The graph is back as it started.'), (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)))
   }, [])
@@ -575,9 +588,9 @@ export function App() {
           {!nativeBar && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
           {onMac(native) && <div className="studio-window-bar" aria-hidden="true" />}
-          {/* There before what it says, as a screen reader reads out only what changes in one it knows. In a page, of
-              its graph; in the desktop app, of a file handed to it (#236). */}
-          {(page() || native?.takeFiles) && (
+          {/* There before what it says, as a screen reader reads out only what changes in one it knows: of the page's graph. */}
+          {native?.takeFiles && <HandedFiles takeFiles={native.takeFiles} reloadConnections={reloadConnections} chooseConnection={chooseConnection} openInCypher={openInCypher} />}
+          {page() && (
             <div className={notice ? 'studio-notice' : undefined} role="status">
               {notice && <>{notice} <Button onClick={() => setNotice(null)}>OK</Button></>}
             </div>
