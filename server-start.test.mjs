@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
-import { answers, guardWindow, ownPage, waitForServer } from './server-start.cjs'
+import { answers, guardWindow, ownPage, pickerParent, waitForServer } from './server-start.cjs'
 
 let server = null
 
@@ -135,5 +135,18 @@ describe('the studio\'s window (#205)', () => {
     expect(win.open('smb://evil.example/share')).toEqual({ action: 'deny' })
     expect(win.open('javascript:alert(1)')).toEqual({ action: 'deny' })
     expect(win.opened).toEqual([])
+  })
+})
+
+describe('the window a file picker belongs to (#237)', () => {
+  const win = { id: 1 }
+
+  it('is none on Linux, where a portal picker that never answers would leave the window taking no clicks', () => {
+    expect(pickerParent(win, 'linux')).toEqual([])
+  })
+
+  it('is the window on a Mac and on Windows, whose pickers are the app\'s own sheets and dialogs', () => {
+    expect(pickerParent(win, 'darwin')).toEqual([win])
+    expect(pickerParent(win, 'win32')).toEqual([win])
   })
 })
