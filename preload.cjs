@@ -18,6 +18,13 @@ contextBridge.exposeInMainWorld('studioNative', {
   cli: () => ipcRenderer.invoke('studio:cli'),
   installCli: () => ipcRenderer.invoke('studio:cli-install'),
   uninstallCli: () => ipcRenderer.invoke('studio:cli-uninstall'),
+  // SQLite files handed to the app (#236): taken once each, as paths; and told when one is waiting, to take it.
+  takeFiles: () => ipcRenderer.invoke('studio:take-files'),
+  onFilesWaiting: handler => {
+    const listener = () => handler();
+    ipcRenderer.on('studio:files-waiting', listener);
+    return () => ipcRenderer.removeListener('studio:files-waiting', listener);
+  },
   onMenu: handler => {
     const listener = (_event, id) => handler(id);
     ipcRenderer.on('studio:menu', listener);

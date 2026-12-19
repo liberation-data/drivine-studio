@@ -21,7 +21,8 @@ import { STUDIO_HOSTED, appearance, applyAppearance } from './appearance'
 import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
 import { connectionChoices, connectionInUse, lampOf } from './connectionMenu'
-import { ALLOWS_WRITES, listConnections, writeRefusal } from './database'
+import { ALLOWS_WRITES, listConnections, openFile, writeRefusal } from './database'
+import { openedNotice } from './handedFiles'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
 import { cliItem, nativeMenuBar, nativeMenus, onMac, useNativeMenus } from './nativeMenu'
@@ -36,6 +37,9 @@ import type { Subject } from './model'
  * to use. Until a kind is left somewhere, it opens at its preferred size (LIMITS).
  */
 export const LAYOUTS = 'drivine-studio'
+
+/** What a SQLite file handed to the app is shown with (#236): its graph, each node, and what each points at. */
+export const WHOLE_GRAPH = 'MATCH (n) OPTIONAL MATCH (n)-[r]->(m) RETURN n, r, m'
 const desk = createDesk({ layouts: localLayoutStore(LAYOUTS) })
 
 /** What the menus ask of a window, which the window that can do it answers. */
@@ -189,6 +193,8 @@ export interface PendingCypher {
   statement: string
   parameters: Record<string, unknown> | string
   saved?: SavedAs
+  /** The connection to run it on, once that is the one in use, as a file handed to the app is shown (#236). */
+  runOn?: string
 }
 
 interface Studio {
@@ -211,8 +217,8 @@ interface Studio {
    * saved query it is, when it is one, so saving it again saves over it.
    */
   pendingCypher: PendingCypher | null
-  /** Opens the Cypher window on a statement. */
-  openInCypher: (statement: string, parameters: Record<string, unknown> | string, saved?: SavedAs) => void
+  /** Opens the Cypher window on a statement, and runs it on the connection `runOn` where one is given. */
+  openInCypher: (statement: string, parameters: Record<string, unknown> | string, saved?: SavedAs, runOn?: string) => void
   /** Counts the saves, so a list of saved queries reads them again after one. */
   queriesChanged: number
   savedQuery: () => void
@@ -305,8 +311,8 @@ export function App() {
     if (!hostedByDesk()) applyAppearance(appearance())
   }, [])
   const [pendingCypher, setPendingCypher] = useState<Studio['pendingCypher']>(null)
-  const openInCypher = useCallback((statement: string, parameters: Record<string, unknown> | string, saved?: SavedAs) => {
-    setPendingCypher({ statement, parameters, ...(saved ? { saved } : {}) })
+  const openInCypher = useCallback((statement: string, parameters: Record<string, unknown> | string, saved?: SavedAs, runOn?: string) => {
+    setPendingCypher({ statement, parameters, ...(saved ? { saved } : {}), ...(runOn ? { runOn } : {}) })
     desk.open('cypher')
   }, [])
   const [queriesChanged, setQueriesChanged] = useState(0)
@@ -375,6 +381,27 @@ export function App() {
   // what was written is gone.
   const [notice, setNotice] = useState<string | null>(null)
   useEffect(() => page()?.onRestart(() => setNotice('A statement was stopped, and the graph is back as it started.')), [])
+  // A SQLite file handed to the desktop app (#236), as `drivine-studio store.db` names one: opened on its connection,
+  // which is then the one in use, its graph drawn in Cypher, and said, or why it couldn't be. Not in Explore, which
+  // shows what model files declare, and a file comes with none. Those handed over before the page was ready are
+  // waiting for it.
+  useEffect(() => {
+    const takeFiles = native?.takeFiles
+    if (!takeFiles) return
+    const open = (path: string) =>
+      openFile(path).then(
+        opened => {
+          reloadConnections()
+          chooseConnection(opened.connection.id)
+          openInCypher(WHOLE_GRAPH, '', undefined, opened.connection.id)
+          setNotice(openedNotice(opened))
+        },
+        (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)),
+      )
+    const take = () => void takeFiles().then(paths => paths.reduce((done, path) => done.then(() => open(path)), Promise.resolve()))
+    take()
+    return native?.onFilesWaiting?.(take)
+  }, [reloadConnections, chooseConnection, openInCypher])
   const resetGraph = useCallback(() => {
     void page()?.reset().then(() => setNotice('The graph is back as it started.'), (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)))
   }, [])
@@ -548,8 +575,9 @@ export function App() {
           {!nativeBar && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
           {onMac(native) && <div className="studio-window-bar" aria-hidden="true" />}
-          {/* There before what it says, as a screen reader reads out only what changes in one it knows. */}
-          {page() && (
+          {/* There before what it says, as a screen reader reads out only what changes in one it knows. In a page, of
+              its graph; in the desktop app, of a file handed to it (#236). */}
+          {(page() || native?.takeFiles) && (
             <div className={notice ? 'studio-notice' : undefined} role="status">
               {notice && <>{notice} <Button onClick={() => setNotice(null)}>OK</Button></>}
             </div>

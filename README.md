@@ -269,6 +269,22 @@ has advisories fixed only in 8 and electron-builder still asks for `^7`. electro
 read archives by file, which tar 8 keeps; packaging rebuilds no native module, so node-gyp is not run. Remove them once
 electron-builder depends on tar 8 itself.
 
+### Opening a SQLite file
+
+An application built on Drivine that keeps its graph in a SQLite file can hand that file to Studio:
+
+```sh
+drivine-studio ~/my-app/store.db                                          # Linux: the .deb and .rpm put it on the PATH
+"/Applications/Drivine Studio.app/Contents/MacOS/Drivine Studio" store.db  # macOS
+```
+
+Studio opens the file on a connection named after it, read-only, and draws its graph in Cypher. A file it has opened
+before, by any path to it, opens on the same connection, as does one you added yourself, which keeps its own settings.
+A file with several graphs opens on the first, sorted by name, and Studio names the others: change the graph in
+Connections to see one. A file that holds no Drivine graph (no `<graph>_node` and `<graph>_edge` tables) is refused,
+with why, and no connection is added. Where Studio is running already, the window there takes the file. To let a
+connection write, allow it in Connections.
+
 ### The drivine command
 
 The macOS and Linux apps carry `drivine`, the Drivine command, at the version `package.json` pins (`drivineCli`): the

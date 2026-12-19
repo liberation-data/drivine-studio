@@ -1,5 +1,6 @@
 // server-start.cjs: how the desktop app knows its studio server is up. Apart from main.cjs, which needs
 // Electron, so a test can drive it.
+const path = require('node:path');
 
 /**
  * True when something answers at url within timeoutMs. Bounded, since a process that holds the port but
@@ -75,4 +76,17 @@ function pickerParent(win, platform = process.platform) {
   return platform === 'linux' ? [] : [win];
 }
 
-module.exports = { answers, guardWindow, ownPage, pickerParent, waitForServer };
+/**
+ * The file a launch names, as `drivine-studio ~/app/store.db` does (#236): an absolute path, or null where it names
+ * none. argv is Electron's: the executable, then what was typed, among Chromium's and Electron's flags and a Mac's -psn_
+ * process serial, and, run from source, the app's own path first of what isn't a flag. Not always second: Chromium
+ * puts the flags first in the argv a second launch hands over. A relative path is the launching shell's, `cwd`, which a
+ * second launch gives as its working directory: the running app's own folder is not the person's.
+ */
+function fileToOpen(argv, { cwd, packaged }) {
+  const given = argv.slice(1).filter(arg => typeof arg === 'string' && arg !== '' && !arg.startsWith('-')).slice(packaged ? 0 : 1);
+  const file = given[given.length - 1];
+  return file === undefined ? null : path.resolve(cwd, file);
+}
+
+module.exports = { answers, fileToOpen, guardWindow, ownPage, pickerParent, waitForServer };

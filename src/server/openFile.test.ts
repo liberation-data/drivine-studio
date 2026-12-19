@@ -1,0 +1,126 @@
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { DatabaseSync } from 'node:sqlite'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { POST } from '../app/api/connections/open-file/route'
+import { hostedEnv } from './fixtures/hosted'
+import { addConnection, ConnectionError, listConnections } from './connections'
+import { graphsIn, openFile } from './openFile'
+
+let home: string
+const saved = { ...process.env }
+
+beforeEach(async () => {
+  home = await mkdtemp(join(tmpdir(), 'studio-open-file-'))
+  process.env.DRIVINE_STUDIO_HOME = join(home, 'studio')
+  delete process.env.DATABASE_TYPE
+})
+
+afterEach(async () => {
+  process.env = { ...saved }
+  await rm(home, { recursive: true, force: true })
+})
+
+/** A SQLite file in the test's folder, with a node and an edge table for each graph named, and any other tables. */
+const sqliteFile = (name: string, graphs: string[], others: string[] = []): string => {
+  const path = join(home, name)
+  const db = new DatabaseSync(path)
+  for (const graph of graphs) db.exec(`CREATE TABLE ${graph}_node (id TEXT); CREATE TABLE ${graph}_edge (id TEXT)`)
+  for (const table of others) db.exec(`CREATE TABLE ${table} (id TEXT)`)
+  db.close()
+  return path
+}
+
+describe('graphsIn', () => {
+  it('names each graph with both its node and edge tables, sorted', async () => {
+    expect(await graphsIn(sqliteFile('store.db', ['orders', 'drivine', 'audit'], ['lonely_node', 'settings']))).toEqual(['audit', 'drivine', 'orders'])
+  })
+
+  it('is empty for a SQLite file with no Drivine graph', async () => {
+    expect(await graphsIn(sqliteFile('plain.db', [], ['customers', 'only_edge']))).toEqual([])
+  })
+
+  it('refuses a file that isn\'t SQLite, and leaves it as it was', async () => {
+    const path = join(home, 'notes.db')
+    await writeFile(path, 'not a database, only some text that is long enough to have a header')
+    await expect(graphsIn(path)).rejects.toThrow(/notes\.db isn't a SQLite file the studio can read/)
+    expect(await readFile(path, 'utf8')).toBe('not a database, only some text that is long enough to have a header')
+  })
+})
+
+describe('openFile', () => {
+  it('adds a read-only connection named after the file, on its first graph', async () => {
+    const path = sqliteFile('store.db', ['orders', 'audit'])
+    const opened = await openFile(path)
+    expect(opened).toMatchObject({ graph: 'audit', others: ['orders'], reused: false })
+    expect(opened.connection).toMatchObject({ name: 'store.db', type: 'SQLITE', graph: 'audit', source: 'studio' })
+    expect(opened.connection).not.toHaveProperty('allowWrites')
+    expect(await listConnections()).toEqual([opened.connection])
+  })
+
+  it('reuses the connection already pointing at the file, by its real path, adding none', async () => {
+    const path = sqliteFile('store.db', ['drivine', 'orders'])
+    const known = await addConnection({ name: 'My store', type: 'SQLITE', host: '', database: path, graph: 'orders', allowWrites: true })
+    const link = join(home, 'link.db')
+    await symlink(path, link)
+    const opened = await openFile(link)
+    expect(opened).toMatchObject({ graph: 'orders', others: ['drivine'], reused: true })
+    // As the person left it, writes and all: reusing it changes nothing of theirs.
+    expect(opened.connection).toEqual(known)
+    expect(await listConnections()).toHaveLength(1)
+  })
+
+  it('opens the same file on the same connection the second time', async () => {
+    const path = sqliteFile('store.db', ['drivine'])
+    const first = await openFile(path)
+    const second = await openFile(path)
+    expect(second).toMatchObject({ reused: true, graph: 'drivine', others: [] })
+    expect(second.connection.id).toBe(first.connection.id)
+    expect(await listConnections()).toHaveLength(1)
+  })
+
+  it('refuses a file with no Drivine graph, saying so, and adds no connection', async () => {
+    const path = sqliteFile('plain.db', [], ['customers'])
+    await expect(openFile(path)).rejects.toThrow(new ConnectionError(
+      'plain.db isn\'t a Drivine graph: it has no tables named <graph>_node and <graph>_edge, as an application using Drivine makes.',
+    ))
+    expect(await listConnections()).toEqual([])
+  })
+
+  it('refuses a path that isn\'t there, or isn\'t whole', async () => {
+    await expect(openFile(join(home, 'gone.db'))).rejects.toThrow(/^There is no file at .*gone\.db\.$/)
+    await expect(openFile('store.db')).rejects.toThrow('Give the whole path of the SQLite file to open.')
+    await expect(openFile(undefined)).rejects.toThrow('Give the whole path of the SQLite file to open.')
+    await expect(openFile(home)).rejects.toThrow(/^There is no file at /)
+  })
+})
+
+describe('POST /api/connections/open-file', () => {
+  const request = (body: unknown) =>
+    new Request('http://localhost:5187/api/connections/open-file', {
+      method: 'POST',
+      headers: { host: 'localhost:5187', 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+  it('answers with the connection, without its password, and the file\'s graphs', async () => {
+    const response = await POST(request({ path: sqliteFile('store.db', ['drivine', 'orders']) }))
+    expect(response.status).toBe(200)
+    const answer = (await response.json()) as Record<string, unknown>
+    expect(answer).toMatchObject({ graph: 'drivine', others: ['orders'], reused: false, connection: { name: 'store.db', hasPassword: false } })
+  })
+
+  it('says why a file can\'t be opened, as a 400', async () => {
+    const response = await POST(request({ path: sqliteFile('plain.db', []) }))
+    expect(response.status).toBe(400)
+    expect(((await response.json()) as { error: string }).error).toMatch(/^plain\.db isn't a Drivine graph/)
+  })
+
+  it('opens nothing where the studio is hosted', async () => {
+    Object.assign(process.env, hostedEnv())
+    const response = await POST(request({ path: sqliteFile('store.db', ['drivine']) }))
+    expect(response.status).not.toBe(200)
+    expect(await listConnections()).toEqual([])
+  })
+})

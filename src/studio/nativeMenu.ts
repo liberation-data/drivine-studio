@@ -49,6 +49,13 @@ export interface StudioNative {
   installCli?(): Promise<CliState>
   /** Uninstalls the drivine command, once asked; answers the state after. */
   uninstallCli?(): Promise<CliState>
+  /**
+   * The SQLite files handed to the app since last asked (#236), as `drivine-studio store.db` or a second launch naming
+   * one: each once, as an absolute path.
+   */
+  takeFiles?(): Promise<string[]>
+  /** Calls the handler when a file is handed to the app, for the page to take it; answers how to stop. */
+  onFilesWaiting?(handler: () => void): () => void
 }
 
 /** The drivine command the desktop app carries (#94): null where it carries none. */

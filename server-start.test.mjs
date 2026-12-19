@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
-import { answers, guardWindow, ownPage, pickerParent, waitForServer } from './server-start.cjs'
+import { answers, fileToOpen, guardWindow, ownPage, pickerParent, waitForServer } from './server-start.cjs'
 
 let server = null
 
@@ -148,5 +148,38 @@ describe('the window a file picker belongs to (#237)', () => {
   it('is the window on a Mac and on Windows, whose pickers are the app\'s own sheets and dialogs', () => {
     expect(pickerParent(win, 'darwin')).toEqual([win])
     expect(pickerParent(win, 'win32')).toEqual([win])
+  })
+})
+
+describe('fileToOpen (#236)', () => {
+  const packaged = { cwd: '/home/ann/work', packaged: true }
+  const fromSource = { cwd: '/home/ann/work', packaged: false }
+
+  it('is null where the launch names no file', () => {
+    expect(fileToOpen(['/opt/Drivine Studio/drivine-studio'], packaged)).toBeNull()
+    expect(fileToOpen(['/usr/bin/electron', '.'], fromSource)).toBeNull()
+  })
+
+  it('is the file named, resolved against the launching shell', () => {
+    expect(fileToOpen(['/opt/Drivine Studio/drivine-studio', 'store.db'], packaged)).toBe('/home/ann/work/store.db')
+    expect(fileToOpen(['/opt/Drivine Studio/drivine-studio', '/data/app.sqlite'], packaged)).toBe('/data/app.sqlite')
+  })
+
+  it('passes over the app path when run from source', () => {
+    expect(fileToOpen(['/usr/bin/electron', '.', 'store.db'], fromSource)).toBe('/home/ann/work/store.db')
+  })
+
+  it('passes over the app path behind the flags, as Chromium hands a second launch\'s argv over', () => {
+    expect(fileToOpen(['/usr/bin/electron', '--no-sandbox', '--ozone-platform=x11', '/src/studio'], fromSource)).toBeNull()
+    expect(fileToOpen(['/usr/bin/electron', '--no-sandbox', '/src/studio', 'store.db'], fromSource)).toBe('/home/ann/work/store.db')
+  })
+
+  it('passes over Chromium\'s and Electron\'s flags, and a Mac\'s process serial', () => {
+    const argv = ['/Applications/Drivine Studio.app/Contents/MacOS/Drivine Studio', '-psn_0_123', '--allow-file-access-from-files', 'a.db', '--no-sandbox']
+    expect(fileToOpen(argv, packaged)).toBe('/home/ann/work/a.db')
+  })
+
+  it('takes the last file where several are named', () => {
+    expect(fileToOpen(['/opt/x/drivine-studio', 'one.db', 'two.db'], packaged)).toBe('/home/ann/work/two.db')
   })
 })
