@@ -179,6 +179,26 @@ export const updateConnection = (id: string, input: ConnectionInput): Promise<St
 export const removeConnection = (id: string): Promise<void> =>
   ask(`${API}/connections/${encodeURIComponent(id)}`, json('DELETE')).then(r => read<void>(r))
 
+/** A SQLite file handed to the desktop app, as the studio opened it (#236). */
+export interface OpenedFile {
+  connection: StudioConnection
+  /** The graph the connection reads. */
+  graph: string
+  /** The file's other graphs, which the connection's editor can switch to. */
+  others: string[]
+  /** Whether a connection for the file was there already, rather than added. */
+  reused: boolean
+  /** Whether the file lacks the graph the connection reads, as a reused one may read a graph since gone or never there. */
+  missing: boolean
+}
+
+/**
+ * Opens a SQLite file handed to the desktop app (#236), on the connection already pointing at it or on one added for
+ * it, read-only. Throws why where it can't, as where the file holds no Drivine graph.
+ */
+export const openFile = (path: string): Promise<OpenedFile> =>
+  ask(`${API}/connections/open-file`, json('POST', { path })).then(r => read<OpenedFile>(r))
+
 /** Connects and runs a trivial read. Answers how long it took, or throws why it could not. */
 export const testConnection = (id: string): Promise<{ milliseconds: number }> =>
   ask(`${API}/connections/${encodeURIComponent(id)}/test`, json('POST')).then(r => read<{ milliseconds: number }>(r))

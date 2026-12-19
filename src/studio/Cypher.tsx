@@ -20,6 +20,7 @@ import { page } from './backend'
 import { cellText, graphOf, parametersOf, plainOf, withConnections, writtenText } from './results'
 import { Value } from './LargeValue'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
+import { waitsForConnection } from './handedFiles'
 import type { Connected } from './connect'
 import { useSchema } from './schema'
 
@@ -84,18 +85,6 @@ export function Cypher() {
   useEffect(() => remember(PARAMETERS, parameters), [parameters])
   useEffect(() => () => inFlight.current?.abort(), [])
 
-  // A statement sent from the canvas replaces what is in the editor.
-  useEffect(() => {
-    if (!pendingCypher) return
-    setStatement(pendingCypher.statement)
-    const given = pendingCypher.parameters
-    const parameters = typeof given === 'string' ? given : Object.keys(given).length ? JSON.stringify(given, null, 2) : ''
-    setParameters(parameters)
-    setSavedAs(pendingCypher.saved ?? null)
-    setPane('statement')
-    takeCypher()
-  }, [pendingCypher, takeCypher])
-
   // The editor gives its text as it holds it now, which React may not have drawn yet: see CypherEditor's runCommand.
   const execute = useCallback((given: { statement?: string; parameters?: string } = {}) => {
     if (!connection) return
@@ -132,6 +121,21 @@ export function Cypher() {
       },
     )
   }, [connection, statement, parameters, limit])
+
+  // A statement sent from the canvas replaces what is in the editor. One sent to be run on a connection (#236) waits
+  // for that to be the one in use, as a connection just added is once the list is read again, then runs.
+  useEffect(() => {
+    if (!pendingCypher) return
+    if (waitsForConnection(pendingCypher, connection?.id)) return
+    setStatement(pendingCypher.statement)
+    const given = pendingCypher.parameters
+    const parameters = typeof given === 'string' ? given : Object.keys(given).length ? JSON.stringify(given, null, 2) : ''
+    setParameters(parameters)
+    setSavedAs(pendingCypher.saved ?? null)
+    setPane('statement')
+    takeCypher()
+    if (pendingCypher.runOn) execute({ statement: pendingCypher.statement, parameters })
+  }, [pendingCypher, takeCypher, connection, execute])
 
   // Only in a page, where what runs is the page's to end: a server's database runs on, whoever waits for it.
   const stop = () => {

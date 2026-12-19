@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage,
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { answers, guardWindow, ownPage, pickerParent, waitForServer } = require('./server-start.cjs');
+const { answers, fileToOpen, guardWindow, ownPage, pickerParent, waitForServer } = require('./server-start.cjs');
 const cli = require('./drivine-command.cjs');
 const { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
@@ -44,12 +44,33 @@ if (!app.requestSingleInstanceLock()) {
   log('[Electron] Already running; leaving it to that instance');
   app.exit(0);
 }
-app.on('second-instance', () => {
+// SQLite files handed to the app (#236), as `drivine-studio store.db` names one, until its page takes them. The page asks
+// when it starts, and is told when another comes, so one handed over before it is ready waits rather than being lost.
+const filesWaiting = [];
+function handFile(file) {
+  if (!file) return;
+  log('[Electron] File handed over:', file);
+  filesWaiting.push(file);
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send('studio:files-waiting');
+}
+// A launch that found Studio running leaves its file to that one, by second-instance.
+if (app.hasSingleInstanceLock()) handFile(fileToOpen(process.argv, { cwd: process.cwd(), packaged: app.isPackaged }));
+
+app.on('second-instance', (_event, argv, workingDirectory) => {
+  // A second `drivine-studio store.db` hands its file to this one, relative to where it was typed.
+  const file = fileToOpen(argv, { cwd: workingDirectory, packaged: app.isPackaged });
   const win = BrowserWindow.getAllWindows()[0];
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.focus();
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  } else if (file && serverReady) {
+    // On a Mac the app runs on with its window closed: a file handed to it gets a window, whose page takes it.
+    createWindow();
+  }
+  handFile(file);
 });
+
+ipcMain.handle('studio:take-files', event => (ownPage(event.senderFrame?.url, URL) ? filesWaiting.splice(0) : []));
 
 let serverProcess = null;
 // No window until the server answers: on a Mac, launching the app also activates it.
