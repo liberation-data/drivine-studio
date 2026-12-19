@@ -280,8 +280,9 @@ drivine-studio ~/my-app/store.db                  # Linux: the .deb and .rpm put
 open -a "Drivine Studio" ~/my-app/store.db        # macOS
 ```
 
-Installing Studio doesn't change which app opens SQLite files: double-clicking one still opens the app that opened it
-before. Where no other app opens them, a double-click may open Studio.
+On a Mac, installing Studio doesn't change which app opens SQLite files: double-clicking one still opens the app that
+opened it before, and Studio opens it only where no other app does. On Linux, a default you have chosen for SQLite files
+stays; where none is chosen, the desktop picks among the apps that open them, and may pick Studio.
 
 Studio opens the file on a connection named after it, read-only, and draws its graph in Cypher. A file it has opened
 before, by any path to it, opens on the same connection, as does one you added yourself, which keeps its own settings:
