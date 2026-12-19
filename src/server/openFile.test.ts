@@ -41,6 +41,10 @@ describe('graphsIn', () => {
     expect(await graphsIn(sqliteFile('plain.db', [], ['customers', 'only_edge']))).toEqual([])
   })
 
+  it('names no graph for tables called only _node and _edge', async () => {
+    expect(await graphsIn(sqliteFile('bare.db', [], ['_node', '_edge']))).toEqual([])
+  })
+
   it('refuses a file that isn\'t SQLite, and leaves it as it was', async () => {
     const path = join(home, 'notes.db')
     await writeFile(path, 'not a database, only some text that is long enough to have a header')
@@ -75,6 +79,21 @@ describe('openFile', () => {
     const path = sqliteFile('store.db', ['audit'])
     await addConnection({ name: 'My store', type: 'SQLITE', host: '', database: path, graph: 'gone' })
     expect(await openFile(path)).toMatchObject({ graph: 'gone', others: ['audit'], reused: true, missing: true })
+  })
+
+  it('reads drivine on a reused connection that names no graph', async () => {
+    const path = sqliteFile('store.db', ['drivine', 'orders'])
+    await addConnection({ name: 'My store', type: 'SQLITE', host: '', database: path })
+    expect(await openFile(path)).toMatchObject({ graph: 'drivine', others: ['orders'], reused: true, missing: false })
+  })
+
+  it('reuses no connection of another type that names the same path', async () => {
+    const path = sqliteFile('store.db', ['drivine'])
+    const other = await addConnection({ name: 'Postgres', type: 'POSTGRES', host: 'localhost', database: path })
+    const opened = await openFile(path)
+    expect(opened).toMatchObject({ reused: false, graph: 'drivine' })
+    expect(opened.connection.id).not.toBe(other.id)
+    expect(await listConnections()).toHaveLength(2)
   })
 
   it('opens the same file on the same connection the second time', async () => {

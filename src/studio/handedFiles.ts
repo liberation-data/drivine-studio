@@ -1,9 +1,6 @@
 import type { PendingCypher } from './App'
 import type { OpenedFile } from './database'
-
-/** A list as it is said: `a`, `a and b`, `a, b and c`. */
-const said = (names: readonly string[]): string =>
-  names.length <= 1 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+import { listed } from './docker'
 
 /**
  * What the studio says once it has opened a SQLite file handed to it (#236): which connection and graph it shows,
@@ -18,7 +15,7 @@ export function openedNotice({ connection, graph, others, reused, missing }: Ope
   const lacks = missing ? `, which ${file} doesn't have` : ''
   const reads = connection.allowWrites ? '' : ', read-only'
   const has = missing ? 'It has' : 'It also has'
-  const rest = others.length === 0 ? '' : ` ${has} ${others.length === 1 ? 'the graph' : 'the graphs'} ${said(others)}: change the graph in Connections to see ${others.length === 1 ? 'it' : 'one'}.`
+  const rest = others.length === 0 ? '' : ` ${has} ${others.length === 1 ? 'the graph' : 'the graphs'} ${listed(others)}: change the graph in Connections to see ${others.length === 1 ? 'it' : 'one'}.`
   return `Opened ${file} ${on}${lacks}${reads}.${rest}`
 }
 
