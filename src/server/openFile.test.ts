@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from '../app/api/connections/open-file/route'
 import { hostedEnv } from './fixtures/hosted'
 import { addConnection, ConnectionError, listConnections } from './connections'
@@ -18,6 +18,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   process.env = { ...saved }
   await rm(home, { recursive: true, force: true })
 })
@@ -50,6 +51,14 @@ describe('graphsIn', () => {
     await writeFile(path, 'not a database, only some text that is long enough to have a header')
     await expect(graphsIn(path)).rejects.toThrow(/^Didn't open notes\.db: Studio can't read it as a SQLite file\. Check that it is a SQLite database you can read\.$/)
     expect(await readFile(path, 'utf8')).toBe('not a database, only some text that is long enough to have a header')
+  })
+
+  it("writes SQLite's own reason for refusing a file to the log, with the file's whole path", async () => {
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const path = join(home, 'notes.db')
+    await writeFile(path, 'not a database, only some text that is long enough to have a header')
+    await expect(graphsIn(path)).rejects.toThrow(ConnectionError)
+    expect(warned).toHaveBeenCalledWith(`Drivine Studio: didn't open ${path} as a SQLite file: file is not a database`)
   })
 })
 
