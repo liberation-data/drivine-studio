@@ -100,6 +100,18 @@
       "target": [
         "dmg",
         "zip"
+      ],
+      "fileAssociations": [
+        {
+          "ext": [
+            "db",
+            "sqlite",
+            "sqlite3"
+          ],
+          "name": "SQLite database",
+          "role": "Viewer",
+          "rank": "Alternate"
+        }
       ]
     },
     "win": {
@@ -117,7 +129,11 @@
       "icon": "build/icons",
       "artifactName": "drivine-studio-linux-${arch}.${ext}",
       "maintainer": "Jasper Blues <jasper@liberation-data.com>",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "mimeTypes": [
+        "application/vnd.sqlite3",
+        "application/x-sqlite3"
+      ]
     },
     "deb": {
       "fpm": [

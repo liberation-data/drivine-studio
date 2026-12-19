@@ -36,3 +36,19 @@ describe('the .rpm', () => {
     expect(fpm.indexOf('--rpm-rpmbuild-define')).toBeLessThan(fpm.findIndex(arg => arg.includes('=')))
   })
 })
+
+// Open With (#236): Studio is offered for SQLite files, never made their default app by being installed. On a Mac as
+// an alternate viewer (macos-signed.yml checks the Info.plist); on Linux in the launcher's MimeType, under both names
+// desktops give the type, with no MIME type of its own, so shared-mime-info's still types *.db (linux-build.yml checks
+// the .deb's launcher).
+describe('Open With', () => {
+  it('offers Studio on a Mac for .db, .sqlite and .sqlite3 files, as an alternate viewer', () => {
+    expect(pkg.build.fileAssociations).toBeUndefined()
+    expect(pkg.build.mac.fileAssociations).toEqual([{ ext: ['db', 'sqlite', 'sqlite3'], name: 'SQLite database', role: 'Viewer', rank: 'Alternate' }])
+  })
+
+  it("offers Studio on Linux for SQLite's MIME type, under both its names, defining none", () => {
+    expect(pkg.build.linux.mimeTypes).toEqual(['application/vnd.sqlite3', 'application/x-sqlite3'])
+    expect(pkg.build.linux.fileAssociations).toBeUndefined()
+  })
+})

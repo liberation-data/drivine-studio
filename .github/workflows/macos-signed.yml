@@ -153,6 +153,22 @@ jobs:
           find "$APP/Contents/Resources/app" -name '*.node' -exec file {} + | sed "s|$APP/Contents/Resources/app/||"
           ELECTRON_RUN_AS_NODE=1 "$APP/Contents/MacOS/Drivine Studio" scripts/check-native-modules.cjs "$modules" node_modules
 
+      # Open With (#236): the app offers to open SQLite files, as a viewer and an alternate, so it is never made their
+      # default app by being installed. main.cjs takes them by open-file.
+      - name: Check the app opens SQLite files as an alternate
+        run: |
+          set -euo pipefail
+          plist="$(ls -d dist/mac*/*.app | head -n 1)/Contents/Info.plist"
+          types=$(plutil -extract CFBundleDocumentTypes json -o - "$plist")
+          echo "$types"
+          node -e '
+            const types = JSON.parse(process.argv[1])
+            const sqlite = types.find(t => (t.CFBundleTypeExtensions ?? []).includes("db"))
+            const ok = sqlite && ["db", "sqlite", "sqlite3"].every(e => sqlite.CFBundleTypeExtensions.includes(e))
+              && sqlite.LSHandlerRank === "Alternate" && sqlite.CFBundleTypeRole === "Viewer"
+            if (!ok) { console.log("::error::the app does not offer SQLite files as an alternate viewer"); process.exit(1) }
+          ' "$types"
+
       # A Desk host's runtime takes regular files only: the app's server, and the
       # zip's copy of it, must hold no symlink (Turbopack's aliases for the
       # server's external packages are put back by name at build time). The app's
