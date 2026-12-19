@@ -50,11 +50,16 @@ export async function graphsIn(path: string): Promise<string[]> {
     .sort()
 }
 
-/** The real path of a file, or null where there is none there now. */
-const realFile = async (path: string): Promise<string | null> => {
+/**
+ * The real path of a file, and which file it is, or null where there is none there now. Which file it is, by device and
+ * inode, matches what the path alone doesn't: on a Mac's disk, which ignores case, Store.db and store.db are one file
+ * whose real paths keep the case they were typed in.
+ */
+const realFile = async (path: string): Promise<{ real: string; file: string } | null> => {
   try {
     const real = await realpath(path)
-    return (await stat(real)).isFile() ? real : null
+    const found = await stat(real, { bigint: true })
+    return found.isFile() ? { real, file: `${found.dev}:${found.ino}` } : null
   } catch {
     return null
   }
@@ -67,8 +72,9 @@ const realFile = async (path: string): Promise<string | null> => {
  */
 export async function openFile(path: unknown): Promise<OpenedFile> {
   if (typeof path !== 'string' || !isAbsolute(path)) throw new ConnectionError('Give the whole path of the SQLite file to open.')
-  const real = await realFile(path)
-  if (!real) throw new ConnectionError(`Didn't open ${path}: there is no file there.`)
+  const found = await realFile(path)
+  if (!found) throw new ConnectionError(`Didn't open ${path}: there is no file there.`)
+  const { real } = found
   const graphs = await graphsIn(real)
   if (graphs.length === 0) {
     throw new ConnectionError(
@@ -76,12 +82,14 @@ export async function openFile(path: unknown): Promise<OpenedFile> {
     )
   }
   for (const known of await listConnections()) {
-    if (known.type !== 'SQLITE' || !known.database || (await realFile(known.database)) !== real) continue
+    if (known.type !== 'SQLITE' || !known.database || (await realFile(known.database))?.file !== found.file) continue
     const graph = known.graph ?? 'drivine'
     // The person's settings are kept even where its graph isn't in the file: said, rather than changed behind them.
     return { connection: known, graph, others: graphs.filter(other => other !== graph), reused: true, missing: !graphs.includes(graph) }
   }
-  const [graph = 'drivine', ...others] = graphs
+  // Drivine's own graph where the file has it, as an application that names no graph writes there; else the first by name.
+  const graph = graphs.includes('drivine') ? 'drivine' : (graphs[0] ?? 'drivine')
+  const others = graphs.filter(other => other !== graph)
   // Read-only: a file handed over is looked at. Writes are the person's to allow, in Connections.
   const connection = await addConnection({ name: basename(real), type: 'SQLITE', host: '', database: real, graph })
   return { connection, graph, others, reused: false, missing: false }

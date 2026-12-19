@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { link as hardLink, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -70,6 +70,24 @@ describe('openFile', () => {
     expect(opened.connection).toMatchObject({ name: 'store.db', type: 'SQLITE', graph: 'audit', source: 'studio' })
     expect(opened.connection).not.toHaveProperty('allowWrites')
     expect(await listConnections()).toEqual([opened.connection])
+  })
+
+  it("opens on Drivine's own graph where the file has it, as an application naming no graph writes there", async () => {
+    const opened = await openFile(sqliteFile('store.db', ['audit', 'drivine', 'orders']))
+    expect(opened).toMatchObject({ graph: 'drivine', others: ['audit', 'orders'] })
+    expect(opened.connection.graph).toBe('drivine')
+  })
+
+  it('reuses the connection to the same file by another name, as a Mac\'s disk reads Store.db as store.db', async () => {
+    // A hard link: two real paths to one file, as the two cases of one name are on a disk that ignores case.
+    const path = sqliteFile('store.db', ['drivine'])
+    const known = await addConnection({ name: 'My store', type: 'SQLITE', host: '', database: path, graph: 'drivine' })
+    const other = join(home, 'Store-again.db')
+    await hardLink(path, other)
+    const opened = await openFile(other)
+    expect(opened).toMatchObject({ reused: true })
+    expect(opened.connection).toEqual(known)
+    expect(await listConnections()).toHaveLength(1)
   })
 
   it('reuses the connection already pointing at the file, by its real path, adding none', async () => {
