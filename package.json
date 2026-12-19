@@ -141,6 +141,7 @@
       "server-start.cjs",
       "native-menus.cjs",
       "drivine-command.cjs",
+      "installed-by-package.cjs",
       "package.json",
       "!node_modules/**/*"
     ],

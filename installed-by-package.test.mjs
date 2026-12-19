@@ -54,6 +54,11 @@ describe('packagedBy', () => {
     expect(packagedBy({ platform: 'linux', marker: snap.marker, execPath })).toBeNull()
     writeFileSync(marker, 'manager=dnf\npackage=drivine-studio\n')
     expect(packagedBy({ platform: 'linux', marker, execPath })).toBeNull()
+    // A name every object has, which isn't a manager either.
+    for (const manager of ['constructor', 'toString', '__proto__']) {
+      const odd = installed({ manager })
+      expect(packagedBy({ platform: 'linux', marker: odd.marker, execPath })).toBeNull()
+    }
   })
 })
 
@@ -66,6 +71,10 @@ describe('parseMarker', () => {
 
 // The package repository refuses a package without the marker; CI's Linux build checks it is in both built packages.
 describe('the packages carry the marker', () => {
+  it('carry this module in the app, for the updater that will require it from main.cjs', () => {
+    expect(pkg.build.files).toContain('installed-by-package.cjs')
+  })
+
   for (const [target, manager] of [['deb', 'apt'], ['rpm', 'dnf']]) {
     it(`maps the .${target}'s marker, saying ${manager}, to ${MARKER}`, () => {
       const source = `build/linux/installed-by-package.${target}`

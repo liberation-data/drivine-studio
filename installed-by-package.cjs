@@ -60,7 +60,8 @@ function packagedBy({
     return null;
   }
   const fields = parseMarker(text);
-  const command = UPDATE_COMMANDS[fields.manager];
+  // Own keys only: a marker saying manager=constructor names no manager.
+  const command = Object.hasOwn(UPDATE_COMMANDS, fields.manager) ? UPDATE_COMMANDS[fields.manager] : undefined;
   if (!command || !fields.prefix) return null;
   if (real(fields.prefix, realpath) !== real(path.dirname(execPath), realpath)) return null;
   return {
