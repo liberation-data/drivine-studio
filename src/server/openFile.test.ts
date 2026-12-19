@@ -151,7 +151,16 @@ describe('POST /api/connections/open-file', () => {
   it('opens nothing where the studio is hosted', async () => {
     Object.assign(process.env, hostedEnv())
     const response = await POST(request({ path: sqliteFile('store.db', ['drivine']) }))
-    expect(response.status).not.toBe(200)
+    expect(response.status).toBe(404)
+    expect(((await response.json()) as { error: string }).error).toBe('A hosted studio opens no file.')
     expect(await listConnections()).toEqual([])
+  })
+
+  it('asks for the path where the body names none, or isn\'t JSON', async () => {
+    for (const given of [request(null), new Request('http://localhost:5187/api/connections/open-file', { method: 'POST', headers: { host: 'localhost:5187' }, body: 'store.db' })]) {
+      const response = await POST(given)
+      expect(response.status).toBe(400)
+      expect(((await response.json()) as { error: string }).error).toBe('Give the whole path of the SQLite file to open.')
+    }
   })
 })
