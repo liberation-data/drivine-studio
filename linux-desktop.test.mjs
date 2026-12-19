@@ -18,3 +18,21 @@ describe('the Linux launcher', () => {
     expect(pkg.build.linux.executableName ?? pkg.name).toBe(pkg.desktopName.replace(/\.desktop$/, ''))
   })
 })
+
+// Another app's .rpm on the same Electron owns the same /usr/lib/.build-id links, to the same build ids, so rpm refuses
+// whichever of the two is installed second (#96). The .rpm is built without them; CI's Linux build checks the built .rpm
+// owns none (linux-build.yml).
+describe('the .rpm', () => {
+  const fpm = pkg.build.rpm.fpm
+
+  it('is built with no build-id links', () => {
+    const at = fpm.indexOf('--rpm-rpmbuild-define')
+    expect(at).toBeGreaterThanOrEqual(0)
+    // One argument, space and all: electron-builder hands fpm its arguments without a shell.
+    expect(fpm[at + 1]).toBe('_build_id_links none')
+  })
+
+  it('takes the define among the options, ahead of its src=dest file mappings', () => {
+    expect(fpm.indexOf('--rpm-rpmbuild-define')).toBeLessThan(fpm.findIndex(arg => arg.includes('=')))
+  })
+})

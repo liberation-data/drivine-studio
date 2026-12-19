@@ -313,7 +313,9 @@ npm ci
   `StartupWMClass` is the running window's class, `drivine-studio` (`desktopName`), so GNOME and KDE show the window
   under the launcher, with its icon. Each also owns `/usr/share/drivine-studio/installed-by-package`, which says apt or
   dnf installed the app in `/opt/Drivine Studio` (`build/linux/`): an updater leaves such a copy to the package manager
-  (`installed-by-package.cjs`), and Liberation Data's package repository takes no package without it.
+  (`installed-by-package.cjs`), and Liberation Data's package repository takes no package without it. The `.rpm` owns
+  no `/usr/lib/.build-id` links (`_build_id_links none` in `build.rpm.fpm`): another Electron app's package owns the
+  same links, and dnf would refuse whichever of the two came second.
 
 The app serves the studio on port 5187, as `npm run dev` does, so stop a dev server before opening it, or open it from
 a terminal with `PORT` set to another port. To update, `git pull`, `npm ci` and package again.
