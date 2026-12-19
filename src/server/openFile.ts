@@ -23,8 +23,9 @@ export interface OpenedFile {
 
 /**
  * The graphs in a SQLite file: each name with both its `<name>_node` and `<name>_edge` tables, as Drivine's store layout
- * makes them, sorted so the same file always opens the same one first. Read with the file opened read-only, so nothing
- * is made or changed, even in a file that isn't a database.
+ * makes them, sorted so the same file always opens the same one first. Read with the file opened read-only, so its
+ * contents are not changed, even in a file that isn't a database. A database in WAL mode is left with its -wal and -shm
+ * files beside it, as SQLite makes them for any reader, the studio's connection too.
  */
 export async function graphsIn(path: string): Promise<string[]> {
   const { DatabaseSync } = await import('node:sqlite')

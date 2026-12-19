@@ -12,7 +12,8 @@ const said = (names: readonly string[]): string =>
 export function openedNotice({ connection, graph, others, reused, missing }: OpenedFile): string {
   const file = connection.database?.split(/[\\/]/).pop() ?? connection.name
   // The person's own connection is named where it has a name of its own; one named after the file needs no naming.
-  const on = reused && connection.name !== file ? `on ${connection.name}, its graph ${graph}` : `on its graph ${graph}`
+  // Nor is a graph the file lacks called its own.
+  const on = reused && connection.name !== file ? `on ${connection.name}, its graph ${graph}` : `on ${missing ? 'the' : 'its'} graph ${graph}`
   // A reused connection may read a graph the file hasn't: said, or the empty canvas reads as an empty graph.
   const lacks = missing ? `, which ${file} doesn't have` : ''
   const reads = connection.allowWrites ? '' : ', read-only'

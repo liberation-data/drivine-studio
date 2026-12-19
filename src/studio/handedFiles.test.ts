@@ -35,6 +35,12 @@ describe('openedNotice where a reused connection reads a graph the file lacks (#
       'Opened store.db on My store, its graph gone, which store.db doesn\'t have, read-only. It has the graph audit: change the graph in Connections to see it.',
     )
   })
+
+  it('doesn\'t call the graph the file\'s own where the connection is named after the file', () => {
+    expect(openedNotice({ connection: { ...connection, graph: 'gone' }, graph: 'gone', others: ['audit'], reused: true, missing: true })).toBe(
+      'Opened store.db on the graph gone, which store.db doesn\'t have, read-only. It has the graph audit: change the graph in Connections to see it.',
+    )
+  })
 })
 
 describe('fileTaker (#236)', () => {
