@@ -22,7 +22,7 @@ import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
 import { connectionChoices, connectionInUse, lampOf } from './connectionMenu'
 import { ALLOWS_WRITES, listConnections, openFile, writeRefusal } from './database'
-import { openedNotice } from './handedFiles'
+import { fileTaker, openedNotice } from './handedFiles'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
 import { cliItem, nativeMenuBar, nativeMenus, onMac, useNativeMenus } from './nativeMenu'
@@ -398,9 +398,9 @@ export function App() {
         },
         (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)),
       )
-    const take = () => void takeFiles().then(paths => paths.reduce((done, path) => done.then(() => open(path)), Promise.resolve()))
-    take()
-    return native?.onFilesWaiting?.(take)
+    const take = fileTaker(takeFiles, open)
+    void take()
+    return native?.onFilesWaiting?.(() => void take())
   }, [reloadConnections, chooseConnection, openInCypher])
   const resetGraph = useCallback(() => {
     void page()?.reset().then(() => setNotice('The graph is back as it started.'), (e: unknown) => setNotice(e instanceof Error ? e.message : String(e)))

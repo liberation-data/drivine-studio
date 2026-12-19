@@ -279,11 +279,11 @@ drivine-studio ~/my-app/store.db                                          # Linu
 ```
 
 Studio opens the file on a connection named after it, read-only, and draws its graph in Cypher. A file it has opened
-before, by any path to it, opens on the same connection, as does one you added yourself, which keeps its own settings.
-A file with several graphs opens on the first, sorted by name, and Studio names the others: change the graph in
-Connections to see one. A file that holds no Drivine graph (no `<graph>_node` and `<graph>_edge` tables) is refused,
-with why, and no connection is added. Where Studio is running already, the window there takes the file. To let a
-connection write, allow it in Connections.
+before, by any path to it, opens on the same connection, as does one you added yourself, which keeps its own settings:
+Studio says where its graph is one the file doesn't have. A file with several graphs opens on the first, sorted by
+name, and Studio names the others: change the graph in Connections to see one. A file that holds no Drivine graph (no
+`<graph>_node` and `<graph>_edge` tables) is refused, with why, and no connection is added. Where Studio is running
+already, the window there takes the file. To let a connection write, allow it in Connections.
 
 ### The drivine command
 

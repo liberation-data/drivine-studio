@@ -53,7 +53,7 @@ describe('openFile', () => {
   it('adds a read-only connection named after the file, on its first graph', async () => {
     const path = sqliteFile('store.db', ['orders', 'audit'])
     const opened = await openFile(path)
-    expect(opened).toMatchObject({ graph: 'audit', others: ['orders'], reused: false })
+    expect(opened).toMatchObject({ graph: 'audit', others: ['orders'], reused: false, missing: false })
     expect(opened.connection).toMatchObject({ name: 'store.db', type: 'SQLITE', graph: 'audit', source: 'studio' })
     expect(opened.connection).not.toHaveProperty('allowWrites')
     expect(await listConnections()).toEqual([opened.connection])
@@ -65,10 +65,16 @@ describe('openFile', () => {
     const link = join(home, 'link.db')
     await symlink(path, link)
     const opened = await openFile(link)
-    expect(opened).toMatchObject({ graph: 'orders', others: ['drivine'], reused: true })
+    expect(opened).toMatchObject({ graph: 'orders', others: ['drivine'], reused: true, missing: false })
     // As the person left it, writes and all: reusing it changes nothing of theirs.
     expect(opened.connection).toEqual(known)
     expect(await listConnections()).toHaveLength(1)
+  })
+
+  it('keeps a reused connection\'s graph where the file lacks it, and says so', async () => {
+    const path = sqliteFile('store.db', ['audit'])
+    await addConnection({ name: 'My store', type: 'SQLITE', host: '', database: path, graph: 'gone' })
+    expect(await openFile(path)).toMatchObject({ graph: 'gone', others: ['audit'], reused: true, missing: true })
   })
 
   it('opens the same file on the same connection the second time', async () => {

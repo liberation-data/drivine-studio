@@ -17,6 +17,8 @@ export interface OpenedFile {
   others: string[]
   /** Whether a connection for the file was there already, rather than added. */
   reused: boolean
+  /** Whether the file lacks the graph the connection reads, as a reused one may read a graph since gone or never there. */
+  missing: boolean
 }
 
 /**
@@ -73,10 +75,11 @@ export async function openFile(path: unknown): Promise<OpenedFile> {
   for (const known of await listConnections()) {
     if (known.type !== 'SQLITE' || !known.database || (await realFile(known.database)) !== real) continue
     const graph = known.graph ?? 'drivine'
-    return { connection: known, graph, others: graphs.filter(other => other !== graph), reused: true }
+    // The person's settings are kept even where its graph isn't in the file: said, rather than changed behind them.
+    return { connection: known, graph, others: graphs.filter(other => other !== graph), reused: true, missing: !graphs.includes(graph) }
   }
   const [graph = 'drivine', ...others] = graphs
   // Read-only: a file handed over is looked at. Writes are the person's to allow, in Connections.
   const connection = await addConnection({ name: basename(real), type: 'SQLITE', host: '', database: real, graph })
-  return { connection, graph, others, reused: false }
+  return { connection, graph, others, reused: false, missing: false }
 }

@@ -20,6 +20,7 @@ import { page } from './backend'
 import { cellText, graphOf, parametersOf, plainOf, withConnections, writtenText } from './results'
 import { Value } from './LargeValue'
 import { connectionsOf, toConnect, waitsToConnect } from './connect'
+import { waitsForConnection } from './handedFiles'
 import type { Connected } from './connect'
 import { useSchema } from './schema'
 
@@ -125,7 +126,7 @@ export function Cypher() {
   // for that to be the one in use, as a connection just added is once the list is read again, then runs.
   useEffect(() => {
     if (!pendingCypher) return
-    if (pendingCypher.runOn && connection?.id !== pendingCypher.runOn) return
+    if (waitsForConnection(pendingCypher, connection?.id)) return
     setStatement(pendingCypher.statement)
     const given = pendingCypher.parameters
     const parameters = typeof given === 'string' ? given : Object.keys(given).length ? JSON.stringify(given, null, 2) : ''

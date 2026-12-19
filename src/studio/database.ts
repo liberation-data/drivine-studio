@@ -188,6 +188,8 @@ export interface OpenedFile {
   others: string[]
   /** Whether a connection for the file was there already, rather than added. */
   reused: boolean
+  /** Whether the file lacks the graph the connection reads, as a reused one may read a graph since gone or never there. */
+  missing: boolean
 }
 
 /**
