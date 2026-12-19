@@ -100,7 +100,22 @@
       "target": [
         "dmg",
         "zip"
-      ]
+      ],
+      "extendInfo": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "SQLite database",
+            "CFBundleTypeExtensions": [
+              "db",
+              "sqlite",
+              "sqlite3"
+            ],
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeIconSystemGenerated": 1
+          }
+        ]
+      }
     },
     "win": {
       "target": [
@@ -117,7 +132,11 @@
       "icon": "build/icons",
       "artifactName": "drivine-studio-linux-${arch}.${ext}",
       "maintainer": "Jasper Blues <jasper@liberation-data.com>",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "mimeTypes": [
+        "application/vnd.sqlite3",
+        "application/x-sqlite3"
+      ]
     },
     "deb": {
       "fpm": [

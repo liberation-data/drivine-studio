@@ -271,20 +271,28 @@ electron-builder depends on tar 8 itself.
 
 ### Opening a SQLite file
 
-An application built on Drivine that keeps its graph in a SQLite file can hand that file to Studio:
+An application built on Drivine that keeps its graph in a SQLite file can hand that file to Studio. On a Mac or on
+Linux, right-click a `.db`, `.sqlite` or `.sqlite3` file and choose Open With, then Drivine Studio; on a Mac you can
+also drop it on Studio's Dock icon. From a terminal:
 
 ```sh
-drivine-studio ~/my-app/store.db                                          # Linux: the .deb and .rpm put it on the PATH
-"/Applications/Drivine Studio.app/Contents/MacOS/Drivine Studio" store.db  # macOS
+drivine-studio ~/my-app/store.db                  # Linux: the .deb and .rpm put it on the PATH
+open -a "Drivine Studio" ~/my-app/store.db        # macOS
 ```
+
+On a Mac, installing Studio doesn't change which app opens SQLite files: double-clicking one still opens the app that
+opened it before, and Studio opens it only where no other app does. On Linux, a default you have chosen for SQLite files
+stays; where none is chosen, the desktop picks among the apps that open them, and may pick Studio.
 
 Studio opens the file on a connection named after it, read-only, and draws its graph in Cypher. A file it has opened
 before, by any path to it, opens on the same connection, as does one you added yourself, which keeps its own settings:
-Studio says where its graph is one the file doesn't have. A file with several graphs opens on the first, sorted by
-name, and Studio names the others: choose one in Connections to see it. What Studio opened, or why it didn't, is
-said in a note that goes on its own. A file that holds no Drivine graph (no
-`<graph>_node` and `<graph>_edge` tables) is refused, with why, and no connection is added. Where Studio is running
-already, the window there takes the file. To let a connection write, allow it in Connections.
+Studio says where its graph is one the file doesn't have. A file with several graphs opens on the graph named `drivine`,
+where an application writes when it names no graph. A file without one opens on its first graph by name. Studio names
+the others: choose one in Connections to see it. What Studio opened, or why it didn't, is said in a note that goes on
+its own. A file that holds no Drivine graph (no `<graph>_node` and `<graph>_edge` tables) is refused, with why, and no
+connection is added. Several files handed over at once are opened in turn, each with its own note, and Cypher shows the
+last. Where Studio is running already, the window there takes the file. To let a connection write, allow it in
+Connections.
 
 ### The drivine command
 

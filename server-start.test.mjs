@@ -1,6 +1,6 @@
 import { createServer } from 'node:http'
 import { afterEach, describe, expect, it } from 'vitest'
-import { answers, fileToOpen, guardWindow, ownPage, pickerParent, waitForServer } from './server-start.cjs'
+import { answers, filesToOpen, guardWindow, ownPage, pickerParent, waitForServer } from './server-start.cjs'
 
 let server = null
 
@@ -151,35 +151,43 @@ describe('the window a file picker belongs to (#237)', () => {
   })
 })
 
-describe('fileToOpen (#236)', () => {
+describe('filesToOpen (#236)', () => {
   const packaged = { cwd: '/home/ann/work', packaged: true }
   const fromSource = { cwd: '/home/ann/work', packaged: false }
 
-  it('is null where the launch names no file', () => {
-    expect(fileToOpen(['/opt/Drivine Studio/drivine-studio'], packaged)).toBeNull()
-    expect(fileToOpen(['/usr/bin/electron', '.'], fromSource)).toBeNull()
+  it('is none where the launch names no file', () => {
+    expect(filesToOpen(['/opt/Drivine Studio/drivine-studio'], packaged)).toEqual([])
+    expect(filesToOpen(['/usr/bin/electron', '.'], fromSource)).toEqual([])
   })
 
   it('is the file named, resolved against the launching shell', () => {
-    expect(fileToOpen(['/opt/Drivine Studio/drivine-studio', 'store.db'], packaged)).toBe('/home/ann/work/store.db')
-    expect(fileToOpen(['/opt/Drivine Studio/drivine-studio', '/data/app.sqlite'], packaged)).toBe('/data/app.sqlite')
+    expect(filesToOpen(['/opt/Drivine Studio/drivine-studio', 'store.db'], packaged)).toEqual(['/home/ann/work/store.db'])
+    expect(filesToOpen(['/opt/Drivine Studio/drivine-studio', '/data/app.sqlite'], packaged)).toEqual(['/data/app.sqlite'])
   })
 
   it('passes over the app path when run from source', () => {
-    expect(fileToOpen(['/usr/bin/electron', '.', 'store.db'], fromSource)).toBe('/home/ann/work/store.db')
+    expect(filesToOpen(['/usr/bin/electron', '.', 'store.db'], fromSource)).toEqual(['/home/ann/work/store.db'])
   })
 
   it('passes over the app path behind the flags, as Chromium hands a second launch\'s argv over', () => {
-    expect(fileToOpen(['/usr/bin/electron', '--no-sandbox', '--ozone-platform=x11', '/src/studio'], fromSource)).toBeNull()
-    expect(fileToOpen(['/usr/bin/electron', '--no-sandbox', '/src/studio', 'store.db'], fromSource)).toBe('/home/ann/work/store.db')
+    expect(filesToOpen(['/usr/bin/electron', '--no-sandbox', '--ozone-platform=x11', '/src/studio'], fromSource)).toEqual([])
+    expect(filesToOpen(['/usr/bin/electron', '--no-sandbox', '/src/studio', 'store.db'], fromSource)).toEqual(['/home/ann/work/store.db'])
   })
 
   it('passes over Chromium\'s and Electron\'s flags, and a Mac\'s process serial', () => {
     const argv = ['/Applications/Drivine Studio.app/Contents/MacOS/Drivine Studio', '-psn_0_123', '--allow-file-access-from-files', 'a.db', '--no-sandbox']
-    expect(fileToOpen(argv, packaged)).toBe('/home/ann/work/a.db')
+    expect(filesToOpen(argv, packaged)).toEqual(['/home/ann/work/a.db'])
   })
 
-  it('takes the last file where several are named', () => {
-    expect(fileToOpen(['/opt/x/drivine-studio', 'one.db', 'two.db'], packaged)).toBe('/home/ann/work/two.db')
+  it('is each file where several are named, in order', () => {
+    expect(filesToOpen(['/opt/x/drivine-studio', 'one.db', 'two.db'], packaged)).toEqual(['/home/ann/work/one.db', '/home/ann/work/two.db'])
+  })
+
+  it('reads the file:// URL a Linux desktop\'s Open With hands over, spaces and all', () => {
+    expect(filesToOpen(['/opt/x/drivine-studio', 'file:///home/ann/My%20App/store.db'], packaged)).toEqual(['/home/ann/My App/store.db'])
+  })
+
+  it('passes over a URL that names no local file', () => {
+    expect(filesToOpen(['/opt/x/drivine-studio', 'sftp://box/store.db', 'file://box/store.db', 'a.db'], packaged)).toEqual(['/home/ann/work/a.db'])
   })
 })

@@ -178,6 +178,22 @@ jobs:
           check .rpm dnf "$(rpm2cpio dist/*.rpm | cpio -i --to-stdout --quiet "./$marker")" \
             "$(rpm -qlp dist/*.rpm 2>/dev/null | sed 's|^/||')"
 
+      # Open With (#236): the launcher offers Studio for SQLite files, under both names desktops give the type, and
+      # takes the files it is handed (%U, as file:// URLs, which server-start.cjs's filesToOpen reads). The packages
+      # define no MIME type of their own: shared-mime-info's stands, so *.db files are typed and drawn as before.
+      - name: Check the launcher opens SQLite files
+        run: |
+          set -euo pipefail
+          entry=$(dpkg-deb --fsys-tarfile dist/*.deb | tar -xO ./usr/share/applications/drivine-studio.desktop)
+          for type in application/vnd.sqlite3 application/x-sqlite3; do
+            grep -q "^MimeType=.*$type;" <<< "$entry" || { echo "::error::the launcher doesn't offer Studio for $type"; exit 1; }
+          done
+          grep -q '^Exec=.* %U$' <<< "$entry" || { echo "::error::the launcher's Exec takes no files: $(grep ^Exec= <<< "$entry")"; exit 1; }
+          for pkg in "$(dpkg-deb -c dist/*.deb)" "$(rpm -qlp dist/*.rpm 2>/dev/null)"; do
+            if grep -q 'share/mime/packages/' <<< "$pkg"; then echo "::error::a package defines a MIME type of its own"; exit 1; fi
+          done
+          echo "The launcher offers Studio for SQLite files, and takes them by %U."
+
       # The .rpm must own no /usr/lib/.build-id links (#96). Another app on the same Electron owns the same links, to
       # the same build ids, and rpm refuses whichever of the two is installed second. package.json's rpm.fpm turns the
       # links off with _build_id_links none.

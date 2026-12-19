@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage,
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { answers, fileToOpen, guardWindow, ownPage, pickerParent, waitForServer } = require('./server-start.cjs');
+const { answers, filesToOpen, guardWindow, ownPage, pickerParent, waitForServer } = require('./server-start.cjs');
 const cli = require('./drivine-command.cjs');
 const { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
@@ -53,21 +53,32 @@ function handFile(file) {
   filesWaiting.push(file);
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send('studio:files-waiting');
 }
-// A launch that found Studio running leaves its file to that one, by second-instance.
-if (app.hasSingleInstanceLock()) handFile(fileToOpen(process.argv, { cwd: process.cwd(), packaged: app.isPackaged }));
+// A launch that found Studio running leaves its files to that one, by second-instance.
+if (app.hasSingleInstanceLock()) filesToOpen(process.argv, { cwd: process.cwd(), packaged: app.isPackaged }).forEach(handFile);
 
-app.on('second-instance', (_event, argv, workingDirectory) => {
-  // A second `drivine-studio store.db` hands its file to this one, relative to where it was typed.
-  const file = fileToOpen(argv, { cwd: workingDirectory, packaged: app.isPackaged });
+/** Brings the window forward for what was handed to the app; on a Mac with its window closed, one is made for a file. */
+function showFor(files) {
   const win = BrowserWindow.getAllWindows()[0];
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
-  } else if (file && serverReady) {
+  } else if (files.length > 0 && serverReady) {
     // On a Mac the app runs on with its window closed: a file handed to it gets a window, whose page takes it.
     createWindow();
   }
-  handFile(file);
+  files.forEach(handFile);
+}
+
+// A second `drivine-studio store.db`, or a Linux desktop's Open With while Studio runs, hands its files to this one,
+// relative to where it was typed.
+app.on('second-instance', (_event, argv, workingDirectory) => showFor(filesToOpen(argv, { cwd: workingDirectory, packaged: app.isPackaged })));
+
+// Finder's Open With, or a file dropped on the Dock icon: macOS hands each file by open-file, not argv, and may before
+// the app is ready, as when it is what launched the app. Then it waits with the rest for the page, which the window
+// made once the server answers takes it.
+app.on('open-file', (event, file) => {
+  event.preventDefault();
+  showFor([file]);
 });
 
 ipcMain.handle('studio:take-files', event => (ownPage(event.senderFrame?.url, URL) ? filesWaiting.splice(0) : []));
@@ -452,6 +463,8 @@ app.on('activate', () => {
 });
 
 app.on('before-quit', () => {
+  // No window is made from here on, for a file handed over or the Dock clicked while quitting: its server is going.
+  serverReady = false;
   if (serverProcess) {
     log('[Electron] Stopping the studio server');
     serverProcess.kill();

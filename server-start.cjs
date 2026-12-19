@@ -1,6 +1,7 @@
 // server-start.cjs: how the desktop app knows its studio server is up. Apart from main.cjs, which needs
 // Electron, so a test can drive it.
 const path = require('node:path');
+const { fileURLToPath } = require('node:url');
 
 /**
  * True when something answers at url within timeoutMs. Bounded, since a process that holds the port but
@@ -77,16 +78,29 @@ function pickerParent(win, platform = process.platform) {
 }
 
 /**
- * The file a launch names, as `drivine-studio ~/app/store.db` does (#236): an absolute path, or null where it names
- * none. argv is Electron's: the executable, then what was typed, among Chromium's and Electron's flags and a Mac's -psn_
+ * The files a launch names, as `drivine-studio ~/app/store.db` does (#236): absolute paths, none where it names none.
+ * argv is Electron's: the executable, then what was typed, among Chromium's and Electron's flags and a Mac's -psn_
  * process serial, and, run from source, the app's own path first of what isn't a flag. Not always second: Chromium
  * puts the flags first in the argv a second launch hands over. A relative path is the launching shell's, `cwd`, which a
- * second launch gives as its working directory: the running app's own folder is not the person's.
+ * second launch gives as its working directory: the running app's own folder is not the person's. A Linux desktop's
+ * Open With hands each file as a file:// URL (the launcher's Exec ends in %U); a URL of any other kind names no file
+ * here, and is passed over.
  */
-function fileToOpen(argv, { cwd, packaged }) {
-  const given = argv.slice(1).filter(arg => typeof arg === 'string' && arg !== '' && !arg.startsWith('-')).slice(packaged ? 0 : 1);
-  const file = given[given.length - 1];
-  return file === undefined ? null : path.resolve(cwd, file);
+function filesToOpen(argv, { cwd, packaged }) {
+  return argv
+    .slice(1)
+    .filter(arg => typeof arg === 'string' && arg !== '' && !arg.startsWith('-'))
+    .slice(packaged ? 0 : 1)
+    .flatMap(arg => {
+      if (/^file:/i.test(arg)) {
+        try {
+          return [fileURLToPath(arg)];
+        } catch {
+          return [];
+        }
+      }
+      return /^[a-z][a-z0-9+.-]+:\/\//i.test(arg) ? [] : [path.resolve(cwd, arg)];
+    });
 }
 
-module.exports = { answers, fileToOpen, guardWindow, ownPage, pickerParent, waitForServer };
+module.exports = { answers, filesToOpen, guardWindow, ownPage, pickerParent, waitForServer };
