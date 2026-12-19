@@ -178,6 +178,22 @@ jobs:
           check .rpm dnf "$(rpm2cpio dist/*.rpm | cpio -i --to-stdout --quiet "./$marker")" \
             "$(rpm -qlp dist/*.rpm 2>/dev/null | sed 's|^/||')"
 
+      # The .rpm must own no /usr/lib/.build-id links (#96). Another app on the same Electron owns the same links, to
+      # the same build ids, and rpm refuses whichever of the two is installed second. package.json's rpm.fpm turns the
+      # links off with _build_id_links none.
+      - name: Check the .rpm owns no build-id links
+        run: |
+          set -euo pipefail
+          # Listed first, so that a failed listing fails the step rather than reading as no links.
+          files=$(rpm -qlp dist/*.rpm 2>/dev/null)
+          links=$(grep '^/usr/lib/\.build-id' <<< "$files" || true)
+          if [ -n "$links" ]; then
+            echo "::error::the .rpm owns build-id links, so it can't be installed beside another Electron app (#96):"
+            echo "$links"
+            exit 1
+          fi
+          echo "The .rpm owns no build-id links."
+
       # Start the packaged app under a virtual display and wait for the studio's
       # server to answer. We run the unpacked build — the same binary that goes
       # into the .deb and .rpm — with --no-sandbox, because Chromium's SUID
