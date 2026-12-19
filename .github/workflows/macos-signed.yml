@@ -167,7 +167,7 @@ jobs:
             const ok = sqlite && ["db", "sqlite", "sqlite3"].every(e => sqlite.CFBundleTypeExtensions.includes(e))
               && sqlite.LSHandlerRank === "Alternate" && sqlite.CFBundleTypeRole === "Viewer"
               && sqlite.CFBundleTypeIconSystemGenerated === 1 && sqlite.CFBundleTypeIconFile === undefined
-            if (!ok) { console.log("::error::the app does not offer SQLite files as an alternate viewer"); process.exit(1) }
+            if (!ok) { console.log("::error::the app does not offer SQLite files as an alternate viewer with a document icon macOS draws"); process.exit(1) }
           ' "$types"
 
       # A Desk host's runtime takes regular files only: the app's server, and the
