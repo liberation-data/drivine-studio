@@ -184,7 +184,9 @@ jobs:
       - name: Check the .rpm owns no build-id links
         run: |
           set -euo pipefail
-          links=$(rpm -qlp dist/*.rpm 2>/dev/null | grep '^/usr/lib/\.build-id' || true)
+          # Listed first, so that a failed listing fails the step rather than reading as no links.
+          files=$(rpm -qlp dist/*.rpm 2>/dev/null)
+          links=$(grep '^/usr/lib/\.build-id' <<< "$files" || true)
           if [ -n "$links" ]; then
             echo "::error::the .rpm owns build-id links, so it can't be installed beside another Electron app (#96):"
             echo "$links"
