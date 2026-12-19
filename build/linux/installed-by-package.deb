@@ -1,0 +1,4 @@
+manager=apt
+package=drivine-studio
+prefix=/opt/Drivine Studio
+setup=https://packages.liberation-data.com
