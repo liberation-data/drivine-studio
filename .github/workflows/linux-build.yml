@@ -157,6 +157,27 @@ jobs:
           done
           echo "Both packages install $icon at 16 to 512 px."
 
+      # The installed-by-package marker (#239): Liberation Data's package repository refuses a package without it, and
+      # installed-by-package.cjs reads it so a packaged app leaves updates to apt or dnf. Its prefix must be the folder
+      # the package puts the app's executable in.
+      - name: Check the installed-by-package marker in the packages
+        run: |
+          set -euo pipefail
+          marker=usr/share/drivine-studio/installed-by-package
+          check() { # <package> <manager> <the marker> <the package's files, without a leading slash>
+            for line in "manager=$2" package=drivine-studio setup=https://packages.liberation-data.com; do
+              grep -qxF "$line" <<< "$3" || { echo "::error::the $1's marker has no line $line"; exit 1; }
+            done
+            prefix=$(sed -n 's/^prefix=//p' <<< "$3")
+            grep -qxF "${prefix#/}/drivine-studio" <<< "$4" \
+              || { echo "::error::the $1's marker says prefix=$prefix, but the package has no $prefix/drivine-studio"; exit 1; }
+            echo "The $1 carries the marker: $2, $prefix."
+          }
+          check .deb apt "$(dpkg-deb --fsys-tarfile dist/*.deb | tar -xO "./$marker")" \
+            "$(dpkg-deb --fsys-tarfile dist/*.deb | tar -t | sed 's|^\./||')"
+          check .rpm dnf "$(rpm2cpio dist/*.rpm | cpio -i --to-stdout --quiet "./$marker")" \
+            "$(rpm -qlp dist/*.rpm 2>/dev/null | sed 's|^/||')"
+
       # Start the packaged app under a virtual display and wait for the studio's
       # server to answer. We run the unpacked build — the same binary that goes
       # into the .deb and .rpm — with --no-sandbox, because Chromium's SUID

@@ -119,6 +119,16 @@
       "maintainer": "Jasper Blues <jasper@liberation-data.com>",
       "syncDesktopName": true
     },
+    "deb": {
+      "fpm": [
+        "build/linux/installed-by-package.deb=/usr/share/drivine-studio/installed-by-package"
+      ]
+    },
+    "rpm": {
+      "fpm": [
+        "build/linux/installed-by-package.rpm=/usr/share/drivine-studio/installed-by-package"
+      ]
+    },
     "files": [
       ".next/standalone/**/*",
       ".next/static/**/*",
