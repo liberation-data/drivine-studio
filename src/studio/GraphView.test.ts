@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphNode } from './api'
-import { captionOf, colourOf, iconLabelOf, pack } from './GraphView'
+import { captionOf, colourOf, iconLabelOf, OPEN_ZOOM_IN, opening, pack } from './GraphView'
 
 const node = (properties: Record<string, unknown>): GraphNode =>
   ({ id: '1', fragment: 'Person', labels: ['Person'], properties, aggregates: {} })
@@ -69,5 +69,25 @@ describe('pack', () => {
     const [one] = pack([{ width: 50, height: 50 }], 1, 10)
     expect(one!.y).toBe(0)
     expect(one!.x).toBeGreaterThanOrEqual(0)
+  })
+})
+
+describe('opening', () => {
+  it('opens a large graph nearer than the zoom that frames it, so its outermost nodes may sit past the edge', () => {
+    expect(opening(0.2).zoom).toBeCloseTo(0.2 * OPEN_ZOOM_IN)
+  })
+
+  it('opens a handful of nodes no nearer than full size, however small they frame', () => {
+    expect(opening(2.5).zoom).toBe(1)
+    expect(opening(0.9).zoom).toBe(1)
+  })
+
+  it('lets the view out to half the framed zoom, from the whole graph, not from the nearer zoom it opens at', () => {
+    expect(opening(0.2).minZoom).toBeCloseTo(0.1)
+    expect(opening(2.5).minZoom).toBeCloseTo(0.5)
+  })
+
+  it('never lets a huge graph out past the furthest zoom any graph is drawn at', () => {
+    expect(opening(0.01).minZoom).toBe(0.02)
   })
 })
