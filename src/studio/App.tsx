@@ -22,7 +22,7 @@ import { listQueries, QUERY_DRAG } from './savedQueries'
 import type { QueryDrag } from './savedQueries'
 import { connectionChoices, connectionInUse, lampOf } from './connectionMenu'
 import { ALLOWS_WRITES, listConnections, openFile, writeRefusal } from './database'
-import { fileTaker, openedNotice } from './handedFiles'
+import { fileOpener, fileTaker } from './handedFiles'
 import type { StudioConnection } from './database'
 import { inCatalog, nextSubject } from './model'
 import { cliItem, nativeMenuBar, nativeMenus, onMac, useNativeMenus } from './nativeMenu'
@@ -313,24 +313,17 @@ function HandedFiles({ takeFiles, reloadConnections, chooseConnection, openInCyp
 }) {
   const toast = useToast()
   useEffect(() => {
-    const open = (path: string) =>
-      openFile(path).then(
-        opened => {
-          reloadConnections()
-          chooseConnection(opened.connection.id)
-          openInCypher(WHOLE_GRAPH, '', undefined, opened.connection.id)
-          toast.show({ message: openedNotice(opened), tone: 'ok', duration: 10000 })
-        },
-        // Longer than the opened toast: it says what to do instead.
-        (e: unknown) => void toast.show({ message: e instanceof Error ? e.message : String(e), tone: 'bad', duration: 20000 }),
-      )
+    const open = fileOpener(openFile, opened => {
+      reloadConnections()
+      chooseConnection(opened.connection.id)
+      openInCypher(WHOLE_GRAPH, '', undefined, opened.connection.id)
+    }, toast.show)
     const take = fileTaker(takeFiles, open)
     void take()
     return native?.onFilesWaiting?.(() => void take())
   }, [takeFiles, reloadConnections, chooseConnection, openInCypher, toast])
   return null
 }
-
 
 export function App() {
   const [catalog, setCatalog] = useState<Catalog | null>(null)
@@ -588,8 +581,8 @@ export function App() {
           {!nativeBar && <MenuBar menus={shownMenus} status={status} leading={<span className="studio-mark" role="img" aria-label="Drivine" />} />}
           {/* In the desktop app on a Mac, where the window has no title bar: room for its traffic lights, to drag it by. */}
           {onMac(native) && <div className="studio-window-bar" aria-hidden="true" />}
-          {/* There before what it says, as a screen reader reads out only what changes in one it knows: of the page's graph. */}
           {native?.takeFiles && <HandedFiles takeFiles={native.takeFiles} reloadConnections={reloadConnections} chooseConnection={chooseConnection} openInCypher={openInCypher} />}
+          {/* There before what it says, as a screen reader reads out only what changes in one it knows: of the page's graph. */}
           {page() && (
             <div className={notice ? 'studio-notice' : undefined} role="status">
               {notice && <>{notice} <Button onClick={() => setNotice(null)}>OK</Button></>}

@@ -1,3 +1,4 @@
+import type { ToastInput } from '@liberation-data/desk/react'
 import type { PendingCypher } from './App'
 import type { OpenedFile } from './database'
 import { listed } from './docker'
@@ -19,6 +20,25 @@ export function openedNotice({ connection, graph, others, reused, missing }: Ope
   const has = missing ? 'It has' : 'It also has'
   const rest = others.length === 0 ? '' : ` ${has} ${others.length === 1 ? 'the graph' : 'the graphs'} ${listed(others.map(named))}: choose ${others.length === 1 ? 'it' : 'one'} in Connections to see it.`
   return `Opened ${file}${reads}${on}, showing ${shows}.${rest}`
+}
+
+/**
+ * Opens a file handed to the app (#236), has it shown, and says so in a toast: one that covers no window's title bar
+ * and goes on its own. Or says why it couldn't be opened, for longer, as that says what to do instead.
+ */
+export function fileOpener(
+  openFile: (path: string) => Promise<OpenedFile>,
+  shown: (opened: OpenedFile) => void,
+  show: (toast: ToastInput) => unknown,
+): (path: string) => Promise<void> {
+  return path =>
+    openFile(path).then(
+      opened => {
+        shown(opened)
+        show({ message: openedNotice(opened), tone: 'ok', duration: 10000 })
+      },
+      (e: unknown) => void show({ message: e instanceof Error ? e.message : String(e), tone: 'bad', duration: 20000 }),
+    )
 }
 
 /**

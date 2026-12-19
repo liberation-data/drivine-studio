@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StudioConnection } from './database'
-import { fileTaker, openedNotice, waitsForConnection } from './handedFiles'
+import { fileOpener, fileTaker, openedNotice, waitsForConnection } from './handedFiles'
 
 const connection: StudioConnection = { id: 'c', name: 'store.db', type: 'SQLITE', host: '', database: '/data/app/store.db', graph: 'audit', hasPassword: false, source: 'studio' }
 
@@ -40,6 +40,30 @@ describe('openedNotice where a reused connection reads a graph the file lacks (#
     expect(openedNotice({ connection: { ...connection, graph: 'gone' }, graph: 'gone', others: ['audit'], reused: true, missing: true })).toBe(
       'Opened store.db read-only, showing the graph “gone”, which store.db doesn\'t have. It has the graph “audit”: choose it in Connections to see it.',
     )
+  })
+})
+
+describe('fileOpener (#236)', () => {
+  it('has an opened file shown, then says so in a toast that goes on its own', async () => {
+    const opened = { connection, graph: 'audit', others: [], reused: false, missing: false }
+    const done: string[] = []
+    const toasts: unknown[] = []
+    await fileOpener(() => Promise.resolve(opened), o => void done.push(o.graph), t => toasts.push(t))('/data/store.db')
+    expect(done).toEqual(['audit'])
+    expect(toasts).toEqual([{ message: 'Opened store.db read-only, showing its graph “audit”.', tone: 'ok', duration: 10000 }])
+  })
+
+  it('says why a file was refused, for longer, and shows nothing', async () => {
+    const done: unknown[] = []
+    const toasts: unknown[] = []
+    const refused = fileOpener(() => Promise.reject(new Error('Didn\'t open x.db: there is no file there.')), o => done.push(o), t => toasts.push(t))
+    await refused('/x.db')
+    await fileOpener(() => Promise.reject('offline'), o => done.push(o), t => toasts.push(t))('/y.db')
+    expect(done).toEqual([])
+    expect(toasts).toEqual([
+      { message: 'Didn\'t open x.db: there is no file there.', tone: 'bad', duration: 20000 },
+      { message: 'offline', tone: 'bad', duration: 20000 },
+    ])
   })
 })
 
