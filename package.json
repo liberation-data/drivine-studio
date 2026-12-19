@@ -126,6 +126,8 @@
     },
     "rpm": {
       "fpm": [
+        "--rpm-rpmbuild-define",
+        "_build_id_links none",
         "build/linux/installed-by-package.rpm=/usr/share/drivine-studio/installed-by-package"
       ]
     },
