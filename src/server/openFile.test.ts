@@ -48,7 +48,7 @@ describe('graphsIn', () => {
   it('refuses a file that isn\'t SQLite, and leaves it as it was', async () => {
     const path = join(home, 'notes.db')
     await writeFile(path, 'not a database, only some text that is long enough to have a header')
-    await expect(graphsIn(path)).rejects.toThrow(/^Didn't open notes\.db: the studio can't read it as a SQLite file\./)
+    await expect(graphsIn(path)).rejects.toThrow(/^Didn't open notes\.db: Studio can't read it as a SQLite file\. Check that it is a SQLite database you can read\.$/)
     expect(await readFile(path, 'utf8')).toBe('not a database, only some text that is long enough to have a header')
   })
 })

@@ -38,7 +38,9 @@ export async function graphsIn(path: string): Promise<string[]> {
       db.close()
     }
   } catch (e) {
-    throw new ConnectionError(`Didn't open ${basename(path)}: the studio can't read it as a SQLite file. Check that it is a SQLite database you may read. (${e instanceof Error ? e.message : String(e)})`)
+    // SQLite's own words go to the app's log, which the server's output is written to, not on the end of the sentence.
+    console.warn(`[open-file] ${path}: ${e instanceof Error ? e.message : String(e)}`)
+    throw new ConnectionError(`Didn't open ${basename(path)}: Studio can't read it as a SQLite file. Check that it is a SQLite database you can read.`)
   }
   const names = new Set(tables)
   return tables
