@@ -67,7 +67,7 @@ const realFile = async (path: string): Promise<{ real: string; file: string } | 
 
 /**
  * Opens the SQLite file at `path` (absolute, as the desktop app resolves it): on the connection already pointing at it,
- * the same file by its real path, or on one added for it. A file with no Drivine graph in it is refused, saying so,
+ * the same file by any path to it, or on one added for it. A file with no Drivine graph in it is refused, saying so,
  * rather than opened on an empty canvas.
  */
 export async function openFile(path: unknown): Promise<OpenedFile> {

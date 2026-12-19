@@ -463,6 +463,8 @@ app.on('activate', () => {
 });
 
 app.on('before-quit', () => {
+  // No window is made from here on, for a file handed over or the Dock clicked while quitting: its server is going.
+  serverReady = false;
   if (serverProcess) {
     log('[Electron] Stopping the studio server');
     serverProcess.kill();
