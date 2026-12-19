@@ -4,11 +4,11 @@
   "desktopName": "drivine-studio.desktop",
   "version": "0.6.0",
   "drivineCli": {
-    "version": "11.0.0",
+    "version": "12.0.0",
     "sha256": {
-      "drivine-macos-arm64.zip": "f5f7926791edc8795481e986498e44a37a20064c2b56c83c7f12688076b535d4",
-      "drivine-linux-x64.tar.gz": "6e2c9f74878f49adc5daa254938c7971c2abe7e89cb1c564850e2c6f0bf09216",
-      "drivine-linux-arm64.tar.gz": "6154d0bec98fe322bb059dd79bdb88de40aa35f5c86dd8598a12321c2c2dcd88"
+      "drivine-macos-arm64.zip": "dcb5c0b19651fb967ffcde343ae682a82f45481b7e0686ba2bdef43af029ff07",
+      "drivine-linux-x64.tar.gz": "cdaf754697ef476889b278cfaf7e931f6cebadb71d5c2727e674bbacc8fc36fe",
+      "drivine-linux-arm64.tar.gz": "18780860a585e96541e4c97f71b72efcca05cdd0d56e9e9c5d7aec4639494103"
     }
   },
   "main": "main.cjs",
