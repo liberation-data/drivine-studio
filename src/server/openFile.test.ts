@@ -103,10 +103,10 @@ describe('openFile', () => {
 })
 
 describe('POST /api/connections/open-file', () => {
-  const request = (body: unknown) =>
+  const request = (body: unknown, headers: Record<string, string> = {}) =>
     new Request('http://localhost:5187/api/connections/open-file', {
       method: 'POST',
-      headers: { host: 'localhost:5187', 'content-type': 'application/json' },
+      headers: { host: 'localhost:5187', 'content-type': 'application/json', ...headers },
       body: JSON.stringify(body),
     })
 
@@ -121,6 +121,12 @@ describe('POST /api/connections/open-file', () => {
     const response = await POST(request({ path: sqliteFile('plain.db', []) }))
     expect(response.status).toBe(400)
     expect(((await response.json()) as { error: string }).error).toMatch(/^plain\.db isn't a Drivine graph/)
+  })
+
+  it('opens nothing for a page of another site', async () => {
+    const response = await POST(request({ path: sqliteFile('store.db', ['drivine']) }, { origin: 'https://example.com' }))
+    expect(response.status).toBe(403)
+    expect(await listConnections()).toEqual([])
   })
 
   it('opens nothing where the studio is hosted', async () => {

@@ -57,13 +57,17 @@ function handFile(file) {
 if (app.hasSingleInstanceLock()) handFile(fileToOpen(process.argv, { cwd: process.cwd(), packaged: app.isPackaged }));
 
 app.on('second-instance', (_event, argv, workingDirectory) => {
+  // A second `drivine-studio store.db` hands its file to this one, relative to where it was typed.
+  const file = fileToOpen(argv, { cwd: workingDirectory, packaged: app.isPackaged });
   const win = BrowserWindow.getAllWindows()[0];
   if (win) {
     if (win.isMinimized()) win.restore();
     win.focus();
+  } else if (file && serverReady) {
+    // On a Mac the app runs on with its window closed: a file handed to it gets a window, whose page takes it.
+    createWindow();
   }
-  // A second `drivine-studio store.db` hands its file to this one, relative to where it was typed.
-  handFile(fileToOpen(argv, { cwd: workingDirectory, packaged: app.isPackaged }));
+  handFile(file);
 });
 
 ipcMain.handle('studio:take-files', event => (ownPage(event.senderFrame?.url, URL) ? filesWaiting.splice(0) : []));
