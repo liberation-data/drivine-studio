@@ -5,8 +5,8 @@ import { parametersOf } from './results'
 
 /*
  * The SQL a statement compiles to, shown beside the editor as it is typed: compiled again once typing pauses, nothing
- * run. It asks only the compiler, through the same request the results' SQL tab makes, so a page answers it in its
- * Worker and a server on its own; neither runs anything for it.
+ * run. It asks only the compiler, through a compile request, so a page answers it in its Worker and a server on its
+ * own; neither runs anything for it.
  */
 
 /** How long typing pauses before what is typed is compiled. */

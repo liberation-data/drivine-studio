@@ -198,3 +198,19 @@ export function uncrowded(
   }
   return kept
 }
+
+interface Point { readonly x: number; readonly y: number; readonly z: number }
+
+/** The nearest a fit brings the camera to what it looks at, as the view's opening on a node keeps it: a few nodes stay small. */
+export const NEAREST_3D = 60
+
+/**
+ * Where the camera goes to be `factor` times nearer what it looks at, along the same line, but no nearer than
+ * `nearest`, unless it was nearer already, when it stays put.
+ */
+export function nearer(target: Point, at: Point, factor: number, nearest = NEAREST_3D): Point {
+  const distance = Math.hypot(at.x - target.x, at.y - target.y, at.z - target.z)
+  if (distance === 0) return { x: at.x, y: at.y, z: at.z }
+  const keep = Math.max(distance / factor, Math.min(distance, nearest)) / distance
+  return { x: target.x + (at.x - target.x) * keep, y: target.y + (at.y - target.y) * keep, z: target.z + (at.z - target.z) * keep }
+}

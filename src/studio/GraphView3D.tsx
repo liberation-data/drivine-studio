@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ForceGraph3DInstance } from '3d-force-graph'
 import type * as Three from 'three'
 import type { GraphEdge, GraphNode, Result } from './api'
-import { captionOf, colourOf, iconLabelOf } from './GraphView'
+import { captionOf, colourOf, FIT_MARGIN, iconLabelOf, OPEN_ZOOM_IN } from './GraphView'
 import type { Selection } from './GraphView'
-import { clip, degrees, edgeLit, hubOf, keyAction, legendOf, litOf, namePriority, shownOf, toggled, uncrowded } from './graph3d'
+import { clip, degrees, edgeLit, hubOf, keyAction, legendOf, litOf, namePriority, nearer, shownOf, toggled, uncrowded } from './graph3d'
 import type { NameBox } from './graph3d'
 import { redrawOf } from './connect'
 import { Swatch } from './IconPicker'
@@ -390,10 +390,19 @@ export function GraphView3D({ graph, fragments, onSelect }: Props) {
 
       // With no height yet there is nothing to fit to: three-forcegraph would put the camera at NaN.
       const fit = () => {
-        if (element.clientHeight === 0) return
+        // Nor with no nodes, where a fit moves nothing and the camera would only be brought nearer.
+        if (element.clientHeight === 0 || !g.graphData().nodes.length) return
         flyingUntil = performance.now() + FLY_MS
         touched()
-        g.zoomToFit(FLY_MS, 40)
+        // Where a fit puts the camera, worked out in place, then flown to from here, a little nearer: the graph opens
+        // as the 2D view does, the outermost nodes just past the edge.
+        const from = { ...camera().position }
+        const looking = { ...controls.target }
+        g.zoomToFit(0, FIT_MARGIN)
+        const centre = { ...controls.target }
+        const to = nearer(centre, camera().position, OPEN_ZOOM_IN)
+        g.cameraPosition(from, looking, 0)
+        g.cameraPosition(to, centre, FLY_MS)
       }
       const flyTo = (n: Node3D) => {
         const { x = 0, y = 0, z = 0 } = n

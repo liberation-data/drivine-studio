@@ -100,6 +100,26 @@ const LIVE_UP_TO = 300
 const ZOOM_OUT = 0.5
 /** The furthest out any graph is drawn, however large. */
 const FURTHEST = 0.02
+/**
+ * How a graph opens, in 2D and 3D alike: framed with this margin, in pixels, then brought this much nearer, so captions
+ * can be read. The outermost nodes may sit just past the edge; zooming out shows them.
+ */
+export const FIT_MARGIN = 16
+/** How much nearer than the zoom that frames it a graph opens, in 2D and 3D alike: see FIT_MARGIN. */
+export const OPEN_ZOOM_IN = 1.3
+/** The nearest a graph opens: a handful of nodes is not blown up to fill the window, names and all. */
+const NEAREST = 1
+
+/**
+ * The zoom a graph opens at, from the zoom that frames it whole, and the furthest out it may then go: out to where the
+ * whole graph fills a fraction of the view, measured from the framed zoom rather than the nearer one it opens at.
+ */
+export function opening(framed: number): { zoom: number; minZoom: number } {
+  return {
+    zoom: Math.min(framed * OPEN_ZOOM_IN, NEAREST),
+    minZoom: Math.max(FURTHEST, Math.min(framed, NEAREST) * ZOOM_OUT),
+  }
+}
 /** How long the graph keeps moving after a node is let go of. */
 const SETTLE_MS = 1500
 
@@ -356,14 +376,11 @@ export function GraphView({ graph, live, fragments, onSelect }: Props) {
     const frame = () => {
       // However large the graph, it can be framed whole: the limit is set again from the zoom that frames it.
       core.minZoom(FURTHEST)
-      core.fit(undefined, 40)
-      // A handful of nodes would otherwise be blown up to fill the window, names and all.
-      if (core.zoom() > 1) {
-        core.zoom(1)
-        core.center()
-      }
-      // Out to where the whole graph fills a fraction of the view and no further, rather than to a speck.
-      core.minZoom(Math.max(FURTHEST, core.zoom() * ZOOM_OUT))
+      core.fit(undefined, FIT_MARGIN)
+      const { zoom, minZoom } = opening(core.zoom())
+      core.zoom(zoom)
+      core.center()
+      core.minZoom(minZoom)
     }
     const cose = () =>
       core.layout({ name: 'cose', animate: false, randomize: true, nodeDimensionsIncludeLabels: true, padding: 40, nodeRepulsion: () => 12000, idealEdgeLength: () => 150 }).run()
