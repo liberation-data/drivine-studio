@@ -153,8 +153,8 @@ jobs:
           find "$APP/Contents/Resources/app" -name '*.node' -exec file {} + | sed "s|$APP/Contents/Resources/app/||"
           ELECTRON_RUN_AS_NODE=1 "$APP/Contents/MacOS/Drivine Studio" scripts/check-native-modules.cjs "$modules" node_modules
 
-      # Open With (#236): the app offers to open SQLite files, as a viewer and an alternate, so it is never made their
-      # default app by being installed. main.cjs takes them by open-file.
+      # Open With (#236): the app offers to open SQLite files, as a viewer and an alternate, so installing it changes no
+      # file's app, and with a document icon macOS draws, not the app's own. main.cjs takes them by open-file.
       - name: Check the app opens SQLite files as an alternate
         run: |
           set -euo pipefail
@@ -166,6 +166,7 @@ jobs:
             const sqlite = types.find(t => (t.CFBundleTypeExtensions ?? []).includes("db"))
             const ok = sqlite && ["db", "sqlite", "sqlite3"].every(e => sqlite.CFBundleTypeExtensions.includes(e))
               && sqlite.LSHandlerRank === "Alternate" && sqlite.CFBundleTypeRole === "Viewer"
+              && sqlite.CFBundleTypeIconSystemGenerated === 1 && sqlite.CFBundleTypeIconFile === undefined
             if (!ok) { console.log("::error::the app does not offer SQLite files as an alternate viewer"); process.exit(1) }
           ' "$types"
 

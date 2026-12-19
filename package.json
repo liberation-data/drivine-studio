@@ -101,18 +101,21 @@
         "dmg",
         "zip"
       ],
-      "fileAssociations": [
-        {
-          "ext": [
-            "db",
-            "sqlite",
-            "sqlite3"
-          ],
-          "name": "SQLite database",
-          "role": "Viewer",
-          "rank": "Alternate"
-        }
-      ]
+      "extendInfo": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "SQLite database",
+            "CFBundleTypeExtensions": [
+              "db",
+              "sqlite",
+              "sqlite3"
+            ],
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "CFBundleTypeIconSystemGenerated": 1
+          }
+        ]
+      }
     },
     "win": {
       "target": [
