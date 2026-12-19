@@ -4,7 +4,7 @@ const { app, BrowserWindow, Menu, Tray, clipboard, dialog, ipcMain, nativeImage,
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { answers, guardWindow, ownPage, waitForServer } = require('./server-start.cjs');
+const { answers, guardWindow, ownPage, pickerParent, waitForServer } = require('./server-start.cjs');
 const cli = require('./drivine-command.cjs');
 const { menuTemplate, offMacKey, rebuildsBar, runKey, showsSublabels, studioItems: templateOf, whileClosed } = require('./native-menus.cjs');
 
@@ -233,18 +233,28 @@ ipcMain.on('studio:theme', (event, theme) => {
   nativeTheme.themeSource = theme;
 });
 
+/**
+ * The system's picker, over the window except on Linux (pickerParent, #237): the path chosen, or null. Logged when asked
+ * and when answered, so a picker that never answers shows in the log.
+ */
+async function pick(win, options) {
+  log('[Electron] Picker asked:', options.title);
+  const chosen = await dialog.showOpenDialog(...pickerParent(win), options);
+  log('[Electron] Picker answered:', options.title, chosen.canceled ? '(cancelled)' : '(chosen)');
+  return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+}
+
 // The system's folder picker, for the page to link a project by choosing it: the path chosen, or null. Only for the
 // studio's own page; it is the person's choice, made in the system's own dialog, so nothing is read without it.
 ipcMain.handle('studio:pick-folder', async event => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || !ownPage(event.senderFrame?.url, URL)) return null;
-  const chosen = await dialog.showOpenDialog(win, {
+  return pick(win, {
     title: 'Link a Project',
     message: 'Choose a project that uses Drivine: the studio reads the model files under it.',
     buttonLabel: 'Link',
     properties: ['openDirectory'],
   });
-  return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
 });
 
 // The system's file picker, for the page to point a SQLite connection at its file: the path chosen, or null. As the
@@ -252,13 +262,12 @@ ipcMain.handle('studio:pick-folder', async event => {
 ipcMain.handle('studio:pick-file', async event => {
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || !ownPage(event.senderFrame?.url, URL)) return null;
-  const chosen = await dialog.showOpenDialog(win, {
+  return pick(win, {
     title: 'Choose a SQLite File',
     message: 'Choose the SQLite file an application using Drivine keeps its graph in.',
     buttonLabel: 'Choose',
     properties: ['openFile'],
   });
-  return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
 });
 
 /*

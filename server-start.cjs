@@ -64,4 +64,15 @@ function guardWindow(contents, studio, openExternal) {
   });
 }
 
-module.exports = { answers, guardWindow, ownPage, waitForServer };
+/**
+ * What dialog.showOpenDialog is given before its options: the window the picker belongs to, except on Linux, where it
+ * belongs to none (#237). Electron takes no input in a dialog's window until the dialog answers, and on Linux the picker
+ * is the desktop portal's, drawn by another process. A portal that never shows it, or never answers, left Studio's
+ * window taking no clicks until the app was restarted, though its page was fine. Owned by no window, a lost picker
+ * leaves the window working, and Choose… asks for another.
+ */
+function pickerParent(win, platform = process.platform) {
+  return platform === 'linux' ? [] : [win];
+}
+
+module.exports = { answers, guardWindow, ownPage, pickerParent, waitForServer };
