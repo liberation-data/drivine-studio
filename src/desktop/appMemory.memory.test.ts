@@ -35,6 +35,9 @@ const APP = resolve(__dirname, '../..', process.env.MEMORY_APP ?? 'dist/linux-un
 const BUDGETS = resolve(__dirname, '../../memory-budget.json')
 const THERE = process.platform === 'linux' && existsSync(APP)
 const SLOW = 180_000
+// The session's waits in turn: the launch and the toast (120 s each), the icon model (150 s), then the measurement. Its
+// own timeout is above their sum, so a model that can't be fetched fails with modelLoaded's message, not a timeout.
+const SESSION = 420_000
 
 if (!THERE && process.env.CI) throw new Error(`appMemory: ${APP} is not there, or this is not Linux: did the packaging fail?`)
 if (!THERE) console.warn(`appMemory: skipped, ${APP} is not there or this is not Linux: npm run package:linux first`)
@@ -123,6 +126,8 @@ async function modelLoaded(port: number): Promise<void> {
   while (Date.now() < until) {
     const answer = await fetch(`http://localhost:${port}/api/icons/explain`, {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ labels: ['Spaceship'], picks: 1 }),
+      // The first answer waits on the download: one that stalls is given up at the deadline, not waited on past it.
+      signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
     }).then(r => (r.ok ? (r.json() as Promise<Record<string, { picks: unknown[] }>>) : undefined), () => undefined)
     if (answer?.Spaceship?.picks.length) return
     await pause(2000)
@@ -152,5 +157,5 @@ describe.skipIf(!THERE)('the desktop app\'s memory', () => {
     await pause(10_000)
     expect(await measured('session', app)).toBe(true)
     await app.close()
-  }, SLOW)
+  }, SESSION)
 })
