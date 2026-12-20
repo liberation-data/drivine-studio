@@ -14,8 +14,10 @@ import { SAMPLE } from '../page/sample'
 
 /*
  * The desktop app's memory, as Desk measures every Desk app's (@liberation-data/desk/memory): the PSS of Electron's
- * main process and every process Chromium started for it, the studio's server (a utility process) and its icon model
- * among them. Held to the budgets in memory-budget.json, in MiB:
+ * main process and every process Chromium started for it, and the studio's server with its icon model. The server is a
+ * utility process, but Next names it `next-server` once it starts, so Desk finds no `--type` and counts it as a program
+ * the app started: counted here all the same (withStarted), as it is the studio's own. Held to the budgets in
+ * memory-budget.json, in MiB:
  *
  * - idle: the app started, its window drawn, nothing opened.
  * - session: the app started on a SQLite file of a few films (as `drivine-studio films.db` opens one), so the Cypher
@@ -80,13 +82,13 @@ async function measured(phase: 'idle' | 'session', app: ElectronApplication) {
   if (pid === undefined) throw new Error('appMemory: the app has no process id')
   const memory = await settledAppMemory(pid, { readFile, readdir }, { sleep: pause })
   const budget = budgets[phase]
-  const verdict = budget === null ? undefined : checkMemoryBudget(phase, memory, budget)
+  const verdict = budget === null ? undefined : checkMemoryBudget(phase, memory, budget, { withStarted: true })
   const byKind = new Map<string, number>()
   for (const it of memory.processes) byKind.set(it.kind, (byKind.get(it.kind) ?? 0) + it.pssKiB / 1024)
   const kinds = [...byKind].map(([kind, mib]) => `${kind} ${mib.toFixed(1)}`).join(', ')
   const line = verdict?.line
-    ?? `${phase}: ${memory.totalMiB.toFixed(1)} MiB PSS (${kinds}), no budget yet: record one a little above it in memory-budget.json; ` +
-      `programs it started: ${memory.started.totalMiB.toFixed(1)} MiB (${memory.started.programs.map(it => `${it.command} ${(it.pssKiB / 1024).toFixed(1)}`).join(', ') || 'none'})`
+    ?? `${phase}: ${(memory.totalMiB + memory.started.totalMiB).toFixed(1)} MiB PSS, no budget yet: record one a little above it in ` +
+      `memory-budget.json (${kinds}; programs it started: ${memory.started.programs.map(it => `${it.command} ${(it.pssKiB / 1024).toFixed(1)}`).join(', ') || 'none'})`
   console.log(line)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`)
   return verdict?.within ?? true
