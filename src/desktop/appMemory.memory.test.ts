@@ -85,7 +85,8 @@ async function measured(phase: 'idle' | 'session', app: ElectronApplication) {
   for (const it of memory.processes) byKind.set(it.kind, (byKind.get(it.kind) ?? 0) + it.pssKiB / 1024)
   const kinds = [...byKind].map(([kind, mib]) => `${kind} ${mib.toFixed(1)}`).join(', ')
   const line = verdict?.line
-    ?? `${phase}: ${memory.totalMiB.toFixed(1)} MiB PSS (${kinds}), no budget yet: record one a little above it in memory-budget.json`
+    ?? `${phase}: ${memory.totalMiB.toFixed(1)} MiB PSS (${kinds}), no budget yet: record one a little above it in memory-budget.json; ` +
+      `programs it started: ${memory.started.totalMiB.toFixed(1)} MiB (${memory.started.programs.map(it => `${it.command} ${(it.pssKiB / 1024).toFixed(1)}`).join(', ') || 'none'})`
   console.log(line)
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`)
   return verdict?.within ?? true
