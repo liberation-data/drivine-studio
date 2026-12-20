@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, appendFileSync, existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { createServer } from 'node:net'
+import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { checkMemoryBudget, settledAppMemory } from '@liberation-data/desk/memory'
@@ -94,6 +95,8 @@ async function films(): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), 'studio-memory-films-'))
   scratch.push(dir)
   const file = join(dir, 'films.db')
+  // The studio makes a graph in a file there is, never the file: an empty one, as an application's first start leaves.
+  new DatabaseSync(file).close()
   const connection: Connection = { id: 'memory-films', name: 'films.db', type: 'SQLITE', host: '', database: file, allowWrites: true, source: 'studio' }
   try {
     await makeGraph(connection)
