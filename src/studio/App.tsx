@@ -1,4 +1,4 @@
-import { addCommandHandler, createDesk, DeskCommands, localLayoutStore, WINDOW_SIZES } from '@liberation-data/desk'
+import { addCommandHandler, createDesk, DeskCommands, formatShortcut, localLayoutStore, WINDOW_SIZES } from '@liberation-data/desk'
 import type { WindowLimits } from '@liberation-data/desk'
 import {
   Button, DeskShell, Desktop, Dock, Led, MenuBar, Split, dockItem, dockSeparator, menuAction, menuCommand, menuHeader, menuSeparator, openAbout,
@@ -430,7 +430,8 @@ export function App() {
         ...(native && !nativeBar ? [
           menuSeparator(),
           ...(native.showLog ? [menuAction('Open Log File', () => native.showLog?.())] : []),
-          ...(native.quit ? [menuAction('Quit Drivine Studio', () => native.quit?.(), { shortcut: 'mod+q' })] : []),
+          // Ctrl+Q is the desktop app's own (main.cjs), as it must quit wherever the keyboard is: shown, so Desk binds none.
+          ...(native.quit ? [menuAction('Quit Drivine Studio', () => native.quit?.(), { detail: formatShortcut('mod+q') })] : []),
         ] : []),
         ...(page() ? [
           menuSeparator(),
