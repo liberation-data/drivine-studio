@@ -35,6 +35,8 @@ const APP = resolve(__dirname, '../..', process.env.MEMORY_APP ?? 'dist/linux-un
 const BUDGETS = resolve(__dirname, '../../memory-budget.json')
 const THERE = process.platform === 'linux' && existsSync(APP)
 const SLOW = 180_000
+// The idle test's waits: the launch and the dock (120 s each), the pause, then the measurement: above their sum, as SESSION.
+const IDLE = 300_000
 // The session's waits in turn: the launch and the toast (120 s each), the icon model (150 s), then the measurement. Its
 // own timeout is above their sum, so a model that can't be fetched fails with modelLoaded's message, not a timeout.
 const SESSION = 420_000
@@ -144,7 +146,7 @@ describe.skipIf(!THERE)('the desktop app\'s memory', () => {
     await pause(10_000)
     expect(await measured('idle', app)).toBe(true)
     await app.close()
-  }, SLOW)
+  }, IDLE)
 
   it('holds to its budget after a session: a SQLite file opened, its graph drawn in Cypher with its icons', async () => {
     const file = await films()
