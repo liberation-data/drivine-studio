@@ -6,8 +6,8 @@ name: Memory
 # from /proc), so on Linux only, on this runner: a budget is for the machine it
 # was recorded on.
 #
-# Nightly, by hand, and on a pull request that changes what it measures with or
-# what the budgets are.
+# Nightly, by hand, and on a pull request that changes what it measures with,
+# what the budgets are, or what most often moves them.
 
 on:
   schedule:
@@ -18,6 +18,11 @@ on:
       - .github/workflows/memory.yml
       - memory-budget.json
       - src/desktop/**
+      # What most often moves the app's memory: an Electron, Next or Desk bump, and the app's own start.
+      - package.json
+      - package-lock.json
+      - main.cjs
+      - next.config.ts
 
 permissions:
   contents: read
