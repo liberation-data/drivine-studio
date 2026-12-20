@@ -91,8 +91,9 @@ export type Embed = (text: string) => Promise<number[]>
 export const RETRY = 60_000
 
 /**
- * The model, loaded once, on first use: downloaded then, to the studio's home, and read from there after. Null when it
- * can't be had, as offline before it ever was: labels then get the common words' icons alone, until RETRY has passed.
+ * The model, loaded once, on first use or as the Cypher window opens (/api/icons/warm, #83): downloaded then, to the
+ * studio's home, and read from there after. Null when it can't be had, as offline before it ever was: labels then get
+ * the common words' icons alone, until RETRY has passed.
  * On globalThis, as Next may give each route its own copy of this module.
  */
 const shared = globalThis as typeof globalThis & { drivineStudioEmbed?: { model: Promise<Embed | null>; failed?: number } }

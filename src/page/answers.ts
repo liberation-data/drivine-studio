@@ -197,6 +197,8 @@ export function pageAnswers(graph: PageGraph, kept: Kept, icons: Icons, model: (
       })
       return Response.json(await iconOf(label, file()))
     },
+    // The page loads its model once the studio is drawn (main.tsx): there is nothing more to start as Cypher opens.
+    'POST /api/icons/warm': () => new Response(null, { status: 204 }),
     'GET /api/icons/catalog': async () => Response.json(await icons.catalog()),
     'POST /api/icons/explain': async (asked: unknown) => {
       const labels = labelsOf(asked)

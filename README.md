@@ -65,8 +65,9 @@ a click. Your own common words and icons taken only by name are kept in `icons.j
 `{ labels, words, onlyByName }`; the built-in lists are shown beside them, and are changed only in the studio's code.
 Try a Label shows what a label you type would get, and why, with the model's nearest icons and how near each is.
 
-The model is downloaded once, the first time a label needs it, to `models` in the studio's home; offline before then,
-labels get their chosen and common-word icons alone, and the download is tried again a minute later. The icons' own
+The model is downloaded once, to `models` in the studio's home, and starts loading as the Cypher window opens, so it
+is ready by the time a statement's labels need it; offline before then, labels get their chosen and common-word icons
+alone, and the download is tried again a minute later. The icons' own
 vectors are in the repository, made by `npm run icon-vectors` after an upgrade of Lucide or the model.
 `npm run test:icons` runs the model over sixty labels with the icons that would be right for them, and fails on a wrong
 icon, or on fewer right than before: run it after a change to the model, the common words or the icons taken only by

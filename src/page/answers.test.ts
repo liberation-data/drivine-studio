@@ -12,6 +12,7 @@ import * as iconsRoute from '../app/api/icons/route'
 import * as listsRoute from '../app/api/icons/lists/route'
 import * as explainRoute from '../app/api/icons/explain/route'
 import * as iconCatalogRoute from '../app/api/icons/catalog/route'
+import * as warmRoute from '../app/api/icons/warm/route'
 import * as modelsRoute from '../app/api/models/route'
 import * as modelFilesRoute from '../app/api/models/files/route'
 import * as queriesRoute from '../app/api/queries/route'
@@ -63,7 +64,7 @@ async function server(method: string, path: string, body?: string): Promise<Resp
     [/^\/api\/cypher$/, cypherRoute, () => ({})], [/^\/api\/cypher\/connect$/, connectRoute, () => ({})], [/^\/api\/cypher\/sql$/, sqlRoute, () => ({})], [/^\/api\/cypher\/sql\/compare$/, compareRoute, () => ({})], [/^\/api\/schema$/, schemaRoute, () => ({})],
     [/^\/api\/catalog$/, catalogRoute, () => ({})], [/^\/api\/models$/, modelsRoute, () => ({})], [/^\/api\/models\/files$/, modelFilesRoute, () => ({})],
     [/^\/api\/icons$/, iconsRoute, () => ({})], [/^\/api\/icons\/lists$/, listsRoute, () => ({})], [/^\/api\/icons\/explain$/, explainRoute, () => ({})],
-    [/^\/api\/icons\/catalog$/, iconCatalogRoute, () => ({})], [/^\/api\/icons\/svg\/([^/]+)$/, svgRoute, m => ({ name: decodeURIComponent(m[1]!) })],
+    [/^\/api\/icons\/catalog$/, iconCatalogRoute, () => ({})], [/^\/api\/icons\/warm$/, warmRoute, () => ({})], [/^\/api\/icons\/svg\/([^/]+)$/, svgRoute, m => ({ name: decodeURIComponent(m[1]!) })],
     [/^\/api\/queries$/, queriesRoute, () => ({})], [/^\/api\/queries\/folders$/, foldersRoute, () => ({})],
     [/^\/api\/queries\/(.+)$/, queryRoute, m => ({ id: m[1]!.split('/').map(decodeURIComponent) })],
   ]
@@ -77,7 +78,8 @@ async function server(method: string, path: string, body?: string): Promise<Resp
 }
 /** An answer as the page's callers see it, with what is of the moment left out. */
 const seen = async (r: Response) => {
-  const body = JSON.parse((await r.text()).replace(/"saved":"[^"]*"/g, '"saved":""')) as { queries?: { name: string; id: string }[] } | null
+  // An answer with no body, as a 204's, reads as null.
+  const body = JSON.parse((await r.text() || 'null').replace(/"saved":"[^"]*"/g, '"saved":""')) as { queries?: { name: string; id: string }[] } | null
   // Queries of one name, in different folders, come as the disk gives them.
   if (Array.isArray(body?.queries)) body.queries.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : 1))
   return { ok: r.ok, status: r.status, body }
@@ -105,7 +107,7 @@ const iconSteps = (): [string, string, unknown?][] => {
     ['PUT', '/api/icons/lists', {}], ['PUT', '/api/icons/lists', '"probe"'], ['PUT', '/api/icons/lists', 'null'], ['PUT', '/api/icons/lists', '[]'], ['PUT', '/api/icons/lists', { word: 1 }],
     ['PUT', '/api/icons/lists', { word: '__proto__', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', icon: 'cat' }], ['PUT', '/api/icons/lists', { word: 'constructor', forget: true }], ['PUT', '/api/icons/lists', { word: 'proto', forget: true }],
     ['POST', '/api/icons', 'null'], ['POST', '/api/icons', '[]'], ['POST', '/api/icons/explain', 'null'], ['POST', '/api/icons/explain', { labels, picks: 'x' }], ['POST', '/api/icons/explain', { labels, picks: null }], ['POST', '/api/icons/explain', { labels: ['x'.repeat(10_000)] }],
-    ['PUT', '/api/icons', 'null'], ['PUT', '/api/icons', 'true'], ['PUT', '/api/icons', { label: 'X', icon: 1 }], ['PUT', '/api/icons', { label: 'X', icon: 'cat', forget: 'yes' }], ['PUT', '/api/icons', { label: 'X', icon: 'nope', forget: true }], ['PUT', '/api/icons', { label: '__proto__', forget: true }], ['GET', '/api/icons/lists'], ['GET', '/api/icons/catalog'],
+    ['PUT', '/api/icons', 'null'], ['PUT', '/api/icons', 'true'], ['PUT', '/api/icons', { label: 'X', icon: 1 }], ['PUT', '/api/icons', { label: 'X', icon: 'cat', forget: 'yes' }], ['PUT', '/api/icons', { label: 'X', icon: 'nope', forget: true }], ['PUT', '/api/icons', { label: '__proto__', forget: true }], ['GET', '/api/icons/lists'], ['GET', '/api/icons/catalog'], ['POST', '/api/icons/warm'],
   ]
 }
 
