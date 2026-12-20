@@ -1,0 +1,67 @@
+name: Memory
+
+# The desktop app's memory, held to its budgets (memory-budget.json) by
+# src/desktop/appMemory.memory.test.ts: idle after it starts, and after a
+# session on a SQLite file. Measured as Desk measures every Desk app's (PSS,
+# from /proc), so on Linux only, on this runner: a budget is for the machine it
+# was recorded on.
+#
+# Nightly, by hand, and on a pull request that changes what it measures with,
+# what the budgets are, or what most often moves them.
+
+on:
+  schedule:
+    - cron: '17 18 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/memory.yml
+      - memory-budget.json
+      - src/desktop/**
+      # What most often moves the app's memory: an Electron, Next or Desk bump, and the app's own start.
+      - package.json
+      - package-lock.json
+      - main.cjs
+      - next.config.ts
+
+permissions:
+  contents: read
+
+jobs:
+  memory:
+    name: The app's memory (x64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    concurrency:
+      group: memory-${{ github.ref }}
+      cancel-in-progress: true
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Fetch the drivine command
+        run: node scripts/fetch-cli.mjs linux x64
+
+      # Unpacked only: the same tree the .deb and .rpm are made from (linux-build.yml).
+      - name: Package
+        run: npx electron-builder --linux dir --x64 --publish never
+
+      - name: Measure it
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
+          echo "### Drivine Studio's memory, Linux x64" >> "$GITHUB_STEP_SUMMARY"
+          xvfb-run -a npm run test:memory
