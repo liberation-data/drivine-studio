@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { byLabel, explainIcons, findIcons, onIconsChanged, refound, refoundAll } from './icons'
+import { byLabel, explainIcons, findIcons, onIconsChanged, refound, refoundAll, warmIcons } from './icons'
 import type { LabelIcon } from './icons'
 
 describe('byLabel', () => {
@@ -59,5 +59,27 @@ describe('explainIcons', () => {
     expect(found.Person?.icon).toBe('user')
     expect(found.constructor).toBeUndefined()
     expect(found.toString).toBeUndefined()
+  })
+})
+
+describe('warmIcons', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('asks the server to start loading its model', async () => {
+    const fetch = vi.fn(async () => new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetch)
+    await warmIcons()
+    expect(fetch).toHaveBeenCalledWith('/api/icons/warm', { method: 'POST' })
+  })
+
+  it('changes nothing where the server refuses or can\'t be reached', async () => {
+    vi.stubGlobal('fetch', async () => new Response('{"error":"no"}', { status: 403 }))
+    await expect(warmIcons()).resolves.toBeUndefined()
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    await expect(warmIcons()).resolves.toBeUndefined()
   })
 })

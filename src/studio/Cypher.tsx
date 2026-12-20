@@ -23,6 +23,7 @@ import { connectionsOf, toConnect, waitsToConnect } from './connect'
 import { waitsForConnection } from './handedFiles'
 import type { Connected } from './connect'
 import { useSchema } from './schema'
+import { warmIcons } from './icons'
 
 // CodeMirror, on its own, so the window draws first: until it lands, the plain field it replaces.
 const CypherEditor = lazy(() => import('./CypherEditor'))
@@ -84,6 +85,8 @@ export function Cypher() {
   useEffect(() => remember(STATEMENT, statement), [statement])
   useEffect(() => remember(PARAMETERS, parameters), [parameters])
   useEffect(() => () => inFlight.current?.abort(), [])
+  // The icon model starts loading now, while a statement is written, rather than when its labels first need it (#83).
+  useEffect(() => void warmIcons(), [])
 
   // The editor gives its text as it holds it now, which React may not have drawn yet: see CypherEditor's runCommand.
   const execute = useCallback((given: { statement?: string; parameters?: string } = {}) => {

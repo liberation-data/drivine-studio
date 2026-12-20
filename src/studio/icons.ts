@@ -20,6 +20,13 @@ export const iconsOf = (labels: string[]): Promise<Record<string, LabelIcon>> =>
 export const chooseIcon = (label: string, icon: string | null | undefined): Promise<LabelIcon> =>
   ask(API, json('PUT', icon === undefined ? { label, forget: true } : { label, icon })).then(r => read<LabelIcon>(r))
 
+/**
+ * Has the server start loading its icon model, as the Cypher window opens, so it is ready before a statement's labels
+ * need it (#83). Asked each time the window opens, as the server loads it once and tries again after a load that
+ * failed; a refusal or a server that can't be reached changes nothing, as the labels' icons ask for the model anyway.
+ */
+export const warmIcons = (): Promise<void> => ask(`${API}/warm`, { method: 'POST' }).then(() => undefined, () => undefined)
+
 /** Every icon's name, with the words it is tagged with. */
 export const iconCatalog = (): Promise<Record<string, string[]>> =>
   ask(`${API}/catalog`).then(r => read<Record<string, string[]>>(r))
