@@ -243,7 +243,7 @@ Cypher window.
 
 `npm run build && npm start` serves the standalone build on the same port. `npm test` runs the tests, SQLite's among
 them, since it needs no database running, and `npm run test:db` the ones against Neo4j, FalkorDB, Postgres and Oracle, in Docker, the sample domain's loads among
-them. `npm run build && npm run test:standalone` starts the built server, run on its own and hosted by the `DESK_*`
+them, and New in Docker end to end on each engine it runs, Memgraph too. `npm run build && npm run test:standalone` starts the built server, run on its own and hosted by the `DESK_*`
 variables, and checks it serves as it always has. On Linux, `npm run package:linux && npm run test:memory` starts the
 packaged desktop app and holds its memory, idle and after a session on a SQLite file, to the budgets in
 `memory-budget.json` (nightly, in memory.yml).
