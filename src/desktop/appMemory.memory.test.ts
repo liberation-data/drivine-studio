@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { checkMemoryBudget, settledAppMemory } from '@liberation-data/desk/memory'
 import { _electron as electron } from '@playwright/test'
 import type { ElectronApplication } from '@playwright/test'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
 import { forget, makeGraph, run } from '../server/datasources'
 import type { Connection } from '../server/connections'
 import { SAMPLE } from '../page/sample'
@@ -55,10 +55,12 @@ const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms))
 const scratch: string[] = []
 const apps: ElectronApplication[] = []
 
-afterAll(async () => {
-  await Promise.all(apps.map(app => app.close().catch(() => undefined)))
-  scratch.forEach(dir => rmSync(dir, { recursive: true, force: true }))
-})
+// After each test, not all: the app holds a single-instance lock, so one a failed test left open would take the next
+// test's launch (and its file) and the next test would fail for the wrong reason.
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map(app => app.close().catch(() => undefined)))
+}, SLOW)
+afterAll(() => scratch.forEach(dir => rmSync(dir, { recursive: true, force: true })))
 
 /** The packaged app, started as a person starts it, on the files given, with a home and a port of its own. */
 async function launch(files: readonly string[] = []): Promise<{ app: ElectronApplication; port: number }> {
