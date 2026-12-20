@@ -3,7 +3,7 @@ import { dockerCommand } from '../studio/docker'
 import type { DockerDraft } from '../studio/docker'
 import type { DatabaseType } from '../studio/database'
 import type { Connection } from './connections'
-import { forget, run } from './datasources'
+import { forget, NoGraphError, run } from './datasources'
 import { freePort, start, status, stop } from './docker'
 
 /*
@@ -76,11 +76,18 @@ describe.each(ENGINES)('New in Docker on $type', ({ type, seconds }) => {
 
   it('starts the database, makes what it needs, and answers a write and a read', async () => {
     draft = await draftOf(type)
-    // A container of the studio's left by a run that was stopped: removed, so this one starts from nothing.
+    // The studio's container of this kind, by its one name per kind, removed so this one starts from nothing: one left by
+    // a run that was stopped, or one a person made with New in Docker on this machine, data and all.
     await stop(draft, true)
     await started(draft, seconds)
     expect(await status(draft)).toMatchObject({ docker: { kind: 'ready' }, container: { kind: 'running', ours: true, port: Number(draft.port) } })
     connection = connectionOf(draft)
+    if (type === 'POSTGRES' || type === 'ORACLE') {
+      // Not there until the connection marked madeInDocker makes it.
+      const plain = { ...connection, id: `${connection.id}-plain`, madeInDocker: false }
+      await expect(run(plain, 'MATCH (n) RETURN n')).rejects.toThrow(NoGraphError)
+      await forget(plain.id)
+    }
     await run(connection, "CREATE (:Probe {name: 'studio'})", {}, undefined, WRITES)
     expect(await names(connection)).toEqual([{ kind: 'value', value: 'studio' }])
   }, (seconds + 120) * 1000)
