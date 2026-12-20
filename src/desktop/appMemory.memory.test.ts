@@ -19,7 +19,8 @@ import { SAMPLE } from '../page/sample'
  *
  * - idle: the app started, its window drawn, nothing opened.
  * - session: the app started on a SQLite file of a few films (as `drivine-studio films.db` opens one), so the Cypher
- *   window opens on its whole graph, draws it with the labels' icons, and the icon model is loaded.
+ *   window opens on its whole graph and draws it with the labels' icons; measured once the icon model it started
+ *   loading is loaded, downloaded to the app's home as on a first start.
  *
  *   npm run package:linux && npm run test:memory
  *
@@ -107,6 +108,23 @@ async function films(): Promise<string> {
   return file
 }
 
+/**
+ * Waits for the icon model the Cypher window started loading (#83), downloaded to the app's home on its first use:
+ * until a label no common word names gets the model's picks. So the session's number always holds the model, and never
+ * depends on how fast the download was that night.
+ */
+async function modelLoaded(port: number): Promise<void> {
+  const until = Date.now() + 150_000
+  while (Date.now() < until) {
+    const answer = await fetch(`http://localhost:${port}/api/icons/explain`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ labels: ['Spaceship'], picks: 1 }),
+    }).then(r => (r.ok ? (r.json() as Promise<Record<string, { picks: unknown[] }>>) : undefined), () => undefined)
+    if (answer?.Spaceship?.picks.length) return
+    await pause(2000)
+  }
+  throw new Error('appMemory: the icon model was not loaded within 150 s: is its download reachable from here?')
+}
+
 describe.skipIf(!THERE)('the desktop app\'s memory', () => {
   it('holds to its budget idle, its window drawn and nothing opened', async () => {
     const { app } = await launch()
@@ -120,11 +138,12 @@ describe.skipIf(!THERE)('the desktop app\'s memory', () => {
 
   it('holds to its budget after a session: a SQLite file opened, its graph drawn in Cypher with its icons', async () => {
     const file = await films()
-    const { app } = await launch([file])
+    const { app, port } = await launch([file])
     const window = await app.firstWindow()
     const icons = window.waitForResponse(r => r.url().endsWith('/api/icons') && r.request().method() === 'POST', { timeout: 120_000 })
     await window.locator('.desk-toast-message', { hasText: 'Opened films.db' }).waitFor({ timeout: 120_000 })
     expect((await icons).ok()).toBe(true)
+    await modelLoaded(port)
     await pause(10_000)
     expect(await measured('session', app)).toBe(true)
     await app.close()
