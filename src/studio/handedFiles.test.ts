@@ -6,38 +6,44 @@ const connection: StudioConnection = { id: 'c', name: 'store.db', type: 'SQLITE'
 
 describe('openedNotice (#236)', () => {
   it('says the file, its graph, and that it only reads', () => {
-    expect(openedNotice({ connection, graph: 'audit', others: [], reused: false, missing: false })).toBe('Opened store.db read-only, showing its graph “audit”.')
+    expect(openedNotice({ connection, graph: 'audit', others: [], reused: false, missing: false, inUse: false })).toBe('Opened store.db read-only, showing its graph “audit”.')
   })
 
   it('names the file\'s other graphs, and where to switch', () => {
-    expect(openedNotice({ connection, graph: 'audit', others: ['orders'], reused: false, missing: false })).toBe(
+    expect(openedNotice({ connection, graph: 'audit', others: ['orders'], reused: false, missing: false, inUse: false })).toBe(
       'Opened store.db read-only, showing its graph “audit”. It also has the graph “orders”: choose it in Connections to see it.',
     )
-    expect(openedNotice({ connection, graph: 'audit', others: ['b', 'c', 'd'], reused: false, missing: false })).toBe(
+    expect(openedNotice({ connection, graph: 'audit', others: ['b', 'c', 'd'], reused: false, missing: false, inUse: false })).toBe(
       'Opened store.db read-only, showing its graph “audit”. It also has the graphs “b”, “c” and “d”: choose one in Connections to see it.',
     )
   })
 
   it('names the person\'s own connection where it reused one, and says nothing of reading where it may write', () => {
     const mine = { ...connection, name: 'My store', allowWrites: true }
-    expect(openedNotice({ connection: mine, graph: 'audit', others: [], reused: true, missing: false })).toBe('Opened store.db on your connection My store, showing its graph “audit”.')
+    expect(openedNotice({ connection: mine, graph: 'audit', others: [], reused: true, missing: false, inUse: false })).toBe('Opened store.db on your connection My store, showing its graph “audit”.')
+  })
+
+  it('says a file another application has open is read from a copy and written nothing, even where the connection may write (#251)', () => {
+    expect(openedNotice({ connection: { ...connection, allowWrites: true }, graph: 'audit', others: ['orders'], reused: true, missing: false, inUse: true })).toBe(
+      'Opened store.db, showing its graph “audit”. It also has the graph “orders”: choose it in Connections to see it. Another application has it open, so Studio reads a copy, taken again as the file changes, and writes nothing to it.',
+    )
   })
 
   it('doesn\'t name a reused connection that is named after the file', () => {
-    expect(openedNotice({ connection, graph: 'audit', others: [], reused: true, missing: false })).toBe('Opened store.db read-only, showing its graph “audit”.')
+    expect(openedNotice({ connection, graph: 'audit', others: [], reused: true, missing: false, inUse: false })).toBe('Opened store.db read-only, showing its graph “audit”.')
   })
 })
 
 describe('openedNotice where a reused connection reads a graph the file lacks (#236)', () => {
   it('says the file doesn\'t have it, and names the graphs it has', () => {
     const mine = { ...connection, name: 'My store', graph: 'gone' }
-    expect(openedNotice({ connection: mine, graph: 'gone', others: ['audit'], reused: true, missing: true })).toBe(
+    expect(openedNotice({ connection: mine, graph: 'gone', others: ['audit'], reused: true, missing: true, inUse: false })).toBe(
       'Opened store.db read-only on your connection My store, showing the graph “gone”, which store.db doesn\'t have. It has the graph “audit”: choose it in Connections to see it.',
     )
   })
 
   it('doesn\'t call the graph the file\'s own where the connection is named after the file', () => {
-    expect(openedNotice({ connection: { ...connection, graph: 'gone' }, graph: 'gone', others: ['audit'], reused: true, missing: true })).toBe(
+    expect(openedNotice({ connection: { ...connection, graph: 'gone' }, graph: 'gone', others: ['audit'], reused: true, missing: true, inUse: false })).toBe(
       'Opened store.db read-only, showing the graph “gone”, which store.db doesn\'t have. It has the graph “audit”: choose it in Connections to see it.',
     )
   })
@@ -45,7 +51,7 @@ describe('openedNotice where a reused connection reads a graph the file lacks (#
 
 describe('fileOpener (#236)', () => {
   it('has an opened file shown, then says so in a toast that goes on its own', async () => {
-    const opened = { connection, graph: 'audit', others: [], reused: false, missing: false }
+    const opened = { connection, graph: 'audit', others: [], reused: false, missing: false, inUse: false }
     const done: string[] = []
     const toasts: unknown[] = []
     await fileOpener(() => Promise.resolve(opened), o => void done.push(o.graph), t => toasts.push(t))('/data/store.db')

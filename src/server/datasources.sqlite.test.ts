@@ -7,6 +7,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
 import { check, connect, forget, makeGraph, NoGraphError, providerFor, readRows, readSql, run, StatementError, suspend, toWrite } from './datasources'
+import { owner, shm } from './fixtures/sqliteOwner'
+import type { Owner } from './fixtures/sqliteOwner'
 import { readSchema } from './schema'
 import * as sqlCypherModule from './sqlCypher'
 
@@ -498,6 +500,61 @@ describe('run, on SQLite', () => {
       truncated: false,
     })
     expect(written(file)).toEqual(before)
+  })
+})
+
+describe('a SQLite file another application has open in WAL mode (#251)', () => {
+  const owners: Owner[] = []
+  afterAll(async () => {
+    await Promise.all(owners.splice(0).map(it => it.close()))
+  })
+  const held = async (file: string): Promise<Owner> => {
+    const it = await owner(file)
+    owners.push(it)
+    return it
+  }
+
+  it("is read from a copy: each statement sees what the application last committed, and its -shm is left as it was", async () => {
+    const file = await graphFile()
+    const it = await held(file)
+    const connection = on(file)
+    const before = shm(file)
+    expect((await run(connection, 'MATCH (n:Person) RETURN count(n) AS c')).rows).toEqual([[{ kind: 'value', value: 2 }]])
+    expect((await readSchema(connection)).labels).toEqual(expect.arrayContaining(['Person', 'Pet']))
+    await expect(check(connection)).resolves.toMatchObject({ milliseconds: expect.any(Number) })
+    expect(shm(file)).toBe(before)
+    // What the application writes after is there for the next statement.
+    await it.write()
+    expect((await readSql(connection, 'SELECT count(*) AS n FROM t'))).toEqual([{ n: 2 }])
+  })
+
+  it('is written nothing, even where the connection allows writes, saying why; and is once the application has closed it', async () => {
+    const file = await graphFile()
+    const it = await held(file)
+    const connection = on(file, { allowWrites: true })
+    const before = shm(file)
+    const write = run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })
+    await expect(write).rejects.toThrow(StatementError)
+    await expect(run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })).rejects.toThrow(
+      /^Didn't write to graph-\d+\.db: another application has it open, as its -wal or -shm file beside it says, and Studio writing to it then could crash that application\./,
+    )
+    expect(shm(file)).toBe(before)
+    expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 0 }]])
+    await it.close()
+    await run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })
+    expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 1 }]])
+  })
+
+  it('has no graph made in it, saying why, and a graph there already is said to be there', async () => {
+    const file = otherFile()
+    await held(file)
+    const before = shm(file)
+    await expect(makeGraph(on(file))).rejects.toThrow(/^Didn't make a graph in other-\d+\.db: another application has it open/)
+    expect(shm(file)).toBe(before)
+    expect(tablesIn(file)).toEqual(['notes', 't'])
+    const graph = await graphFile()
+    await held(graph)
+    await expect(makeGraph(on(graph))).resolves.toEqual({ graph: 'drivine' })
   })
 })
 
