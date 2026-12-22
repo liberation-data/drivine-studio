@@ -171,6 +171,10 @@ export async function makeGraph(connection: Connection): Promise<{ graph: string
       if (ddlWillNotMake(e)) throw await refusal(e)
       throw e
     }
+    // Drivine's provider keeps the file open, in WAL mode, so its -wal and -shm stay beside it, and the studio would take
+    // its own connection for another application's and refuse its next write (#251). Closed now: the studio opens the
+    // file itself for each statement.
+    if (type === 'SQLITE') await forget(connection.id)
     if (!(await graphThere(type, provider))) throw await refusal()
     await readable(provider, type === 'ORACLE')
     return { graph }

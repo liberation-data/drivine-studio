@@ -73,7 +73,13 @@ const snapshots: Snapshots = (shared.drivineStudioSnapshots ??= (() => {
   const made: Snapshots = { copies: new Map(), taking: new Map(), folders: new Set() }
   // The copies go with the studio's server: what they hold is the person's, and the next start takes its own.
   process.once('exit', () => {
-    for (const folder of made.folders) rmSync(folder, { recursive: true, force: true })
+    for (const folder of made.folders) {
+      try {
+        rmSync(folder, { recursive: true, force: true })
+      } catch {
+        // A file in it still open, as Windows removes none, leaves it to the system's clearing of its temporary folder.
+      }
+    }
   })
   return made
 })())
@@ -84,11 +90,16 @@ export const COPY_TRIES = 3
 /** How long a copy replaced by a newer one is kept, for a read that was given its path just before. */
 export const RETIRED_AFTER_MS = 60_000
 
-/** Removes a copy's folder. A connection still open on it reads on: the files go once it closes. */
+/**
+ * Removes a copy's folder. A connection still open on it reads on: the files go once it closes. Where they can't go
+ * yet, as Windows removes no file that is open, the folder is kept among those removed as the server exits.
+ */
 const removed = async (copy: Copy | undefined): Promise<void> => {
   if (!copy) return
-  snapshots.folders.delete(copy.folder)
-  await rm(copy.folder, { recursive: true, force: true }).catch(() => undefined)
+  await rm(copy.folder, { recursive: true, force: true }).then(
+    () => snapshots.folders.delete(copy.folder),
+    () => undefined,
+  )
 }
 
 /**

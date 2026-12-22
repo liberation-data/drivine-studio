@@ -1,13 +1,13 @@
 import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { copyFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { owner, shm, wal } from './fixtures/sqliteOwner'
 import type { Owner } from './fixtures/sqliteOwner'
 import { graphsIn } from './openFile'
-import { COPY_TRIES, inUse, inUseRefusal, readFrom, walMode } from './sqliteSnapshot'
+import { COPY_TRIES, inUse, inUseRefusal, readFrom, RETIRED_AFTER_MS, walMode } from './sqliteSnapshot'
 
 // Its copyFile, so that a test can have the file change while it is copied: delegates to the real one otherwise.
 vi.mock('node:fs/promises', async original => {
@@ -107,6 +107,38 @@ describe('readFrom, for a file another process holds open in WAL mode (#251)', (
       /^Didn't read live-\d+\.db: another application is writing to it too often for Studio to take a copy of it to read\. Try again in a moment\.$/,
     )
     expect(vi.mocked(copyFile).mock.calls.filter(([from]) => from === path)).toHaveLength(COPY_TRIES)
+    // Said as it is when the file is opened, not as a file Studio can't read as SQLite's.
+    await expect(graphsIn(path)).rejects.toThrow(/^Didn't read live-\d+\.db: another application is writing to it too often/)
+  })
+
+  it('leaves nothing of a copy it could not finish, and says why', async () => {
+    const { path } = await held()
+    const real = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises')
+    vi.mocked(copyFile).mockImplementation(async (from, to, mode) => {
+      if (String(from).endsWith('-wal')) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' })
+      await real.copyFile(from, to, mode)
+    })
+    await expect(readFrom(path)).rejects.toThrow('EACCES')
+    const to = vi.mocked(copyFile).mock.calls.find(([from]) => from === path)?.[1]
+    expect(to).toBeDefined()
+    expect(existsSync(dirname(String(to)))).toBe(false)
+  })
+
+  it('removes a copy a newer one replaced a while later, not at once, as a read may have been given its path', async () => {
+    const { path, owner: it } = await held()
+    const first = await readFrom(path)
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    let second
+    try {
+      await it.write()
+      second = await readFrom(path)
+      expect(rows(first.path)).toBe(1)
+      vi.advanceTimersByTime(RETIRED_AFTER_MS)
+    } finally {
+      vi.useRealTimers()
+    }
+    await vi.waitFor(() => expect(existsSync(dirname(first.path))).toBe(false))
+    expect(rows(second.path)).toBe(2)
   })
 })
 

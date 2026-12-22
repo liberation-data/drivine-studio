@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { POST } from '../app/api/connections/open-file/route'
 import { hostedEnv } from './fixtures/hosted'
+import { owner } from './fixtures/sqliteOwner'
 import { addConnection, ConnectionError, listConnections } from './connections'
 import { graphsIn, openFile } from './openFile'
 
@@ -130,6 +131,18 @@ describe('openFile', () => {
     expect(second).toMatchObject({ reused: true, graph: 'drivine', others: [] })
     expect(second.connection.id).toBe(first.connection.id)
     expect(await listConnections()).toHaveLength(1)
+  })
+
+  it('says whether another application has the file open, on a connection it adds or one it reuses (#251)', async () => {
+    expect(await openFile(sqliteFile('quiet.db', ['drivine']))).toMatchObject({ reused: false, inUse: false })
+    const path = sqliteFile('store.db', ['drivine'])
+    const held = await owner(path)
+    try {
+      expect(await openFile(path)).toMatchObject({ reused: false, inUse: true })
+      expect(await openFile(path)).toMatchObject({ reused: true, inUse: true })
+    } finally {
+      await held.close()
+    }
   })
 
   it('refuses a file with no Drivine graph, saying so, and adds no connection', async () => {
