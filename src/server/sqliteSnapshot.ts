@@ -165,7 +165,7 @@ export async function readFrom(path: string): Promise<{ path: string; copy: bool
 export async function inUseRefusal(path: string, doing: string): Promise<string | undefined> {
   if (!(await inUse(path))) return undefined
   return (
-    `Didn't ${doing} ${basename(path)}: another application has it open, as its -wal or -shm file beside it says, and Studio writing to it then could crash that application. ` +
+    `Didn't ${doing} ${basename(path)}: another application has it open, and Studio writing to it then could crash that application. ` +
     'Studio reads it from a copy meanwhile. Write through that application, or close it first.'
   )
 }

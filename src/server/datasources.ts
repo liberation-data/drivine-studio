@@ -14,7 +14,7 @@ import type { Change, CypherResult } from '../studio/database'
 import { ConnectionError, sqlitePath } from './connections'
 import type { Connection } from './connections'
 import { layoutRefused } from './sqlCypher'
-import { inUseRefusal, readFrom } from './sqliteSnapshot'
+import { inUse, inUseRefusal, readFrom } from './sqliteSnapshot'
 import { mayBeCommitted, NoGraphError, runSqlCypher, StatementError } from './sqlRun'
 import type { Rows, SqlHost, SqlSession, SqlStore, Written } from './sqlRun'
 import { Cells } from './values'
@@ -819,12 +819,14 @@ function refused(e: unknown, graphName: string | undefined): unknown {
 
 /**
  * Connects and runs the smallest read there is, to say whether the connection works. On Postgres, Oracle and SQLite,
- * one that reads the graph's nodes, so a graph whose tables are not there is said not to be.
+ * one that reads the graph's nodes, so a graph whose tables are not there is said not to be. A SQLite file another
+ * application has open is said to be (`inUse`), as Studio then reads a copy of it and writes nothing to it (#251).
  */
-export async function check(connection: Connection): Promise<{ milliseconds: number }> {
+export async function check(connection: Connection): Promise<{ milliseconds: number; inUse?: true }> {
   const statement = SQL_STORES.includes(connection.type) ? 'MATCH (n) RETURN 1 AS one LIMIT 1' : 'RETURN 1 AS one'
   const result = await run(connection, statement, {}, 1)
-  return { milliseconds: result.milliseconds }
+  const open = connection.type === 'SQLITE' && (await inUse(sqliteFile(await providerFor(connection))))
+  return open ? { milliseconds: result.milliseconds, inUse: true } : { milliseconds: result.milliseconds }
 }
 
 /** How many relationships connecting a result's nodes are drawn at most, as Neo4j Browser caps its own. */

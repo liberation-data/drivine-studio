@@ -521,7 +521,7 @@ describe('a SQLite file another application has open in WAL mode (#251)', () => 
     const before = shm(file)
     expect((await run(connection, 'MATCH (n:Person) RETURN count(n) AS c')).rows).toEqual([[{ kind: 'value', value: 2 }]])
     expect((await readSchema(connection)).labels).toEqual(expect.arrayContaining(['Person', 'Pet']))
-    await expect(check(connection)).resolves.toMatchObject({ milliseconds: expect.any(Number) })
+    await expect(check(connection)).resolves.toEqual({ milliseconds: expect.any(Number), inUse: true })
     expect(shm(file)).toBe(before)
     // What the application writes after is there for the next statement.
     await it.write()
@@ -536,11 +536,13 @@ describe('a SQLite file another application has open in WAL mode (#251)', () => 
     const write = run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })
     await expect(write).rejects.toThrow(StatementError)
     await expect(run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })).rejects.toThrow(
-      /^Didn't write to graph-\d+\.db: another application has it open, as its -wal or -shm file beside it says, and Studio writing to it then could crash that application\./,
+      /^Didn't write to graph-\d+\.db: another application has it open, and Studio writing to it then could crash that application\./,
     )
     expect(shm(file)).toBe(before)
     expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 0 }]])
     await it.close()
+    // Its test no longer says another application has it open.
+    await expect(check(connection)).resolves.toEqual({ milliseconds: expect.any(Number) })
     await run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })
     expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 1 }]])
   })
