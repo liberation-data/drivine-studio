@@ -554,6 +554,14 @@ describe('a SQLite file another application has open in WAL mode (#251)', () => 
     expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 1 }]])
   })
 
+  it("leaves no -wal or -shm of its own beside a file in WAL mode that a write found without the graph, so Create the Graph isn't refused after", async () => {
+    const file = await graphFile()
+    const connection = on(file, { allowWrites: true, graph: 'audit' })
+    await expect(run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })).rejects.toThrow(NoGraphError)
+    expect(existsSync(`${file}-wal`) || existsSync(`${file}-shm`)).toBe(false)
+    await expect(makeGraph(connection)).resolves.toEqual({ graph: 'audit' })
+  })
+
   it('has no graph made in it, saying why, and a graph there already is said to be there', async () => {
     const file = otherFile()
     await held(file)

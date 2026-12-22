@@ -140,8 +140,8 @@ there is no file at the path, or when the file has no `<graph>_node` table, whic
 
 An application may have the file open while Studio reads it. Drivine keeps its files in WAL mode, and any SQLite
 connection to such a file, even a read-only one, joins the application's shared index (the file's `-shm`) and writes
-to it, which can crash that application. So Studio never opens a file in WAL mode itself. It reads a copy of the file
-and its `-wal`, taken again whenever the file has changed, so each statement sees what the application last committed.
+to it, which can crash that application. So Studio never opens a file in WAL mode to read it. It reads a copy of the
+file and its `-wal`, taken again whenever the file has changed, so each statement sees what the application last committed.
 Where the disk can clone a file (APFS on a Mac, Btrfs or XFS on Linux), the copy costs next to nothing; elsewhere, as on
 ext4, it takes about as long as reading the file once, each time the file has changed. While the file's `-wal` or `-shm`
 is beside it, meaning another application has it open, Studio writes nothing to it and doesn't make a graph in it, even

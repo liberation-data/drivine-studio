@@ -181,6 +181,20 @@ describe('inUseRefusal (#251)', () => {
     )
   })
 
+  it('takes a file with only a -shm beside it for one another application has open, and reads it from a copy', async () => {
+    const path = join(dir, `shm-${++made}.db`)
+    const db = new DatabaseSync(path)
+    db.exec('CREATE TABLE t (x INTEGER); INSERT INTO t VALUES (1)')
+    db.close()
+    writeFileSync(`${path}-shm`, '')
+    expect(await walMode(path)).toBe(false)
+    expect(await inUse(path)).toBe(true)
+    expect(await inUseRefusal(path, 'write to')).toMatch(/^Didn't write to shm-\d+\.db: another application has it open/)
+    const read = await readFrom(path)
+    expect(read.copy).toBe(true)
+    expect(rows(read.path)).toBe(1)
+  })
+
   it('has nothing to say of a file no one has open', async () => {
     const path = join(dir, `quiet-${++made}.db`)
     new DatabaseSync(path).close()

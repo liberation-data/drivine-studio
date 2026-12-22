@@ -540,7 +540,9 @@ async function sqliteSession(provider: ConnectionProvider, writes: boolean): Pro
   }
   // Loaded only here, as Drivine loads it, so a studio that reads no SQLite file never loads it, nor is warned of it.
   const { DatabaseSync } = await import('node:sqlite')
-  let db = new DatabaseSync(writes ? path : (await readFrom(path)).path, { readOnly: true })
+  // From the copy even where the statement writes: a read-only connection to a file in WAL mode leaves its -wal and -shm
+  // beside it, which would then be taken for another application's, where the graph isn't there to write to.
+  let db = new DatabaseSync((await readFrom(path)).path, { readOnly: true })
   try {
     const nodes = `${graph}_node`
     const there = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?)").get(nodes)
