@@ -177,7 +177,7 @@ describe('inUseRefusal (#251)', () => {
   it('says why Studio writes nothing to a file another application has open, and what to do', async () => {
     const { path } = await held()
     expect(await inUseRefusal(path, 'write to')).toMatch(
-      /^Didn't write to live-\d+\.db: another application has it open, as its -wal or -shm file beside it says, and Studio writing to it then could crash that application\. Studio reads it from a copy meanwhile\. Write through that application, or close it first\.$/,
+      /^Didn't write to live-\d+\.db: another application has it open, and Studio writing to it then could crash that application\. Studio reads it from a copy meanwhile\. Write through that application, or close it first\.$/,
     )
   })
 

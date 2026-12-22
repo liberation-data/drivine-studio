@@ -16,7 +16,8 @@ import { deskHost } from './hosted'
 import { useOnline } from './online'
 
 // `noGraph`: the database has no graph, and the studio can make it there, if asked to (Create the Graph).
-type Test = { state: 'testing' } | { state: 'passed'; milliseconds: number } | { state: 'failed'; message: string; noGraph?: boolean }
+// `inUse`: another application has the SQLite file open, so Studio reads a copy of it and writes nothing to it (#251).
+type Test = { state: 'testing' } | { state: 'passed'; milliseconds: number; inUse?: boolean } | { state: 'failed'; message: string; noGraph?: boolean }
 /** What the editor shows: a connection, a new one not yet added, or nothing. */
 type Chosen = string | 'new' | null
 
@@ -54,7 +55,7 @@ export function Connections() {
   const test = (connection: StudioConnection) => {
     setTests(t => ({ ...t, [connection.id]: { state: 'testing' } }))
     testConnection(connection.id).then(
-      ({ milliseconds }) => setTests(t => ({ ...t, [connection.id]: { state: 'passed', milliseconds } })),
+      ({ milliseconds, inUse }) => setTests(t => ({ ...t, [connection.id]: { state: 'passed', milliseconds, inUse } })),
       (e: unknown) => setTests(t => ({ ...t, [connection.id]: { state: 'failed', message: message(e), noGraph: e instanceof NoGraph } })),
     )
   }
@@ -332,6 +333,14 @@ export function MakeGraph({ connection, onMade }: { connection: StudioConnection
   )
 }
 
+/** What a test says of a SQLite file another application has open (#251): that what is shown is a copy, written nothing. */
+export const IN_USE = 'Another application has this file open, so Studio reads a copy, taken again as the file changes, and writes nothing to it.'
+
+/** Under a connection whose last test passed on a SQLite file another application has open: {@link IN_USE}. */
+export function InUseNote({ test }: { test: Test | undefined }) {
+  return test?.state === 'passed' && test.inUse ? <p className="desk-text-small desk-text-muted" role="status">{IN_USE}</p> : null
+}
+
 /** How the last test went, after a connection's name: a tick and how long it took, or a cross. */
 function TestMark({ test }: { test: Test }) {
   if (test.state === 'testing') return <span className="studio-test desk-text-small desk-text-muted" role="status">Testing…</span>
@@ -515,6 +524,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
           {!isNew && test.noGraph && !fixed && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
         </div>
       )}
+      <InUseNote test={test} />
       {fixed && editing.problem && <p className="desk-text-small studio-bad" role="alert">{editing.problem}</p>}
       {fixed && (
         <p className="desk-text-small desk-text-muted">

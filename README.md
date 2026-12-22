@@ -145,7 +145,8 @@ file and its `-wal`, taken again whenever the file has changed, so each statemen
 Where the disk can clone a file (APFS on a Mac, Btrfs or XFS on Linux), the copy costs next to nothing; elsewhere, as on
 ext4, it takes about as long as reading the file once, each time the file has changed. While the file's `-wal` or `-shm`
 is beside it, meaning another application has it open, Studio writes nothing to it and doesn't make a graph in it, even
-on a connection that allows writes: write through that application, or close it first.
+on a connection that allows writes: write through that application, or close it first. Testing the connection then
+says that another application has the file open.
 `DATABASE_TYPE=SQLITE` with `DATABASE_NAME` set to the file's whole path describes one in the environment.
 
 Drivine's own environment variables, as an application reads them (`DATABASE_TYPE`, `DATABASE_HOST`,

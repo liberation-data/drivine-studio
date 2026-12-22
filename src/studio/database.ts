@@ -201,9 +201,12 @@ export interface OpenedFile {
 export const openFile = (path: string): Promise<OpenedFile> =>
   ask(`${API}/connections/open-file`, json('POST', { path })).then(r => read<OpenedFile>(r))
 
-/** Connects and runs a trivial read. Answers how long it took, or throws why it could not. */
-export const testConnection = (id: string): Promise<{ milliseconds: number }> =>
-  ask(`${API}/connections/${encodeURIComponent(id)}/test`, json('POST')).then(r => read<{ milliseconds: number }>(r))
+/**
+ * Connects and runs a trivial read. Answers how long it took, and whether another application has the SQLite file open,
+ * so that Studio reads a copy of it (#251); or throws why it could not.
+ */
+export const testConnection = (id: string): Promise<{ milliseconds: number; inUse?: boolean }> =>
+  ask(`${API}/connections/${encodeURIComponent(id)}/test`, json('POST')).then(r => read<{ milliseconds: number; inUse?: boolean }>(r))
 
 /**
  * Makes the connection's graph in its database, with Drivine's own first connection: a schema write, done only when
