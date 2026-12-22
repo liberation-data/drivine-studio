@@ -14,6 +14,7 @@ import type { Change, CypherResult } from '../studio/database'
 import { ConnectionError, sqlitePath } from './connections'
 import type { Connection } from './connections'
 import { layoutRefused } from './sqlCypher'
+import { inUseRefusal, readFrom } from './sqliteSnapshot'
 import { mayBeCommitted, NoGraphError, runSqlCypher, StatementError } from './sqlRun'
 import type { Rows, SqlHost, SqlSession, SqlStore, Written } from './sqlRun'
 import { Cells } from './values'
@@ -134,7 +135,8 @@ function ensureMadeInDocker(provider: ConnectionProvider): Promise<void> {
  * apart from whether the connection allows writes, which is of the statements run on it. Where the user may not make
  * tables, or the database is only read (Drivine's `ddlWillNotMake`), Drivine's first connection may only warn, and not
  * try again: so the graph is looked for afterwards too, and where it wasn't made that is said, and the provider closed,
- * so that asking again, once the user may, tries again. Never a SQLite file that isn't there: Drivine would make one.
+ * so that asking again, once the user may, tries again. Never a SQLite file that isn't there: Drivine would make one;
+ * nor one another application has open, as Drivine's first connection would join its -shm (#251).
  */
 export async function makeGraph(connection: Connection): Promise<{ graph: string }> {
   const type = connection.type as SqlStore
@@ -151,6 +153,11 @@ export async function makeGraph(connection: Connection): Promise<{ graph: string
     // A graph there already is left as it is: Drivine's first connection may bring its tables up to date, which the
     // studio never does.
     if (await graphThere(type, provider)) return { graph }
+    if (type === 'SQLITE') {
+      // Never in a file another application has open (#251): Drivine's first connection writes, in WAL mode.
+      const refused = await inUseRefusal(sqliteFile(provider), 'make a graph in')
+      if (refused) throw new StatementError(refused)
+    }
     const refusal = async (why?: unknown) => {
       await forget(connection.id)
       return new StatementError(
@@ -165,6 +172,10 @@ export async function makeGraph(connection: Connection): Promise<{ graph: string
       if (ddlWillNotMake(e)) throw await refusal(e)
       throw e
     }
+    // Drivine's provider keeps the file open, in WAL mode, so its -wal and -shm stay beside it, and the studio would take
+    // its own connection for another application's and refuse its next write (#251). Closed now: the studio opens the
+    // file itself for each statement.
+    if (type === 'SQLITE') await forget(connection.id)
     if (!(await graphThere(type, provider))) throw await refusal()
     await readable(provider, type === 'ORACLE')
     return { graph }
@@ -515,16 +526,24 @@ async function readOnly(type: SqlStore, session: SqlSession): Promise<void> {
  * it is not there, and the graph's tables on its first connection, and the studio makes neither, even on a connection
  * that allows writes: so a path with no file is refused, and a file without the graph's node table is said not to hold
  * the graph, before anything is opened that could write. That is asked of the file opened read-only, and a statement
- * that only reads runs there too: SQLite refuses it any write. One that `writes` gets the file opened as Drivine's
+ * that only reads runs there too: SQLite refuses it any write. A database in WAL mode, which another application may
+ * have open, is read from a copy instead, so that Studio never joins that application's -shm (see sqliteSnapshot). One
+ * that `writes` is refused where another application has the file open, and otherwise gets the file opened as Drivine's
  * provider opens it, with foreign keys enforced, so a node's relationships go with it, and with Drivine's functions,
  * which its statements call, registered on either.
  */
 async function sqliteSession(provider: ConnectionProvider, writes: boolean): Promise<DrivineConnection> {
   const path = sqliteFile(provider)
   const graph = provider.graphName ?? 'drivine'
+  if (writes) {
+    const refused = await inUseRefusal(path, 'write to')
+    if (refused) throw new StatementError(refused)
+  }
   // Loaded only here, as Drivine loads it, so a studio that reads no SQLite file never loads it, nor is warned of it.
   const { DatabaseSync } = await import('node:sqlite')
-  let db = new DatabaseSync(path, { readOnly: true })
+  // From the copy even where the statement writes: a read-only connection to a file in WAL mode leaves its -wal and -shm
+  // beside it, which would then be taken for another application's, where the graph isn't there to write to.
+  let db = new DatabaseSync((await readFrom(path)).path, { readOnly: true })
   try {
     const nodes = `${graph}_node`
     const there = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?)").get(nodes)

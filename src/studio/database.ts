@@ -190,6 +190,8 @@ export interface OpenedFile {
   reused: boolean
   /** Whether the file lacks the graph the connection reads, as a reused one may read a graph since gone or never there. */
   missing: boolean
+  /** Whether another application has the file open, so that Studio reads it from a copy and writes nothing to it (#251). */
+  inUse: boolean
 }
 
 /**

@@ -5,9 +5,9 @@ import { listed } from './docker'
 
 /**
  * What the studio says once it has opened a SQLite file handed to it (#236): which connection and graph it shows,
- * whether that only reads, and the file's other graphs, with where to switch to one.
+ * whether that only reads, the file's other graphs, with where to switch to one, and whether it is read from a copy.
  */
-export function openedNotice({ connection, graph, others, reused, missing }: OpenedFile): string {
+export function openedNotice({ connection, graph, others, reused, missing, inUse }: OpenedFile): string {
   const file = connection.database?.split(/[\\/]/).pop() ?? connection.name
   // Graph names in quotes, as `audit` or `orders` would otherwise read as words of the sentence.
   const named = (name: string) => `“${name}”`
@@ -19,7 +19,9 @@ export function openedNotice({ connection, graph, others, reused, missing }: Ope
   const shows = missing ? `the graph ${named(graph)}, which ${file} doesn't have` : `its graph ${named(graph)}`
   const has = missing ? 'It has' : 'It also has'
   const rest = others.length === 0 ? '' : ` ${has} ${others.length === 1 ? 'the graph' : 'the graphs'} ${listed(others.map(named))}: choose ${others.length === 1 ? 'it' : 'one'} in Connections to see it.`
-  return `Opened ${file}${reads}${on}, showing ${shows}.${rest}`
+  // Said, as what is shown is a copy, and a write will be refused, however the connection is set.
+  const copy = inUse ? ' Another application has it open, so Studio reads a copy, taken again as the file changes, and writes nothing to it.' : ''
+  return `Opened ${file}${reads}${on}, showing ${shows}.${rest}${copy}`
 }
 
 /**
