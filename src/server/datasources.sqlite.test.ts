@@ -545,6 +545,8 @@ describe('a SQLite file another application has open in WAL mode (#251)', () => 
     await expect(check(connection)).resolves.toEqual({ milliseconds: expect.any(Number) })
     await run(connection, "CREATE (:Cat {name: 'Cy'})", {}, 1, { writes: true })
     expect((await run(connection, 'MATCH (c:Cat) RETURN count(c) AS c')).rows).toEqual([[{ kind: 'value', value: 1 }]])
+    // Nor after Studio's own write, which leaves no -wal or -shm of its own to be taken for another application's.
+    await expect(check(connection)).resolves.toEqual({ milliseconds: expect.any(Number) })
   })
 
   it("is written to once Create the Graph has made the graph in it, as the provider that made it is closed, and isn't taken for another application", async () => {

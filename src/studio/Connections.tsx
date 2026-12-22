@@ -336,6 +336,11 @@ export function MakeGraph({ connection, onMade }: { connection: StudioConnection
 /** What a test says of a SQLite file another application has open (#251): that what is shown is a copy, written nothing. */
 export const IN_USE = 'Another application has this file open, so Studio reads a copy, taken again as the file changes, and writes nothing to it.'
 
+/** Under a connection whose last test passed on a SQLite file another application has open: {@link IN_USE}. */
+export function InUseNote({ test }: { test: Test | undefined }) {
+  return test?.state === 'passed' && test.inUse ? <p className="desk-text-small desk-text-muted" role="status">{IN_USE}</p> : null
+}
+
 /** How the last test went, after a connection's name: a tick and how long it took, or a cross. */
 function TestMark({ test }: { test: Test }) {
   if (test.state === 'testing') return <span className="studio-test desk-text-small desk-text-muted" role="status">Testing…</span>
@@ -519,7 +524,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
           {!isNew && test.noGraph && !fixed && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
         </div>
       )}
-      {test?.state === 'passed' && test.inUse && <p className="desk-text-small desk-text-muted" role="status">{IN_USE}</p>}
+      <InUseNote test={test} />
       {fixed && editing.problem && <p className="desk-text-small studio-bad" role="alert">{editing.problem}</p>}
       {fixed && (
         <p className="desk-text-small desk-text-muted">

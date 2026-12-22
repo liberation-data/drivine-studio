@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { clashOf, dockerOffers, graphHelp, inputOf, MakeGraph, makeInDocker, writesWarning } from './Connections'
+import { clashOf, dockerOffers, graphHelp, IN_USE, InUseNote, inputOf, MakeGraph, makeInDocker, writesWarning } from './Connections'
 import type { ConnectionInput, StudioConnection } from './database'
 import type { Container, DockerStatus } from './docker'
 
@@ -74,6 +74,18 @@ describe('MakeGraph', () => {
     expect(offer('movies')).toContain('whether or not the connection allows writes')
     expect(offer('movies')).toContain('Create the Graph</button>')
     expect(offer()).toContain('<code>drivine_node</code>')
+  })
+})
+
+describe('InUseNote', () => {
+  const note = (test: Parameters<typeof InUseNote>[0]['test']) => renderToStaticMarkup(createElement(InUseNote, { test }))
+
+  it('says Studio reads a copy only where the last test passed on a file another application has open (#251)', () => {
+    expect(note({ state: 'passed', milliseconds: 3, inUse: true })).toBe(`<p class="desk-text-small desk-text-muted" role="status">${IN_USE}</p>`)
+    expect(note({ state: 'passed', milliseconds: 3 })).toBe('')
+    expect(note({ state: 'testing' })).toBe('')
+    expect(note({ state: 'failed', message: 'gone' })).toBe('')
+    expect(note(undefined)).toBe('')
   })
 })
 
