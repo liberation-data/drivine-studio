@@ -135,7 +135,8 @@ function ensureMadeInDocker(provider: ConnectionProvider): Promise<void> {
  * apart from whether the connection allows writes, which is of the statements run on it. Where the user may not make
  * tables, or the database is only read (Drivine's `ddlWillNotMake`), Drivine's first connection may only warn, and not
  * try again: so the graph is looked for afterwards too, and where it wasn't made that is said, and the provider closed,
- * so that asking again, once the user may, tries again. Never a SQLite file that isn't there: Drivine would make one.
+ * so that asking again, once the user may, tries again. Never a SQLite file that isn't there: Drivine would make one;
+ * nor one another application has open, as Drivine's first connection would join its -shm (#251).
  */
 export async function makeGraph(connection: Connection): Promise<{ graph: string }> {
   const type = connection.type as SqlStore
