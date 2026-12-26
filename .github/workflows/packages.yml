@@ -11,7 +11,7 @@
 #   `linux-release` environment's secret PACKAGES_DISPATCH_TOKEN a token that may dispatch to liberation-data/packages
 #   and do nothing else.
 # - Each hand-over waits for a maintainer's approval in the `linux-release` environment, as a release's Linux packages do:
-#   the token lives only in that environment, so no other job or workflow can publish to the package repository.
+#   the token lives only in that environment, so only a job a reviewer approves into it can read the token.
 #
 # The package repository refuses a package without the installed-by-package marker, which the .deb and .rpm carry
 # (build/linux/installed-by-package.*; linux-build.yml checks it is in both).
