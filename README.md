@@ -327,9 +327,30 @@ it never edits a profile. It replaces or removes only a link it made, and leaves
 a disk image or another disk in /Volumes, or a copy macOS has moved to open it, it asks you to move the app to Applications first. Once installed,
 the item reads **Uninstall drivine Command…**; while Studio's link runs another copy's `drivine`, it stays Install, which asks before pointing it at this copy. Where the copy it ran is gone (the app was moved), Studio points its link at itself as it starts. There is no Windows build of `drivine` yet, so no item on Windows.
 
+### Install on Linux
+
+Install `drivine-studio` from Liberation Data's package repository (x86_64), so `dnf upgrade` or `apt upgrade` brings
+each release:
+
+```sh
+# Fedora, RHEL and other dnf systems
+sudo curl -fsSLo /etc/yum.repos.d/liberation-data.repo https://packages.liberation-data.com/liberation-data.repo && sudo dnf install drivine-studio
+# Ubuntu (22.04+) and Debian (12+)
+sudo curl -fsSLo /etc/apt/keyrings/liberation-data.asc https://packages.liberation-data.com/liberation-data.asc && sudo curl -fsSLo /etc/apt/sources.list.d/liberation-data.sources https://packages.liberation-data.com/liberation-data.sources && sudo apt update && sudo apt install drivine-studio
+```
+
+The repository is signed, and its key is trusted for it alone. The same lines, and how to downgrade or remove the
+repository, are in [liberation-data/packages](https://github.com/liberation-data/packages#readme), which keeps them in
+one place.
+
+To install just this once instead, the `.deb` and `.rpm` are on the
+[releases page](https://github.com/liberation-data/drivine-studio/releases):
+`sudo apt install ./drivine-studio-linux-amd64.deb` or `sudo dnf install ./drivine-studio-linux-x86_64.rpm`. A package
+installed that way doesn't update itself; the repository install upgrades with the rest of the system.
+
 ### Install it yourself
 
-There are no downloads to install yet: build the app on the machine that will run it. A downloaded app is marked by
+You can also build the app yourself, on the machine that will run it. A downloaded app is marked by
 the browser that fetched it, and macOS's Gatekeeper and Windows's SmartScreen stop an unsigned one; an app built here
 was never downloaded, so it opens like any other.
 
