@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+const FpmTarget = createRequire(import.meta.url)('app-builder-lib/out/targets/FpmTarget.js').default
 
 // A Linux desktop puts a running window under the launcher whose .desktop entry's StartupWMClass is the window's class
 // (#85). Electron takes the window's class from package.json's desktopName, and electron-builder, with syncDesktopName,
@@ -75,5 +77,12 @@ describe('the packages', () => {
       'gtk3', 'libnotify', 'nss', 'libXScrnSaver', '(libXtst or libXtst6)', 'xdg-utils', 'at-spi2-core', '(libuuid or libuuid1)',
       'alsa-lib', 'mesa-libgbm',
     ])
+  })
+
+  // An electron-builder update may change its own list; then this fails, and the copy above takes the new one.
+  it.each(['deb', 'rpm'])("keep the %s list electron-builder would use, whole and first", (target) => {
+    const own = FpmTarget.prototype.getDefaultDepends(target)
+    expect(own.length).toBeGreaterThan(0)
+    expect(pkg.build[target].depends.slice(0, own.length)).toEqual(own)
   })
 })
