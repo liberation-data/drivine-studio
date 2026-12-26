@@ -60,10 +60,11 @@ describe('Open With', () => {
   })
 })
 
-// A minimal Ubuntu or Fedora lacks the sound and GBM libraries the app links (libasound.so.2, libgbm.so.1), and neither
-// package asked for them, so the app didn't start there (#262). fpm builds the .rpm with AutoReqProv off, so rpm adds no
-// library either: 0.6.0's .rpm requires only electron-builder's list. A depends list replaces that list, so each keeps
-// it whole (app-builder-lib's FpmTarget getDefaultDepends) and adds the two.
+// The app links the sound and GBM libraries (libasound.so.2, libgbm.so.1), which a minimal system lacks, and neither
+// package asked for them, so on a minimal Ubuntu it didn't start (#262). Fedora's gtk3 happens to pull both in today.
+// fpm builds the .rpm with AutoReqProv off, so rpm adds no library either: 0.6.0's .rpm requires only electron-builder's
+// list. A depends list replaces that list, so each keeps it whole (app-builder-lib's FpmTarget getDefaultDepends) and
+// adds the two.
 describe('the packages', () => {
   it("make apt install electron-builder's own list, the sound and the GBM libraries", () => {
     expect(pkg.build.deb.depends).toEqual([
