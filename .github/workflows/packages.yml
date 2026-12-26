@@ -7,8 +7,11 @@
 #   the release", after its linux-release approval). Not on the release event itself: a Studio release is published
 #   first and its packages are attached after, so at publish time there is nothing to hand over yet.
 # - By hand, for a tag, to hand over a release again (the package repository keeps the same version's files as they are).
-# - Off until the package repository exists: the repository variable PACKAGES_PUBLISH must be 'true', and the secret
-#   PACKAGES_DISPATCH_TOKEN a token that may dispatch to liberation-data/packages and do nothing else.
+# - Off until the package repository exists: the repository variable PACKAGES_PUBLISH must be 'true', and the
+#   `linux-release` environment's secret PACKAGES_DISPATCH_TOKEN a token that may dispatch to liberation-data/packages
+#   and do nothing else.
+# - Each hand-over waits for a maintainer's approval in the `linux-release` environment, as a release's Linux packages do:
+#   the token lives only in that environment, so no other job or workflow can publish to the package repository.
 #
 # The package repository refuses a package without the installed-by-package marker, which the .deb and .rpm carry
 # (build/linux/installed-by-package.*; linux-build.yml checks it is in both).
@@ -40,6 +43,8 @@ jobs:
       (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # The dispatch token is an environment secret: the job gets it only after a maintainer approves the hand-over.
+    environment: linux-release
     env:
       TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
     steps:
@@ -65,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ secrets.PACKAGES_DISPATCH_TOKEN }}
         run: |
           set -euo pipefail
-          [ -n "$GH_TOKEN" ] || { echo "::error::PACKAGES_DISPATCH_TOKEN isn't set"; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "::error::PACKAGES_DISPATCH_TOKEN isn't set in the linux-release environment"; exit 1; }
           jq -n --arg repo "$GITHUB_REPOSITORY" --arg tag "$TAG" \
               '{event_type: "publish-packages", client_payload: {repo: $repo, tag: $tag, package: "drivine-studio"}}' \
             | gh api repos/liberation-data/packages/dispatches --input -
