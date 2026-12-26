@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { describe, expect, it } from 'vitest'
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8'))
+const FpmTarget = createRequire(import.meta.url)('app-builder-lib/out/targets/FpmTarget.js').default
 
 // A Linux desktop puts a running window under the launcher whose .desktop entry's StartupWMClass is the window's class
 // (#85). Electron takes the window's class from package.json's desktopName, and electron-builder, with syncDesktopName,
@@ -55,5 +57,33 @@ describe('Open With', () => {
   it("offers Studio on Linux for SQLite's MIME type, under both its names, defining none", () => {
     expect(pkg.build.linux.mimeTypes).toEqual(['application/vnd.sqlite3', 'application/x-sqlite3'])
     expect(pkg.build.linux.fileAssociations).toBeUndefined()
+  })
+})
+
+// The app links the sound and GBM libraries (libasound.so.2, libgbm.so.1), which a minimal system lacks, and neither
+// package asked for them, so on a minimal Ubuntu it didn't start (#262). Fedora's gtk3 happens to pull both in today.
+// fpm builds the .rpm with AutoReqProv off, so rpm adds no library either: 0.6.0's .rpm requires only electron-builder's
+// list. A depends list replaces that list, so each keeps it whole (app-builder-lib's FpmTarget getDefaultDepends) and
+// adds the two.
+describe('the packages', () => {
+  it("make apt install electron-builder's own list, the sound and the GBM libraries", () => {
+    expect(pkg.build.deb.depends).toEqual([
+      'libgtk-3-0', 'libnotify4', 'libnss3', 'libxss1', 'libxtst6', 'xdg-utils', 'libatspi2.0-0', 'libuuid1', 'libsecret-1-0',
+      'libasound2t64 | libasound2', 'libgbm1',
+    ])
+  })
+
+  it("make dnf install electron-builder's own list, the sound and the GBM libraries", () => {
+    expect(pkg.build.rpm.depends).toEqual([
+      'gtk3', 'libnotify', 'nss', 'libXScrnSaver', '(libXtst or libXtst6)', 'xdg-utils', 'at-spi2-core', '(libuuid or libuuid1)',
+      'alsa-lib', 'mesa-libgbm',
+    ])
+  })
+
+  // An electron-builder update may change its own list; then this fails, and the copy above takes the new one.
+  it.each(['deb', 'rpm'])("keep the %s list electron-builder would use, whole and first", (target) => {
+    const own = FpmTarget.prototype.getDefaultDepends(target)
+    expect(own.length).toBeGreaterThan(0)
+    expect(pkg.build[target].depends.slice(0, own.length)).toEqual(own)
   })
 })
