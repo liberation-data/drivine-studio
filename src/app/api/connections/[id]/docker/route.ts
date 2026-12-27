@@ -5,7 +5,10 @@ import { body, failure, foreign, refuse } from '../../../../../server/http'
 
 export const dynamic = 'force-dynamic'
 
-/** How the connection's Docker container stands, for its editor to offer the fix that applies (#193): see dockerOf. Never hosted (#267). */
+/**
+ * How the connection's Docker container stands, for its editor to offer the fix that applies (#193): see dockerOf.
+ * Never hosted (#267).
+ */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const refused = foreign(request)
   if (refused) return refused
