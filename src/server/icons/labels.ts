@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { readHomeFile, serially, studioHome, writeHomeFile } from '../home'
+import { hostedMode } from '../hosted'
 import { NEAREST, COMMON, ONLY_BY_NAME, allows, words, common, commonWord, wordOf } from './words'
 import type { LabelIcon, IconsFile } from './words'
 import { nearestTo, rankTo } from './rank'
@@ -91,13 +92,30 @@ export type Embed = (text: string) => Promise<number[]>
 export const RETRY = 60_000
 
 /**
+ * Whether a host runs the studio (hosted.ts's hostedMode, from the launch or the environment). Half set up counts as
+ * hosted: the gate refuses every request then anyway, and the studio must not reach out while it does.
+ */
+function hosted(): boolean {
+  try {
+    return hostedMode() !== undefined
+  } catch {
+    return true
+  }
+}
+
+/**
  * The model, loaded once, on first use or as the Cypher window opens (/api/icons/warm, #83): downloaded then, to the
  * studio's home, and read from there after. Null when it can't be had, as offline before it ever was: labels then get
  * the common words' icons alone, until RETRY has passed.
+ * Hosted, always null, without a word on stderr: a hosted studio downloads nothing (#265), so it never loads the model,
+ * nor imports the library that would fetch it, and labels get their chosen and common-word icons alone. Bundling the
+ * q8 model into the standalone build, as the browser build does (src/page/model-engine.ts, scripts/build-page.mjs),
+ * would give a hosted studio the model's icons too.
  * On globalThis, as Next may give each route its own copy of this module.
  */
 const shared = globalThis as typeof globalThis & { drivineStudioEmbed?: { model: Promise<Embed | null>; failed?: number } }
 export function embedder(load: () => Promise<Embed> = loadModel, now: number = Date.now()): Promise<Embed | null> {
+  if (hosted()) return Promise.resolve(null)
   const failed = shared.drivineStudioEmbed?.failed
   if (failed !== undefined && now - failed >= RETRY) shared.drivineStudioEmbed = undefined
   if (!shared.drivineStudioEmbed) {

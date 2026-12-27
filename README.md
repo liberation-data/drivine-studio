@@ -65,10 +65,12 @@ a click. Your own common words and icons taken only by name are kept in `icons.j
 `{ labels, words, onlyByName }`; the built-in lists are shown beside them, and are changed only in the studio's code.
 Try a Label shows what a label you type would get, and why, with the model's nearest icons and how near each is.
 
-The model is downloaded once, to `models` in the studio's home, and starts loading as the Cypher window opens, so it
-is ready by the time a statement's labels need it; offline before then, labels get their chosen and common-word icons
-alone, and the download is tried again a minute later. The icons' own
-vectors are in the repository, made by `npm run icon-vectors` after an upgrade of Lucide or the model.
+Run on its own (the desktop app, or `npm run dev`), the studio downloads the model once, from Hugging Face, to `models`
+in its home (`~/.drivine-studio/models`, or under `DRIVINE_STUDIO_HOME`), and starts loading it as the Cypher window
+opens, so it is ready by the time a statement's labels need it; offline before then, labels get their chosen and
+common-word icons alone, and the download is tried again a minute later. Hosted in a Desk app, the studio downloads
+nothing and never loads the model: labels get their chosen and common-word icons alone. The icons' own vectors are in
+the repository, made by `npm run icon-vectors` after an upgrade of Lucide or the model.
 `npm run test:icons` runs the model over sixty labels with the icons that would be right for them, and fails on a wrong
 icon, or on fewer right than before: run it after a change to the model, the common words or the icons taken only by
 name.
@@ -416,8 +418,10 @@ The host writes the launch to stdin as one line of JSON:
 The registration a host gives it: `{ id: 'drivine-studio', title: 'Drivine Studio', origin, icon` (a `data:` URI of
 `resources/app/build/icon.png`, 512px, within a host's 256 KB for an icon; the 1024px `build/icon-1024.png` is the
 packages' own)`, start: 'lazy', restart: 'backoff', restartLimits: { tries: 5, withinMs: 60000 },
-stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It downloads nothing and publishes
-nothing.
+stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It starts no download of its own and
+publishes nothing (a user's "New in Docker" still pulls its image): hosted, it never loads the icon model, so labels'
+icons come from their chosen and common-word icons alone, and the model's nearest icons are not offered. (Bundling the quantized model into the standalone build, as the browser
+build does, is the way to give a hosted studio the model's icons.)
 
 Started by hand, the same settings can be given in the environment instead: `DESK_SESSION_SECRET`,
 `DESK_WORKSPACE_ID`, `DESK_ORIGIN`, `HOSTNAME=127.0.0.1` and `PORT=<that port>`, and the world's database as below.
