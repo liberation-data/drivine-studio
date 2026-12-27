@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Connection as DrivineConnection, ConnectionProvider } from '@liberation-data/drivine'
 import { ConnectionError } from './connections'
 import type { Connection } from './connections'
-import { boltParameters, falkorCounts, forget, guarded, NoGraphError, providerFor, readRows, readSql, run, StatementError, suspend } from './datasources'
+import { boltParameters, falkorCounts, forget, guarded, noGraphNext, NoGraphError, providerFor, readRows, readSql, run, StatementError, suspend } from './datasources'
 import type { Flight } from './datasources'
 
 describe('run', () => {
@@ -547,6 +547,14 @@ describe('readSql', () => {
   it('refuses a store that doesn\'t take SQL, before connecting', async () => {
     const connection: Connection = { id: 'neo4j-read-sql', name: 'Neo4j', type: 'NEO4J', host: 'nowhere.invalid', source: 'studio' }
     await expect(readSql(connection, 'SELECT 1')).rejects.toThrow(new StatementError("Neo4j doesn't take SQL."))
+  })
+})
+
+describe('noGraphNext', () => {
+  it('offers New in Docker only where the studio runs containers: not hosted (#267)', () => {
+    expect(noGraphNext(false)).toContain('New in Docker')
+    expect(noGraphNext(true)).not.toContain('Docker')
+    expect(noGraphNext(true)).toContain('Create the Graph')
   })
 })
 

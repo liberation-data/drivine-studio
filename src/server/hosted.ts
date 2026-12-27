@@ -66,6 +66,22 @@ export function hostedMode(env: Env = settings()): Hosted | undefined {
   return { secret, workspace: env[WORKSPACE] as string, origin: url.origin, host: url.host, port: url.port }
 }
 
+/**
+ * Whether a host runs the studio (hostedMode, from the launch or the environment). Half set up counts as hosted: the
+ * gate refuses every request then anyway, and the studio must not reach out while it does. For what a hosted studio
+ * never does, whoever asks: download (#265), or run a container (#267).
+ */
+export function runsHosted(env: Env = settings()): boolean {
+  try {
+    return hostedMode(env) !== undefined
+  } catch {
+    return true
+  }
+}
+
+/** Why a container route turns a hosted studio's page away (#267), as open-file turns it away from a file. */
+export const NO_CONTAINERS = 'A hosted studio runs no containers.'
+
 /** base64url without padding, as the secret and both parts of a session are. */
 const BASE64URL = /^[A-Za-z0-9_-]+$/
 
