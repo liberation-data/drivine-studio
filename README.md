@@ -69,7 +69,8 @@ Run on its own (the desktop app, or `npm run dev`), the studio downloads the mod
 in its home (`~/.drivine-studio/models`, or under `DRIVINE_STUDIO_HOME`), and starts loading it as the Cypher window
 opens, so it is ready by the time a statement's labels need it; offline before then, labels get their chosen and
 common-word icons alone, and the download is tried again a minute later. Hosted in a Desk app, the studio downloads
-nothing and never loads the model: labels get their chosen and common-word icons alone. The icons' own vectors are in the repository, made by `npm run icon-vectors` after an upgrade of Lucide or the model.
+nothing and never loads the model: labels get their chosen and common-word icons alone. The icons' own vectors are in
+the repository, made by `npm run icon-vectors` after an upgrade of Lucide or the model.
 `npm run test:icons` runs the model over sixty labels with the icons that would be right for them, and fails on a wrong
 icon, or on fewer right than before: run it after a change to the model, the common words or the icons taken only by
 name.
