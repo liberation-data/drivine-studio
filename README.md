@@ -418,9 +418,9 @@ The host writes the launch to stdin as one line of JSON:
 The registration a host gives it: `{ id: 'drivine-studio', title: 'Drivine Studio', origin, icon` (a `data:` URI of
 `resources/app/build/icon.png`, 512px, within a host's 256 KB for an icon; the 1024px `build/icon-1024.png` is the
 packages' own)`, start: 'lazy', restart: 'backoff', restartLimits: { tries: 5, withinMs: 60000 },
-stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It downloads nothing and publishes
-nothing: hosted, it never loads the icon model, so labels' icons come from their chosen and common-word icons alone,
-and the model's nearest icons are not offered. (Bundling the quantized model into the standalone build, as the browser
+stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It starts no download of its own and
+publishes nothing (a user's "New in Docker" still pulls its image): hosted, it never loads the icon model, so labels'
+icons come from their chosen and common-word icons alone, and the model's nearest icons are not offered. (Bundling the quantized model into the standalone build, as the browser
 build does, is the way to give a hosted studio the model's icons.)
 
 Started by hand, the same settings can be given in the environment instead: `DESK_SESSION_SECRET`,
