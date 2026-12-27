@@ -427,7 +427,7 @@ build does, is the way to give a hosted studio the model's icons.)
 Hosted, it runs no containers either. A host may give it a home of its own, where Docker's and Podman's images and
 containers would be the hosted session's, not the person's own, so **New in Docker…**, a connection's container, the
 link to one and Settings' **Containers** are not shown, and every route that would run `docker` or `podman` is refused
-with a 404, `A hosted studio runs no containers.`: nothing is run, whoever asks. New in Docker is the desktop app's.
+with a 404, `A hosted studio runs no containers.`: nothing is run, whoever asks. New in Docker is the desktop app's, and the studio's run on its own.
 
 Started by hand, the same settings can be given in the environment instead: `DESK_SESSION_SECRET`,
 `DESK_WORKSPACE_ID`, `DESK_ORIGIN`, `HOSTNAME=127.0.0.1` and `PORT=<that port>`, and the world's database as below.

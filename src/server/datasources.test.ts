@@ -8,6 +8,7 @@ import { ConnectionError } from './connections'
 import type { Connection } from './connections'
 import { boltParameters, falkorCounts, forget, guarded, noGraphNext, NoGraphError, providerFor, readRows, readSql, run, StatementError, suspend } from './datasources'
 import type { Flight } from './datasources'
+import { hostedEnv } from './fixtures/hosted'
 
 describe('run', () => {
   it.each([
@@ -796,6 +797,30 @@ describe('a connection New in Docker made', () => {
       expect(made).toHaveBeenCalledOnce()
     } finally {
       vi.doUnmock('./docker')
+      await forget(connection.id)
+    }
+  })
+
+  it('hosted, has no graph made and no container looked for: its statement goes on to its own answer (#267)', async () => {
+    const connection: Connection = {
+      id: 'made-in-docker-hosted', name: 'Postgres in Docker', type: 'POSTGRES', host: 'nowhere.invalid', user: 'u', password: 'p', database: 'db', madeInDocker: true, source: 'studio',
+    }
+    const saved = { ...process.env }
+    Object.assign(process.env, hostedEnv())
+    const provider = await providerFor(connection)
+    const made = vi.spyOn(provider, 'connect').mockResolvedValue({ release: async () => undefined } as unknown as DrivineConnection)
+    vi.spyOn(provider as ConnectionProvider & { connectUnjudged: () => Promise<DrivineConnection> }, 'connectUnjudged').mockRejectedValue(new Error('no session here'))
+    const looked = vi.fn(async () => true)
+    vi.resetModules()
+    vi.doMock('./docker', () => ({ runsInOwnContainer: looked }))
+    try {
+      const other = await import('./datasources')
+      await expect(other.run(connection, 'MATCH (n) RETURN n')).rejects.toThrow('no session here')
+      expect(looked).not.toHaveBeenCalled()
+      expect(made).not.toHaveBeenCalled()
+    } finally {
+      vi.doUnmock('./docker')
+      process.env = saved
       await forget(connection.id)
     }
   })
