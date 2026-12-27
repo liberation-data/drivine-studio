@@ -102,8 +102,9 @@ made whether or not the connection allows writes, never on its own, and never on
 connection, which never writes. Where the connection's user may not make
 tables, or the database may only be read, it says that it made no graph. A graph that is there already is left as it is.
 
-**New in Docker…** runs a database here in Docker instead (any kind but Neptune and SQLite), with Drivine's test
-settings, and makes the connection to it once its container's start is under way; the connection's editor then shows
+**New in Docker…**, in the desktop app and the studio run on its own (never hosted: see "Hosted in a Desk app"), runs
+a database here in Docker instead (any kind but Neptune and SQLite), with Drivine's test settings, and makes the
+connection to it once its container's start is under way; the connection's editor then shows
 how the start goes, with Start to try again. The studio runs one container of each kind, so a second database of a
 kind New in Docker already made is refused before anything is kept, naming the connection that container is for. On Postgres and Oracle, that database is the studio's own scratch one, so
 the studio makes its empty graph, with Drivine's `connect()`, before the connection's first statement: only while the
@@ -418,10 +419,16 @@ The host writes the launch to stdin as one line of JSON:
 The registration a host gives it: `{ id: 'drivine-studio', title: 'Drivine Studio', origin, icon` (a `data:` URI of
 `resources/app/build/icon.png`, 512px, within a host's 256 KB for an icon; the 1024px `build/icon-1024.png` is the
 packages' own)`, start: 'lazy', restart: 'backoff', restartLimits: { tries: 5, withinMs: 60000 },
-stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It starts no download of its own and
-publishes nothing (a user's "New in Docker" still pulls its image): hosted, it never loads the icon model, so labels'
+stoppable: true, idleStopMs: 1800000, sessionCookie: 'drivine-studio-session' }`. It starts no download and publishes
+nothing: hosted, it never loads the icon model, so labels'
 icons come from their chosen and common-word icons alone, and the model's nearest icons are not offered. (Bundling the quantized model into the standalone build, as the browser
 build does, is the way to give a hosted studio the model's icons.)
+
+Hosted, it runs no containers either. A host may give it a home of its own, where Docker's and Podman's images and
+containers would be the hosted session's, not the person's own, so **New in Docker…**, a connection's container, the
+link to one and Settings' **Containers** are not shown, and every route that would run `docker` or `podman` is refused
+with a 404, `A hosted studio runs no containers.`: nothing is run, whoever asks. New in Docker is the desktop app's,
+and the studio's run on its own.
 
 Started by hand, the same settings can be given in the environment instead: `DESK_SESSION_SECRET`,
 `DESK_WORKSPACE_ID`, `DESK_ORIGIN`, `HOSTNAME=127.0.0.1` and `PORT=<that port>`, and the world's database as below.

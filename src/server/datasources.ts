@@ -12,6 +12,7 @@ import type { Driver } from 'neo4j-driver'
 import { CHANGES, DATABASE_NAMES, DEFAULT_LIMIT, READS_ONLY, RUNS_CYPHER, SQL_STORES as COMPILED_TO_SQL } from '../studio/database'
 import type { Change, CypherResult } from '../studio/database'
 import { ConnectionError, sqlitePath } from './connections'
+import { runsHosted } from './hosted'
 import type { Connection } from './connections'
 import { layoutRefused } from './sqlCypher'
 import { inUse, inUseRefusal, readFrom } from './sqliteSnapshot'
@@ -80,9 +81,13 @@ export async function providerFor(connection: Connection): Promise<ConnectionPro
 // Shared with the providers: the route that runs a statement may not be the one that built its provider.
 const madeInDocker = (cache.madeInDocker ??= new WeakMap())
 
-/** What to do where a database has no graph, as one the person points the studio at may not. */
-export const NO_GRAPH_NEXT =
-  'The studio never makes a graph in a database you point it at unless you ask it to: an application using Drivine makes it when it first connects, or, on a connection of your own, not the one from the environment, Create the Graph, offered in Connections where its test says the graph is not there, makes it as that would. For a database to try things in, use New in Docker…, which makes its graph.'
+/**
+ * What to do where a database has no graph, as one the person points the studio at may not. New in Docker only where
+ * it is offered: hosted, the studio runs no containers (#267).
+ */
+export const noGraphNext = (hosted: boolean = runsHosted()): string =>
+  'The studio never makes a graph in a database you point it at unless you ask it to: an application using Drivine makes it when it first connects, or, on a connection of your own, not the one from the environment, Create the Graph, offered in Connections where its test says the graph is not there, makes it as that would.' +
+  (hosted ? '' : ' For a database to try things in, use New in Docker…, which makes its graph.')
 const ensured = (cache.ensured ??= new WeakMap())
 /**
  * Waits until a read-only transaction can read the graph just made. Oracle refuses one (ORA-01466) a table made moments
@@ -109,7 +114,8 @@ async function readable(provider: ConnectionProvider, oracle = madeInDocker.get(
 
 function ensureMadeInDocker(provider: ConnectionProvider): Promise<void> {
   const connection = madeInDocker.get(provider)
-  if (!connection) return Promise.resolve()
+  // Hosted, the studio runs no container (#267), so none of its own is looked for, and no graph made.
+  if (!connection || runsHosted()) return Promise.resolve()
   let ensuring = ensured.get(provider)
   if (!ensuring) {
     const making = (async () => {
@@ -548,7 +554,7 @@ async function sqliteSession(provider: ConnectionProvider, writes: boolean): Pro
     const nodes = `${graph}_node`
     const there = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND lower(name) = lower(?)").get(nodes)
     if (!there) {
-      throw new NoGraphError(`SQLite has no graph ${graph} in ${path}: the table ${nodes} is not there. ${NO_GRAPH_NEXT}`, true)
+      throw new NoGraphError(`SQLite has no graph ${graph} in ${path}: the table ${nodes} is not there. ${noGraphNext()}`, true)
     }
     if (writes) {
       db.close()
@@ -613,7 +619,7 @@ function sqlRefused(e: unknown, type: SqlStore, graph: string, writes = false): 
   // Postgres's undefined_table; Oracle's ORA-00942, a table or view that does not exist, in an ORA-06550 where the block
   // a write is could not be compiled for it; SQLite's, said in words alone.
   if (code === '42P01' || oracle === 942 || (oracle === 6550 && /\bORA-00942\b/.test(e.message)) || (sqlite === 1 && /^no such table/.test(e.message))) {
-    return new NoGraphError(`${DATABASE_NAMES[type]} has no graph ${graph} here: the tables ${graph}_node and ${graph}_edge are not there. ${NO_GRAPH_NEXT} (${e.message})`, true)
+    return new NoGraphError(`${DATABASE_NAMES[type]} has no graph ${graph} here: the tables ${graph}_node and ${graph}_edge are not there. ${noGraphNext()} (${e.message})`, true)
   }
   // Postgres's data exceptions: a value the statement could not take, as a regular expression that is not one.
   if (type === 'POSTGRES' && code.startsWith('22')) return new StatementError(e.message)

@@ -9,6 +9,7 @@ import { ConnectionError } from './connections'
 import type { Connection } from './connections'
 import { check, forget, StatementError } from './datasources'
 import { readHomeFile, serially, writeHomeFile } from './home'
+import { NO_CONTAINERS, runsHosted } from './hosted'
 import { hostPorts, inspectedAll, linkEligible, serves, WHOLE_ID } from './containerLink'
 import { chooseTool, CONTAINER_TOOLS, qualifiedImage, toolName } from './containerTool'
 import type { ContainerSetting, ContainerTool, ToolHere } from './containerTool'
@@ -68,9 +69,12 @@ export const docker = (args: readonly string[], line?: (text: string) => void): 
 
 /**
  * Runs a container tool's command, Docker's or Podman's, with these arguments, each line it prints given to `line` as it
- * comes. Never through a shell.
+ * comes. Never through a shell. Never hosted (#267): a host may give the studio a home of its own, where the tool's
+ * images and containers would be the hosted session's, not the person's, so nothing is run, whoever asks. The routes
+ * refuse first; this is what holds where one doesn't.
  */
 export function runTool(tool: ContainerTool, args: readonly string[], line?: (text: string) => void): Promise<Ran> {
+  if (runsHosted()) return Promise.resolve({ code: -1, out: '', err: NO_CONTAINERS })
   return new Promise(resolve => {
     let out = ''
     let err = ''

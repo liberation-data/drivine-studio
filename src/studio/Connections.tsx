@@ -13,6 +13,7 @@ import { down, lampOf, nameOf } from './connectionMenu'
 import { NoGraph } from './fetching'
 import { filePicker } from './nativeMenu'
 import { deskHost } from './hosted'
+import { hostedByDesk } from './hostedDesk'
 import { useOnline } from './online'
 
 // `noGraph`: the database has no graph, and the studio can make it there, if asked to (Create the Graph).
@@ -38,6 +39,8 @@ export function Connections() {
   const [removing, setRemoving] = useState<StudioConnection | null>(null)
   // A database to make in Docker: asked for in a sheet, then the connection made for it, started as it opens.
   const [makingInDocker, setMakingInDocker] = useState(false)
+  // Hosted, none: the studio runs no containers (#267).
+  const offered = useMemo(() => containersOffered(hostedByDesk()), [])
   const [startFor, setStartFor] = useState<string | null>(null)
   const [tests, setTests] = useState<Record<string, Test>>({})
   const [problem, setProblem] = useState<string | null>(null)
@@ -95,7 +98,7 @@ export function Connections() {
           >
             −
           </Button>
-          <Button size="small" onClick={() => setMakingInDocker(true)} title="Run a new database in Docker, and connect to it">New in Docker…</Button>
+          {offered && <Button size="small" onClick={() => setMakingInDocker(true)} title="Run a new database in Docker, and connect to it">New in Docker…</Button>}
         </Toolbar>
       }
     >
@@ -169,7 +172,7 @@ export function Connections() {
           </div>
         )}
       </Split>
-      {makingInDocker && (
+      {offered && makingInDocker && (
         <NewInDocker
           connections={connections ?? []}
           onCancel={() => setMakingInDocker(false)}
@@ -445,6 +448,8 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
   const fixed = !isNew && editing.source === 'environment'
   // Made by New in Docker: a database the studio runs, whose container it starts and stops here.
   const ranInDocker = !isNew && editing.madeInDocker === true
+  // Hosted, no container is offered, the studio's own or one to link: the server runs none then (#267).
+  const offered = useMemo(() => containersOffered(hostedByDesk()), [])
   const changed = JSON.stringify(draft) !== JSON.stringify(initial)
   const [dockerAsk, setDockerAsk] = useState(0)
   useEffect(() => {
@@ -518,7 +523,7 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
         <div className="studio-test-failed">
           <p className="desk-text-small studio-bad" role="alert">{test.message}</p>
           {/* Its container stopped, gone, or Docker not running: Docker says which, on any kind of database (#193). */}
-          {!isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).fix && (
+          {offered && !isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).fix && (
             <DockerFixOffer key={test.message} connection={editing} onMake={() => setDockerAsk(n => n + 1)} onStarted={() => onTest(editing)} onLinked={onSaved} />
           )}
           {!isNew && test.noGraph && !fixed && !editing.readOnly && <MakeGraph connection={editing} onMade={() => onTest(editing)} />}
@@ -607,13 +612,13 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
         * other connection only connects, to a database already running, a Docker one included; one to run is New in
         * Docker's. A file is not a server: there is nothing to run.
         */}
-      {ranInDocker && !file && (
+      {offered && ranInDocker && !file && (
         <RunInDocker draft={draft} connectionId={editing.id} passwordKept={hadPassword && !draft.clearPassword} onFill={set} ask={dockerAsk} />
       )}
-      {!isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).link && (
+      {offered && !isNew && dockerOffers({ fixed, file, changed, ranInDocker, linked: !!editing.dockerContainer }).link && (
         <DockerLink key={`${editing.id} ${test?.state ?? ''}`} connection={editing} passed={test?.state === 'passed'} onLinked={onSaved} />
       )}
-      {!ranInDocker && !fixed && !file && (
+      {offered && !ranInDocker && !fixed && !file && (
         <p className="desk-text-small desk-text-muted studio-new-in-docker">
           No database to connect to? <Button size="small" onClick={onNewInDocker}>New in Docker…</Button>
         </p>
@@ -621,6 +626,14 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
     </Pane>
   )
 }
+
+/**
+ * Whether the studio offers to run containers (#267): New in Docker, a connection's own container, and one to link it
+ * to. Not hosted: a host may give the studio a home of its own, where Docker's and Podman's containers would be the
+ * hosted session's, not the person's, and the server runs none then. New in Docker is the desktop app's, and the
+ * studio's run on its own.
+ */
+export const containersOffered = (hosted: boolean): boolean => !hosted
 
 /**
  * Which of a saved connection's Docker offers its editor shows (#193): the fix where its own or linked container is

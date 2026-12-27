@@ -1,13 +1,18 @@
 import { findConnection, linkContainer, toPublic } from '../../../../../server/connections'
 import { dockerOf, linkable, startLinked } from '../../../../../server/docker'
+import { NO_CONTAINERS, runsHosted } from '../../../../../server/hosted'
 import { body, failure, foreign, refuse } from '../../../../../server/http'
 
 export const dynamic = 'force-dynamic'
 
-/** How the connection's Docker container stands, for its editor to offer the fix that applies (#193): see dockerOf. */
+/**
+ * How the connection's Docker container stands, for its editor to offer the fix that applies (#193): see dockerOf.
+ * Never hosted (#267).
+ */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const refused = foreign(request)
   if (refused) return refused
+  if (runsHosted()) return refuse(404, NO_CONTAINERS)
   try {
     const { id } = await params
     return Response.json(await dockerOf(await findConnection(id)))
@@ -25,6 +30,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const refused = foreign(request)
   if (refused) return refused
+  if (runsHosted()) return refuse(404, NO_CONTAINERS)
   if (request.headers.get('origin') === null) return refuse(403, 'The studio starts containers only for its own pages.')
   try {
     const { id } = await params

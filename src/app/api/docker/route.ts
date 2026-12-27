@@ -2,6 +2,7 @@ import { findConnection } from '../../../server/connections'
 import { forget } from '../../../server/datasources'
 import { containerTool, draftOf, freePort, start, status, stop, toolOf } from '../../../server/docker'
 import type { ContainerTool } from '../../../server/containerTool'
+import { NO_CONTAINERS, runsHosted } from '../../../server/hosted'
 import { body, failure, foreign, refuse } from '../../../server/http'
 
 export const dynamic = 'force-dynamic'
@@ -13,10 +14,15 @@ export const dynamic = 'force-dynamic'
 const toolFor = async (id: unknown): Promise<ContainerTool> =>
   typeof id === 'string' && id !== '' ? toolOf(await findConnection(id)) : containerTool()
 
-/** How the container tool and the container for a connection's type stand: `?type=POSTGRES&port=55432`, and `&id=` for a saved one. */
+/**
+ * How the container tool and the container for a connection's type stand: `?type=POSTGRES&port=55432`, and `&id=` for a
+ * saved one. Never hosted, as no route here is: a hosted studio runs no containers (#267), as a host may give it a home
+ * of its own, where they would be the hosted session's and not the person's.
+ */
 export async function GET(request: Request) {
   const refused = foreign(request)
   if (refused) return refused
+  if (runsHosted()) return refuse(404, NO_CONTAINERS)
   try {
     const query = new URL(request.url).searchParams
     // ?type=NEO4J&free: a port to start a new one on.
@@ -36,6 +42,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   const refused = foreign(request)
   if (refused) return refused
+  if (runsHosted()) return refuse(404, NO_CONTAINERS)
   if (request.headers.get('origin') === null) return refuse(403, 'The studio starts containers only for its own pages.')
   try {
     const given = (await body(request)) as { action?: unknown; draft?: unknown; id?: unknown } | undefined

@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { clashOf, dockerOffers, graphHelp, IN_USE, InUseNote, inputOf, MakeGraph, makeInDocker, writesWarning } from './Connections'
+import { clashOf, containersOffered, dockerOffers, graphHelp, IN_USE, InUseNote, inputOf, MakeGraph, makeInDocker, writesWarning } from './Connections'
 import type { ConnectionInput, StudioConnection } from './database'
 import type { Container, DockerStatus } from './docker'
 
@@ -161,6 +161,13 @@ describe('makeInDocker', () => {
     const fake = api({ kind: 'missing' }, async () => { throw new Error('Port 5433 is in use by something else on this machine.') })
     await expect(makeInDocker(input, [first], fake)).rejects.toThrow(/Port 5433 is in use/)
     expect(fake.calls).toEqual(['status', 'start'])
+  })
+})
+
+describe('containersOffered', () => {
+  it('offers New in Docker and a connection\'s container on the studio run on its own, never hosted (#267)', () => {
+    expect(containersOffered(false)).toBe(true)
+    expect(containersOffered(true)).toBe(false)
   })
 })
 
