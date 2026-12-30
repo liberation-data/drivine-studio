@@ -108,6 +108,8 @@ describe('discoveryFile', () => {
     expect(discoveryFile('/srv/fornax', 'box')).toBe('/srv/fornax/hosts/box/server.json')
     expect(discoveryFile('/srv/fornax/', 'box')).toBe('/srv/fornax/hosts/box/server.json')
     expect(discoveryFile('/', 'box')).toBe('/hosts/box/server.json')
+    expect(discoveryFile('/srv/fornax', ' Studio-Mac.local')).toBe('/srv/fornax/hosts/studio-mac/server.json')
+    expect(discoveryFile('/srv/fornax', '..')).toBe('/srv/fornax/hosts/localhost/server.json')
   })
 })
 

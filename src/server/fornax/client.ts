@@ -50,7 +50,7 @@ interface Joined {
 export interface Options {
   /** Where to look for the data directory and as whom ({@link here}). */
   where?: () => Where
-  /** The host folder in `hosts` ({@link hostFolder}). */
+  /** This machine's host name, normalised into its folder in `hosts` ({@link discoveryFile}); by default os.hostname(). */
   host?: string
   /** How long the proof (GET /health) and the version check (GET /v1/info) may each take, in ms. */
   timeout?: number
@@ -177,12 +177,12 @@ export class FornaxClient {
   async embed(model: string, texts: readonly string[]): Promise<number[][]> {
     if (!texts.length) return []
     const answer = (await this.call('POST', '/v1/embeddings', { model, input: texts, encoding_format: 'float' })) as { data?: unknown }
-    const data = Array.isArray(answer?.data) ? (answer.data as { index?: unknown; embedding?: unknown }[]) : []
+    const data = Array.isArray(answer?.data) ? (answer.data as ({ index?: unknown; embedding?: unknown } | null)[]) : []
     if (data.length !== texts.length) throw new FornaxError(200, `${model} gave ${data.length} vectors for ${texts.length} texts`)
     const vectors: number[][] = new Array(texts.length)
     data.forEach((d, i) => {
-      const at = typeof d.index === 'number' ? d.index : i
-      if (!Number.isInteger(at) || at < 0 || at >= texts.length || vectors[at] || !Array.isArray(d.embedding) || !d.embedding.every(n => typeof n === 'number')) {
+      const at = typeof d?.index === 'number' ? d.index : i
+      if (!d || !Number.isInteger(at) || at < 0 || at >= texts.length || vectors[at] || !Array.isArray(d.embedding) || !d.embedding.every(n => typeof n === 'number')) {
         throw new FornaxError(200, `${model} gave a vector the studio couldn't read`)
       }
       vectors[at] = d.embedding as number[]

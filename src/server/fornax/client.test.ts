@@ -306,6 +306,32 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     await expect(c.embed('all-minilm-l6-v2', ['a', 'b'])).rejects.toThrow("couldn't read")
   })
 
+  it('refuses a vector list with a null in it as vectors it cannot read', async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') {
+        res.end(JSON.stringify({ data: [null] }))
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    await expect(client().embed('all-minilm-l6-v2', ['a'])).rejects.toEqual(new FornaxError(200, "all-minilm-l6-v2 gave a vector the studio couldn't read"))
+  })
+
+  it('gives up on a server whose /v1/info answer never ends', async () => {
+    const f = await running('token', (req, res, body) => {
+      if (req.url === '/v1/info') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.write('{"version":')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    const started = Date.now()
+    await expect(new FornaxClient({ where, host: 'box', timeout: 300 }).server()).rejects.toMatchObject({ state: { why: 'none' } })
+    expect(Date.now() - started).toBeLessThan(1_500)
+    f.server.closeAllConnections()
+  })
+
   it('asks nothing for no texts', async () => {
     expect(await client().embed('all-minilm-l6-v2', [])).toEqual([])
   })

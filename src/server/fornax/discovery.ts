@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Agent, request } from 'node:http'
 import type { IncomingMessage } from 'node:http'
-import { hostFolder } from './host'
+import { hostFolder, normalizeHost } from './host'
 import { absolute, ownFolder, under } from './strictModes'
 
 /**
@@ -65,10 +65,12 @@ export class RunningServer {
 }
 
 /**
- * The discovery file of a data directory for this machine: `<dataDir>/hosts/<host>/server.json`, the data directory as
- * given, never normalised, so a `..` after a link in it leads where the server's does ({@link absolute}).
+ * The discovery file of a data directory for the machine `host` names: `<dataDir>/hosts/<host>/server.json`, the host
+ * normalised ({@link normalizeHost}) as ServerDiscovery.file does, so a name given as gethostname() has it finds the
+ * server's folder and never one outside `hosts`; the data directory as given, never normalised, so a `..` after a
+ * link in it leads where the server's does ({@link absolute}).
  */
-export const discoveryFile = (dataDir: string, host: string = hostFolder()): string => under(dataDir, HOSTS_DIR, host, FILE_NAME)
+export const discoveryFile = (dataDir: string, host: string = hostFolder()): string => under(dataDir, HOSTS_DIR, normalizeHost(host), FILE_NAME)
 
 /** A loopback url as a server writes it, and nothing more: never a name, localhost included, nor another spelling. */
 const URL = /^http:\/\/(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/

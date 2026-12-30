@@ -96,8 +96,8 @@ export function userConfigDir(platform: NodeJS.Platform, home: string): string {
  * The data directory, by the rules above.
  *
  * @throws ConfigRefused for a config that is there but isn't taken: one on a path or of an owner someone else could
- *         change, a link, one over 16 KiB or that isn't UTF-8 text, one with a byte order mark (or, the machine's, a
- *         NUL byte), a key given twice, a malformed escape, or any setting SharedLocations refuses ({@link check}): a
+ *         change (a link of this user's or root's is followed, as StrictModes does), one over 16 KiB or that isn't
+ *         UTF-8 text, one with a byte order mark (or, the machine's, a NUL byte), a key given twice, a malformed escape, or any setting SharedLocations refuses ({@link check}): a
  *         key it doesn't take, a key with no value, a path that isn't a full one or ~/... and the rest. fornax-api
  *         refuses such a file too, and starts no server by it, so its data-dir names no server to join
  */
