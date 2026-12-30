@@ -1,16 +1,25 @@
 import { request } from 'node:http'
-import type { Agent, ClientRequest, IncomingMessage } from 'node:http'
-import { agentFor, ANSWER_HEADER, CHALLENGE_HEADER, Challenge, discoveryFile, HEALTH_TIMEOUT, proves, provedOn, readServer } from './discovery'
+import type { ClientRequest, IncomingMessage } from 'node:http'
+import type { Socket } from 'node:net'
+import { agentFor, ANSWER_HEADER, CHALLENGE_HEADER, Challenge, discoveryFile, HEALTH_TIMEOUT, provedSocket, readServer } from './discovery'
 import type { RunningServer } from './discovery'
 import { ConfigRefused, dataDir, here } from './locations'
 import type { Where } from './locations'
 
 /**
  * The studio's client of the shared Fornax4j server (F4J-001), read-only: it joins a server that runs, and never starts,
- * installs, updates or stops one. Each call finds the server when there is none found yet, or after the last one failed
- * (a 401, a refused connection, a response without the server's proof: rule 2.11 and openai-server.md's "Checking it's
- * your server"), and puts a fresh challenge on every request, so a response from anything else is dropped. A request
- * that may have reached a server is never sent again; one that never connected is, once, to the server found again.
+ * installs, updates or stops one.
+ *
+ * Every call is openai-server.md's "Checking it's your server", steps 1 to 4, done literally, on a connection of its
+ * own that nothing else shares: open a new connection; prove the server on it (GET /health with a challenge and no
+ * token); send the request on that same connection, with a new challenge and the token; take the reply only with the
+ * server's answer to that challenge; close the connection. A reply without the answer, or a 401, makes the client
+ * forget the server, and fails the call, which may have reached it, so is never sent again; the next call finds the
+ * server anew (server.json read again, rule 2.11). A call whose proof failed, or whose connection closed before its
+ * request went, never sent the token, so the server is found again and the call made once more.
+ *
+ * What is shared between calls is the server found (its url, token and version) and nothing on the socket path, so
+ * calls running at once can't hand one another a connection, a token or a stale state.
  */
 
 /** The Fornax4j line the studio works with: 0.y before 1.0, as a minor release may break what the one before did. */
@@ -39,13 +48,9 @@ export class FornaxError extends Error {
   }
 }
 
-/** A server found and proved, with the agent its requests go on; dropped once a call on it fails, or forget() is called. */
+/** A server found and proved, and its version checked: all a call needs, as it makes its own connection. */
 interface Joined {
   server: RunningServer
-  agent: Agent
-  dropped?: boolean
-  /** The proof under way on a new connection ({@link FornaxClient.proved}), which every request cut off meanwhile waits on. */
-  proving?: Promise<boolean>
 }
 
 /** What a FornaxClient is told, for tests: by default this process's Where, this machine's host folder, and 2 s. */
@@ -75,14 +80,12 @@ export class FornaxClient {
     return this.join().then(j => j.server)
   }
 
-  /** Forgets the server found, so the next call finds it again; calls on their way to it fail, never sent again. */
+  /** Forgets the server found, so the next call finds it again. Calls on their way finish on their own connections. */
   forget(): void {
-    const was = this.#joined
     this.#joined = undefined
-    void was?.then(drop, () => undefined)
   }
 
-  /** {@link forget}, if `joining` is still the server in use: a call that failed late never drops one found since. */
+  /** {@link forget}, if `joining` is still the server in use: a call that failed late never forgets one found since. */
   private forgetIf(joining: Promise<Joined>): void {
     if (this.#joined === joining) this.forget()
   }
@@ -114,47 +117,40 @@ export class FornaxClient {
     const file = discoveryFile(dir, this.options.host)
     const server = await readServer(file, where.uid)
     if (!server) throw new FornaxUnavailable({ why: 'none', detail: `no Fornax4j server is running (none named in ${file})` })
-    const agent = agentFor()
-    if (!(await proves(server, agent, this.options.timeout))) {
-      agent.destroy()
-      throw new FornaxUnavailable({ why: 'none', detail: `${file} names a server that isn't running, or isn't answering` })
-    }
-    const joined = { server, agent }
     let version: string
     try {
-      version = await this.versionOf(joined)
+      version = await this.versionOf(server)
     } catch (e) {
-      agent.destroy()
       if (e instanceof FornaxUnavailable) throw e
+      if (e instanceof NotProved) throw new FornaxUnavailable({ why: 'none', detail: `${file} names a server that isn't running, or isn't answering` })
       throw new FornaxUnavailable({ why: 'none', detail: `Fornax4j's version couldn't be read: ${(e as Error).message}` })
     }
     if (lineOf(version) !== LINE) {
-      agent.destroy()
       throw new FornaxUnavailable({ why: 'version', version, detail: `Fornax4j ${version} is running; the studio works with Fornax4j ${LINE}.x` })
     }
-    return joined
+    return { server }
   }
 
   /** The server's own version (GET /v1/info), or server.json's from one older than that route (a 404). */
-  private async versionOf(joined: Joined): Promise<string> {
-    const reply = await this.proved(joined, 'GET', '/v1/info', undefined, this.options.timeout ?? HEALTH_TIMEOUT)
-    if (reply.status === 404) return joined.server.version
+  private async versionOf(server: RunningServer): Promise<string> {
+    const reply = await this.exchange(server, 'GET', '/v1/info', undefined, this.options.timeout ?? HEALTH_TIMEOUT)
+    if (reply.status === 404) return server.version
     if (reply.status !== 200) throw new FornaxUnavailable({ why: 'none', detail: `Fornax4j's /v1/info answered ${reply.status}` })
     const version = (reply.body as { version?: unknown } | undefined)?.version
-    return typeof version === 'string' ? version : joined.server.version
+    return typeof version === 'string' ? version : server.version
   }
 
   /**
-   * `body` to `path` on the server, with its answer as JSON. A 401 or a response without the proof drops the server
-   * (it restarted, or something else took its port), and fails the call; a call that never connected is sent once
-   * more, to the server found again.
+   * `body` to `path` on the server, with its answer as JSON, by {@link exchange}. A 401 or a reply without the proof
+   * forgets the server and fails the call, never sent again, as does a connection lost once the request was written; a call that never sent the token (the proof failed, or the
+   * connection closed first) is made once more, to the server found again.
    */
   async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
     for (let attempt = 0; ; attempt++) {
       const joining = this.join()
-      const joined = await joining
+      const { server } = await joining
       try {
-        const reply = await this.proved(joined, method, path, body)
+        const reply = await this.exchange(server, method, path, body)
         if (reply.status === 401) {
           this.forgetIf(joining)
           throw new FornaxError(401, 'Fornax4j refused the studio: it may have restarted')
@@ -162,19 +158,23 @@ export class FornaxClient {
         if (reply.status < 200 || reply.status >= 300) throw new FornaxError(reply.status, errorMessage(reply.body) ?? `Fornax4j answered ${reply.status}`)
         return reply.body
       } catch (e) {
-        if (e instanceof NeverConnected && attempt === 0) {
+        if (e instanceof NotProved && attempt === 0) {
           this.forgetIf(joining)
           continue
         }
-        if (e instanceof NeverConnected || e instanceof Unproven || e instanceof Dropped) this.forgetIf(joining)
-        throw e instanceof NeverConnected || e instanceof Unproven || e instanceof Dropped ? new FornaxUnavailable({ why: 'none', detail: e.message }) : e
+        if (e instanceof NotProved || e instanceof Unproven || e instanceof Lost) {
+          this.forgetIf(joining)
+          throw new FornaxUnavailable({ why: 'none', detail: e.message })
+        }
+        throw e
       }
     }
   }
 
   /**
    * The texts' vectors from `model` (POST /v1/embeddings, as floats), in the texts' order: normalised, as Fornax4j
-   * gives them, so a dot product is the cosine. Rejects with a FornaxError for a model the server can't run.
+   * gives them, so a dot product is the cosine. One call for all of them, so one proof covers the batch. Rejects with a
+   * FornaxError for a model the server can't run.
    */
   async embed(model: string, texts: readonly string[]): Promise<number[][]> {
     if (!texts.length) return []
@@ -193,123 +193,91 @@ export class FornaxClient {
   }
 
   /**
-   * {@link send}, on a connection a proof came on (openai-server.md's "Checking it's your server", steps 2 and 3): a
-   * request given a new one, as the server closed the one proved, is cut off before the token goes, and one on the one
-   * proved that the server closed before answering is given up; the server is proved again on a new connection, and the
-   * request sent on it. A server that no longer proves itself is dropped, and the
-   * call goes to the server found again, never sent there; one that closes each connection fails the call, as the
-   * token can't be pinned to one.
+   * One request on a connection of its own, proved first: a new agent and its one socket; the proof on it
+   * ({@link provedSocket}); the request on that same socket, with a new challenge and the token, its reply taken only
+   * with the server's answer; the agent destroyed after, whatever happened. Rejects with {@link NotProved} when the token
+   * never went (no proof, or the proved socket closed before the request was written), and {@link Unproven} for a reply
+   * without the answer. The request is given up after `limit` ms, when given.
    */
-  private async proved(joined: Joined, method: string, path: string, body?: unknown, limit?: number): Promise<{ status: number; body: unknown }> {
-    for (let tries = 0; ; tries++) {
-      try {
-        return await this.send(joined, method, path, body, limit)
-      } catch (e) {
-        if (!(e instanceof Unpinned)) throw e
-        if (tries === 2) throw new Unproven(`Fornax4j at ${joined.server.url} closes each connection, so the token can't go on one it proved`)
-        joined.proving ??= proves(joined.server, joined.agent, this.options.timeout).then(ok => {
-          // Dropped in the same step as the proof ends, so no request queued behind it takes its socket first.
-          if (!ok) drop(joined)
-          joined.proving = undefined
-          return ok
-        })
-        // Not sent: the server is found again, once, as for a refused connection (it may have restarted elsewhere).
-        if (!(await joined.proving)) throw new NeverConnected(`Fornax4j at ${joined.server.url} no longer proves it holds the token`)
-      }
+  private async exchange(server: RunningServer, method: string, path: string, body?: unknown, limit?: number): Promise<{ status: number; body: unknown }> {
+    const agent = agentFor()
+    try {
+      const proved = await provedSocket(server, agent, this.options.timeout)
+      if (!proved) throw new NotProved(`Fornax4j at ${server.url} didn't prove it holds the token`)
+      return await send(server, agent, proved, method, path, body, limit)
+    } finally {
+      agent.destroy()
     }
   }
+}
 
-  /**
-   * One request, with a fresh challenge and the token, its answer checked; its body as JSON, or undefined for none.
-   * Given up after `limit` ms, when given: the version check is, so a server that hangs on it can't hold every call.
-   */
-  private send(joined: Joined, method: string, path: string, body?: unknown, limit?: number): Promise<{ status: number; body: unknown }> {
-    const challenge = Challenge.of(joined.server.reveal())
-    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8')
-    return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
-      let req: ClientRequest | undefined
-      let reply: IncomingMessage | undefined
-      const timer = limit === undefined ? undefined : setTimeout(() => req?.destroy(new Error(`Fornax4j didn't answer ${path} within ${limit} ms`)), limit)
-      const resolved = (v: { status: number; body: unknown }) => {
-        clearTimeout(timer)
-        resolve(v)
-      }
-      const rejected = (e: unknown) => {
-        clearTimeout(timer)
-        reject(e)
-      }
-      req = request(
-        `${joined.server.url}${path}`,
-        {
-          method,
-          agent: joined.agent,
-          headers: {
-            [CHALLENGE_HEADER]: challenge.header,
-            Authorization: `Bearer ${joined.server.reveal()}`,
-            ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
-          },
+/**
+ * `path` on `proved`, the socket the server just proved on, through `agent`, whose only socket it is: should the agent
+ * give the request any other (the server closed the proved one), it is cut off before a byte is written.
+ */
+function send(server: RunningServer, agent: ReturnType<typeof agentFor>, proved: Socket, method: string, path: string, body?: unknown, limit?: number): Promise<{ status: number; body: unknown }> {
+  const challenge = Challenge.of(server.reveal())
+  const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8')
+  return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
+    let req: ClientRequest | undefined
+    const timer = limit === undefined ? undefined : setTimeout(() => req?.destroy(new Error(`Fornax4j didn't answer ${path} within ${limit} ms`)), limit)
+    const settle = <T>(f: (v: T) => void) => (v: T) => {
+      clearTimeout(timer)
+      f(v)
+    }
+    const resolved = settle(resolve)
+    const rejected = settle(reject)
+    req = request(
+      `${server.url}${path}`,
+      {
+        method,
+        agent,
+        headers: {
+          [CHALLENGE_HEADER]: challenge.header,
+          Authorization: `Bearer ${server.reveal()}`,
+          ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': payload.length } : {}),
         },
-        r => {
-          reply = r
-          const proved = challenge.answeredBy(r)
-          // Dropped now, not once the call has failed: a request queued behind this one would take its socket first.
-          if (!proved || r.statusCode === 401) joined.dropped = true
-          if (!proved) {
-            r.resume()
-            rejected(new Unproven(`a reply on Fornax4j's port came without its proof (${ANSWER_HEADER})`))
-            return
+      },
+      r => {
+        if (!challenge.answeredBy(r)) {
+          r.resume()
+          rejected(new Unproven(`a reply on Fornax4j's port came without its proof (${ANSWER_HEADER})`))
+          return
+        }
+        const chunks: Buffer[] = []
+        r.on('data', (c: Buffer) => chunks.push(c))
+        r.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8')
+          let parsed: unknown
+          try {
+            parsed = text === '' ? undefined : JSON.parse(text)
+          } catch {
+            parsed = undefined
           }
-          const chunks: Buffer[] = []
-          r.on('data', (c: Buffer) => chunks.push(c))
-          r.on('end', () => {
-            const text = Buffer.concat(chunks).toString('utf8')
-            let parsed: unknown
-            try {
-              parsed = text === '' ? undefined : JSON.parse(text)
-            } catch {
-              parsed = undefined
-            }
-            resolved({ status: r.statusCode ?? 0, body: parsed })
-          })
-          r.on('error', e => rejected(joined.dropped ? new Dropped(`Fornax4j was dropped while ${path} was on its way, as another call on it failed`) : e))
-        },
-      )
-      // A request queued for the agent's one connection is given a new one once the agent is destroyed: never sent there.
-      req.on('socket', socket => {
-        if (joined.dropped) req?.destroy()
-        // A connection no proof came on (the one proved was closed): not sent there. One proved is, a proof under way or not.
-        else if (!provedOn.has(socket)) req?.destroy(new Unpinned(`${path} had no connection Fornax4j had proved itself on`))
-      })
-      req.on('error', (e: NodeJS.ErrnoException) => {
-        // Cut off before it was sent, its connection unproved: {@link proved} proves the server on a new one first.
-        if (e instanceof Unpinned) return rejected(e)
-        // Cut off by a drop (another call's failure, or forget()): it may have reached the server, so it isn't sent again.
-        if (joined.dropped) return rejected(new Dropped(`Fornax4j was dropped while ${path} was on its way, as another call on it failed`))
-        // Never reached a server: refused, or a kept-alive socket the server had closed before this request went on it.
-        // As for a new connection, {@link proved} proves the server on another first: the server isn't dropped, so the
-        // calls queued behind this one, never sent, aren't failed with it.
-        const never = e.code === 'ECONNREFUSED' || (req?.reusedSocket === true && e.code === 'ECONNRESET' && reply === undefined)
-        rejected(never ? new Unpinned(`Fornax4j closed the connection ${path} went on`) : e)
-      })
-      req.end(payload)
+          resolved({ status: r.statusCode ?? 0, body: parsed })
+        })
+        r.on('error', rejected)
+      },
+    )
+    req.on('socket', socket => {
+      // 'socket' comes before the request is written: on any but the proved socket, nothing is.
+      if (socket !== proved || proved.destroyed) req?.destroy(new NotProved(`Fornax4j closed the connection it proved itself on before ${path} went`))
     })
-  }
+    req.on('error', (e: unknown) => {
+      if (e instanceof NotProved) return rejected(e)
+      // Lost once written: it may have reached the server, so it is never sent again.
+      rejected(new Lost(`the connection to Fornax4j was lost during ${path}: ${(e as Error).message}`))
+    })
+    req.end(payload)
+  })
 }
 
-/** Marks a server dropped, then closes its connections, so the requests on them fail as {@link Dropped}. */
-function drop(joined: Joined): void {
-  joined.dropped = true
-  joined.agent.destroy()
-}
-
-/** A request that never reached a server, so may be sent once more, to the server found again. */
-class NeverConnected extends Error {}
-/** A reply without the server's proof: from something else on its port. */
+/** A call that never sent the token: no proof came, or the proved connection closed first. Made once more, found anew. */
+class NotProved extends Error {}
+/** A reply without the server's proof: from something else on its port. The server is forgotten, the call not resent. */
 class Unproven extends Error {}
-/** A request not sent, as its connection is new, or the server closed the one proved: the server is proved on a new one first. */
-class Unpinned extends Error {}
-/** A request cut off as its server was dropped: it may have reached it, so it isn't sent again. */
-class Dropped extends Error {}
+/** A request lost once written (a reset, a time limit): it may have reached the server, so it is never sent again. */
+class Lost extends Error {}
 
 function errorMessage(body: unknown): string | undefined {
   const message = (body as { error?: { message?: unknown } } | undefined)?.error?.message

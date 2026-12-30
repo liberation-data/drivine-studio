@@ -200,17 +200,48 @@ export function alive(pid: number): boolean {
 }
 
 /**
- * The agent a server is talked to on: its own, one socket kept alive, so the token goes on the connection the proof
- * came on where it can (openai-server.md, "Checking it's your server", step 3). Never the global agent, and never a
- * proxy: http.request with an agent of its own goes straight to the address.
+ * A connection of one call's own: a new agent that keeps its one socket alive between the proof and the request, so
+ * the token goes on the connection the proof came on (openai-server.md, "Checking it's your server", step 3), and that
+ * the call destroys once it is done. Never the global agent, and never a proxy: http.request with an agent of its own
+ * goes straight to the address.
  */
 export const agentFor = (): Agent => new Agent({ keepAlive: true, maxSockets: 1 })
 
 /**
- * The connections a {@link proves} proof came on: the only ones the token may go on, as a connection keeps its peer,
- * and a process that took the port after a crash can only be reached on a new one (openai-server.md, step 3).
+ * The connection the server proved on, or undefined when it didn't: the stale check, as {@link proves}, but waiting for
+ * the reply's end too (within `timeout`), so that the socket is free for the request a call sends on it next.
  */
-export const provedOn = new WeakSet<Socket>()
+export async function provedSocket(server: RunningServer, agent: Agent, timeout: number = HEALTH_TIMEOUT, isAlive: (pid: number) => boolean = alive): Promise<Socket | undefined> {
+  if (!isAlive(server.pid)) return undefined
+  const challenge = Challenge.of(server.reveal())
+  return new Promise<Socket | undefined>(resolved => {
+    let settled = false
+    const done = (socket: Socket | undefined) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolved(socket)
+    }
+    const req = request(`${server.url}/health`, { method: 'GET', agent, headers: { [CHALLENGE_HEADER]: challenge.header } }, reply => {
+      if (!challenge.answeredBy(reply)) {
+        done(undefined)
+        reply.resume()
+        return
+      }
+      const socket = reply.socket
+      reply.on('end', () => done(socket))
+      reply.on('error', () => done(undefined))
+      reply.resume()
+    })
+    // The whole of it, connecting and the body included, within `timeout`: a body that never ends isn't waited on.
+    const timer = setTimeout(() => {
+      done(undefined)
+      req.destroy()
+    }, timeout)
+    req.on('error', () => done(undefined))
+    req.end()
+  })
+}
 
 /**
  * The stale check: whether the server's process is alive, and then whether the process listening at its url proves it
@@ -230,12 +261,9 @@ export async function proves(server: RunningServer, agent: Agent, timeout: numbe
     }
     const req = request(`${server.url}/health`, { method: 'GET', agent, headers: { [CHALLENGE_HEADER]: challenge.header } }, reply => {
       // Answered once the headers are in: a body that never ends isn't waited on.
-      const ok = challenge.answeredBy(reply)
-      if (ok) provedOn.add(reply.socket)
-      done(ok)
+      done(challenge.answeredBy(reply))
       reply.resume()
     })
-    // The whole of it, connecting included, within `timeout`: a socket idle timeout alone would let a slow drip run on.
     const timer = setTimeout(() => {
       done(false)
       req.destroy()

@@ -24,15 +24,19 @@ type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void
 /** A Fornax4j server stand-in on loopback that holds `token` and attests every response, as the real one does. */
 async function fornax(token: string, handle: Handler, attests = true) {
   const K = createHash('sha256').update(token).digest()
-  const seen: { path: string; authorization: string; first: string }[] = []
-  // The path of the first request on each connection: the token may only go on one a /health proof came first on.
+  const seen: { path: string; authorization: string; first: string; conn: number }[] = []
+  // The path of the first request on each connection, and each connection's number: the token may only go on one a
+  // /health proof came first on, and each call has a connection of its own.
   const firsts = new WeakMap<object, string>()
+  const conns = new WeakMap<object, number>()
+  let opened = 0
   const server = createServer((req, res) => {
     if (!firsts.has(req.socket)) firsts.set(req.socket, req.url ?? '')
+    if (!conns.has(req.socket)) conns.set(req.socket, ++opened)
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => chunks.push(c))
     req.on('end', () => {
-      seen.push({ path: req.url ?? '', authorization: String(req.headers.authorization ?? ''), first: firsts.get(req.socket) ?? '' })
+      seen.push({ path: req.url ?? '', authorization: String(req.headers.authorization ?? ''), first: firsts.get(req.socket) ?? '', conn: conns.get(req.socket) ?? 0 })
       const challenge = String(req.headers['x-desk-challenge'] ?? '')
       const nonce = challenge.slice(0, 22)
       if (attests && createHmac('sha256', K).update('fornax-challenge.v1.' + nonce).digest('base64url') === challenge.slice(23)) {
@@ -126,10 +130,11 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
       [4, 0],
       [7, 1],
     ])
-    expect(f.seen.map(s => [s.path, s.authorization !== ''])).toEqual([
-      ['/health', false],
-      ['/v1/info', true],
-      ['/v1/embeddings', true],
+    expect(f.seen.map(s => [s.path, s.authorization !== '', s.conn])).toEqual([
+      ['/health', false, 1],
+      ['/v1/info', true, 1],
+      ['/health', false, 2],
+      ['/v1/embeddings', true, 2],
     ])
     expect(String(await c.server())).not.toContain('token-one')
   })
@@ -203,7 +208,7 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(2)
     refuse = false
     await c.embed('all-minilm-l6-v2', ['a'])
-    expect(f.seen.filter(s => s.path === '/health')).toHaveLength(2)
+    expect(f.seen.filter(s => s.path === '/v1/info'), 'found again after the 401').toHaveLength(2)
   })
 
   it('drops a reply without the proof, and does not send the request again', async () => {
@@ -221,7 +226,7 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(2)
   })
 
-  it('fails, never sends again, a call on its way when another drops the server, and keeps the server found since', async () => {
+  it('finishes the calls on their own connections when another gets a 401, and finds the server again for the next', async () => {
     let calls = 0
     const f = await running('token', (req, res, body) => {
       if (req.url === '/v1/embeddings' && ++calls === 1) {
@@ -233,15 +238,12 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     })
     const c = client()
     await c.server()
-    const a = c.embed('all-minilm-l6-v2', ['a'])
-    const b = c.embed('all-minilm-l6-v2', ['b'])
-    await expect(a).rejects.toMatchObject({ status: 401 })
-    const again = c.server()
-    // Rejected, not sent again: sent again, it would have reached the server found again, which answers.
-    await expect(b).rejects.toBeInstanceOf(FornaxUnavailable)
-    await again
+    const [a, b] = await Promise.allSettled([c.embed('all-minilm-l6-v2', ['a']), c.embed('all-minilm-l6-v2', ['bb'])])
+    expect(a).toMatchObject({ status: 'rejected', reason: { status: 401 } })
+    expect(b).toEqual({ status: 'fulfilled', value: [[2, 0]] })
     expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
-    expect(f.seen.filter(s => s.path === '/health'), 'the server found again is kept').toHaveLength(2)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings'), 'none sent again').toHaveLength(3)
+    expect(f.seen.filter(s => s.path === '/v1/info'), 'found again after the 401').toHaveLength(2)
   })
 
   it('gives up on a server that hangs on /v1/info, rather than hold every call', async () => {
@@ -335,16 +337,16 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     f.server.closeAllConnections()
   })
 
-  it('finds the server again after forget(), and fails a call on its way without sending it again', async () => {
+  it('finds the server again after forget(), letting a call on its way finish on its own connection', async () => {
     const f = await running('token')
     const c = client()
     await c.server()
     const onItsWay = c.embed('all-minilm-l6-v2', ['a'])
     c.forget()
-    await expect(onItsWay).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(await onItsWay).toEqual([[1, 0]])
     expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
-    expect(f.seen.filter(s => s.path === '/health')).toHaveLength(2)
-    expect(f.seen.filter(s => s.path === '/v1/embeddings').length, 'the call cut off is not sent again').toBeLessThanOrEqual(2)
+    expect(f.seen.filter(s => s.path === '/v1/info'), 'found again after forget()').toHaveLength(2)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(2)
   })
 
   it("is unavailable, saying so, when the account's home can't be had", async () => {
@@ -386,54 +388,23 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     await expect(client().embed('all-minilm-l6-v2', ['a'])).rejects.toEqual(new FornaxError(503, 'Fornax4j answered 503'))
   })
 
-  it('never sends the calls still queued for its connection once the server is dropped', async () => {
-    let held = 0
-    const f = await running('token', (req, res, body) => {
-      if (req.url === '/v1/embeddings' && ++held === 1) return // held: the calls behind it wait for the one connection
-      info('0.4.11')(req, res, body)
-    })
-    const c = client()
-    await c.server()
-    const calls = ['a', 'b', 'c'].map(t => c.embed('all-minilm-l6-v2', [t]))
-    calls.forEach(p => p.catch(() => undefined))
-    while (!f.seen.some(s => s.path === '/v1/embeddings')) await new Promise(done => setTimeout(done, 5))
-    c.forget()
-    for (const p of calls) await expect(p).rejects.toBeInstanceOf(FornaxUnavailable)
-    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(1)
-    f.server.closeAllConnections()
-  })
+  /** Whether every request with the token went on a connection of its own, right after a /health proof on it. */
+  const pinned = (seen: { path: string; authorization: string; conn: number }[]): boolean => {
+    const byConn = new Map<number, string[]>()
+    for (const s of seen) byConn.set(s.conn, [...(byConn.get(s.conn) ?? []), s.authorization === '' ? s.path : `${s.path}+token`])
+    return [...byConn.values()].every(paths => paths[0] === '/health' && paths.slice(1).length <= 1 && paths.slice(1).every(p => p.endsWith('+token')))
+  }
 
-  it('proves the server again before sending the token on a new connection, as the one proved was closed', async () => {
+  it('makes each call on a connection of its own, the token only after a proof on it, however many run at once', async () => {
     const f = await running('token')
     const c = client()
-    await c.embed('all-minilm-l6-v2', ['a'])
-    f.server.closeIdleConnections() // as a server closes a connection left idle
-    await new Promise(done => setTimeout(done, 20))
-    expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
-    const sent = f.seen.filter(s => s.authorization !== '')
-    expect(sent).toHaveLength(3)
-    expect(sent.map(s => s.first), 'each token went on a connection a proof came first on').toEqual(['/health', '/health', '/health'])
+    const results = await Promise.all(Array.from({ length: 40 }, (_, i) => c.embed('all-minilm-l6-v2', ['x'.repeat(i + 1)])))
+    expect(results).toEqual(results.map((_, i) => [[i + 1, 0]]))
+    expect(pinned(f.seen), 'one proof, then one request, on each connection').toBe(true)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(40)
   })
 
-  it('sends every call of a stream once the server is proved again on a new connection, proving it once', async () => {
-    const f = await running('token')
-    const c = client()
-    await c.embed('all-minilm-l6-v2', ['a'])
-    f.server.closeIdleConnections() // as a server closes a connection left idle
-    await new Promise(done => setTimeout(done, 20))
-    const settled: Promise<number[][]>[] = []
-    // One a turn, so some are queued behind the proof's own /health on the one connection.
-    for (let i = 0; i < 40; i++) {
-      settled.push(c.embed('all-minilm-l6-v2', ['x'.repeat(i + 1)]))
-      await new Promise(done => setImmediate(done))
-    }
-    const results = (await Promise.allSettled(settled)).map(r => (r.status === 'fulfilled' ? r.value : String(r.reason)))
-    expect(results).toEqual(settled.map((_, i) => [[i + 1, 0]]))
-    expect(f.seen.filter(s => s.path === '/health'), 'proved once on finding it, and once on the new connection').toHaveLength(2)
-    expect(f.seen.filter(s => s.authorization !== '').every(s => s.first === '/health'), 'each token went on a connection a proof came first on').toBe(true)
-  })
-
-  it('never sends the token on a new connection to a process that took the port and cannot prove it', async () => {
+  it('never sends the token to a process that took the port and cannot prove it, and sends the calls nowhere else', async () => {
     let attest = true
     const f = await fornax('token', (req, res, body) => info('0.4.11')(req, res, body))
     servers.push(f.server)
@@ -446,88 +417,83 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     })
     const c = client()
     await c.embed('all-minilm-l6-v2', ['a'])
-    f.server.closeIdleConnections() // the server's gone, and something else holds its port
-    await new Promise(done => setTimeout(done, 20))
     attest = false
-    const calls = [c.embed('all-minilm-l6-v2', ['b']), c.embed('all-minilm-l6-v2', ['c'])]
-    for (const p of calls) await expect(p).rejects.toBeInstanceOf(FornaxUnavailable)
-    expect(f.seen.filter(s => s.authorization !== '')).toHaveLength(2)
+    const calls = await Promise.allSettled([c.embed('all-minilm-l6-v2', ['b']), c.embed('all-minilm-l6-v2', ['c'])])
+    expect(calls.map(r => r.status)).toEqual(['rejected', 'rejected'])
+    for (const r of calls) expect((r as PromiseRejectedResult).reason).toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.authorization !== ''), 'only the first call, and the version check before it').toHaveLength(2)
   })
 
-  it('never sends the token to a server that closes each connection, as none is the one proved', async () => {
+  it('never sends the token to a server that closes each connection after its proof', async () => {
     const f = await running('token')
-    f.server.prependListener('request', (_req, res) => res.setHeader('Connection', 'close'))
-    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none', detail: expect.stringContaining('closes each connection') } })
-    expect(f.seen.map(s => [s.path, s.authorization])).toEqual([
-      ['/health', ''],
-      ['/health', ''],
-      ['/health', ''],
-    ])
+    f.server.prependListener('request', (req, res) => {
+      if (req.url === '/health') res.setHeader('Connection', 'close')
+    })
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none' } })
+    expect(f.seen.map(s => [s.path, s.authorization])).toEqual([['/health', '']])
   })
 
-
-  it('sends none of the calls queued behind a reply without the proof, or a 401', async () => {
-    for (const refusal of ['unproven', '401']) {
-      let n = 0
-      const f = await running('token', (req, res, body) => {
-        if (req.url === '/v1/embeddings' && ++n === 1) {
-          if (refusal === '401') {
-            res.statusCode = 401
-            res.end('{"error":{"message":"refused"}}')
-            return
-          }
-          res.removeHeader('X-Desk-Attestation')
-        }
-        info('0.4.11')(req, res, body)
-      })
-      const c = client()
-      await c.server()
-      const calls = await Promise.allSettled(['a', 'b', 'c'].map(t => c.embed('all-minilm-l6-v2', [t])))
-      expect(calls.map(r => r.status), refusal).toEqual(['rejected', 'rejected', 'rejected'])
-      expect(f.seen.filter(s => s.path === '/v1/embeddings'), `no request after the ${refusal} reply`).toHaveLength(1)
-    }
+  it('finds the server again, once, for a call whose proved connection closed before its request went', async () => {
+    let close = false
+    const f = await running('token')
+    f.server.prependListener('request', (req, res) => {
+      if (close && req.url === '/health') {
+        close = false
+        res.setHeader('Connection', 'close')
+      }
+    })
+    const c = client()
+    await c.server()
+    close = true
+    expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
+    expect(f.seen.filter(s => s.path === '/v1/embeddings'), 'sent once, after the server was found again').toHaveLength(1)
+    expect(pinned(f.seen)).toBe(true)
   })
 
-  it('sends the calls queued behind one whose kept-alive connection the server reset, once it is proved on a new one', async () => {
-    let n = 0
+  it('fails, never sends again, a call whose connection was lost once its request was written', async () => {
     const f = await running('token', (req, res, body) => {
-      if (req.url === '/v1/embeddings' && ++n === 1) {
-        req.socket.destroy() // as a server closes a connection left idle just as a request goes on it
+      if (req.url === '/v1/embeddings') {
+        req.socket.destroy()
         return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    await expect(client().embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(1)
+  })
+
+  it('never takes the old token to the server restarted on a new port, nor sends a call twice, across a restart mid-batch', async () => {
+    let started!: () => void
+    const going = new Promise<void>(done => (started = done))
+    const first = await running('old-token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') {
+        started()
+        return // held: the server dies with it
       }
       info('0.4.11')(req, res, body)
     })
     const c = client()
     await c.server()
-    const calls = await Promise.allSettled(['a', 'bb', 'ccc'].map(t => c.embed('all-minilm-l6-v2', [t])))
-    expect(calls.map(r => (r.status === 'fulfilled' ? r.value : String(r.reason)))).toEqual([[[1, 0]], [[2, 0]], [[3, 0]]])
-    expect(f.seen.filter(s => s.path === '/health'), 'proved once on finding it, and once on the new connection').toHaveLength(2)
-    expect(f.seen.filter(s => s.authorization !== '').every(s => s.first === '/health'), 'each token went on a connection a proof came first on').toBe(true)
-  })
-
-  it('sends a call waiting on a proof that forget() cut off to the server found again, never unproved', async () => {
-    let hold = false
-    const held: (() => void)[] = []
-    const f = await running('token')
-    f.server.prependListener('request', (req, res) => {
-      if (hold && req.url === '/health') {
-        const end = res.end.bind(res) as (...a: unknown[]) => ServerResponse
-        res.end = ((...a: unknown[]) => (held.push(() => end(...a)), res)) as typeof res.end
-      }
-    })
-    const c = client()
-    await c.embed('all-minilm-l6-v2', ['a'])
-    f.server.closeIdleConnections() // so the next call proves the server again on a new connection
-    await new Promise(done => setTimeout(done, 20))
-    hold = true
-    const call = c.embed('all-minilm-l6-v2', ['abc'])
-    while (f.seen.filter(s => s.path === '/health').length < 2) await new Promise(done => setTimeout(done, 5))
-    c.forget()
-    hold = false
-    held.splice(0).forEach(go => go())
-    expect(await call).toEqual([[3, 0]])
-    expect(f.seen.filter(s => s.path === '/health')).toHaveLength(3)
-    expect(f.seen.filter(s => s.authorization !== '').every(s => s.first === '/health'), 'each token went on a connection a proof came first on').toBe(true)
+    const before = Array.from({ length: 5 }, (_, i) => c.embed('all-minilm-l6-v2', [`b${i}`]))
+    before.forEach(p => p.catch(() => undefined))
+    await going
+    first.server.close()
+    first.server.closeAllConnections()
+    servers.splice(servers.indexOf(first.server), 1)
+    const second = await running('new-token')
+    const outcomes = await Promise.allSettled(before)
+    // A call the old server had is lost with it, and fails; one it never had found the new server, and went there.
+    const lost = outcomes.filter(o => o.status === 'rejected')
+    for (const o of lost) expect((o as PromiseRejectedResult).reason).toBeInstanceOf(FornaxUnavailable)
+    for (const o of outcomes) if (o.status === 'fulfilled') expect(o.value).toEqual([[2, 0]])
+    // Every call the old server had is lost; so is one written as it went, which may have reached it.
+    expect(lost.length, 'the old server had these').toBeGreaterThanOrEqual(first.seen.filter(s => s.path === '/v1/embeddings').length)
+    expect(lost.length).toBeGreaterThanOrEqual(1)
+    const after = await Promise.all(Array.from({ length: 5 }, (_, i) => c.embed('all-minilm-l6-v2', ['x'.repeat(i + 1)])))
+    expect(after).toEqual(after.map((_, i) => [[i + 1, 0]]))
+    expect(second.seen.every(s => s.authorization !== 'Bearer old-token'), 'the old token never reached the new server').toBe(true)
+    expect(second.seen.filter(s => s.path === '/v1/embeddings'), 'none of the calls lost with the old server sent again').toHaveLength(5 + outcomes.length - lost.length)
+    expect(pinned(second.seen)).toBe(true)
   })
 
   it('asks nothing for no texts', async () => {
