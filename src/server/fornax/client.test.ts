@@ -1,0 +1,237 @@
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { IncomingMessage, Server, ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createHash, createHmac } from 'node:crypto'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { FornaxClient, FornaxError, FornaxUnavailable, lineOf } from './client'
+import type { Where } from './locations'
+
+describe('lineOf', () => {
+  it('is 0.y before 1.0 and the major after, a suffix aside', () => {
+    expect(lineOf('0.4.11')).toBe('0.4')
+    expect(lineOf('0.10.0')).toBe('0.10')
+    expect(lineOf('0.4.12-SNAPSHOT')).toBe('0.4')
+    expect(lineOf('1.2.3')).toBe('1')
+    expect(lineOf('dev')).toBeUndefined()
+  })
+})
+
+type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void
+
+/** A Fornax4j server stand-in on loopback that holds `token` and attests every response, as the real one does. */
+async function fornax(token: string, handle: Handler, attests = true) {
+  const K = createHash('sha256').update(token).digest()
+  const seen: { path: string; authorization: string }[] = []
+  const server = createServer((req, res) => {
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => chunks.push(c))
+    req.on('end', () => {
+      seen.push({ path: req.url ?? '', authorization: String(req.headers.authorization ?? '') })
+      const challenge = String(req.headers['x-desk-challenge'] ?? '')
+      const nonce = challenge.slice(0, 22)
+      if (attests && createHmac('sha256', K).update('fornax-challenge.v1.' + nonce).digest('base64url') === challenge.slice(23)) {
+        res.setHeader('X-Desk-Attestation', createHmac('sha256', K).update('fornax-attest.v1.' + nonce).digest('base64url'))
+      }
+      if (req.url === '/health') {
+        res.statusCode = 200
+        res.end('{"status":"ok"}')
+        return
+      }
+      if (req.headers.authorization !== `Bearer ${token}`) {
+        res.statusCode = 401
+        res.end('{"error":{"message":"no key"}}')
+        return
+      }
+      handle(req, res, Buffer.concat(chunks).toString('utf8'))
+    })
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  return { server, port: (server.address() as AddressInfo).port, seen }
+}
+
+const info = (version: string): Handler => (req, res, body) => {
+  if (req.url === '/v1/info') {
+    res.setHeader('Content-Type', 'application/json')
+    res.end(JSON.stringify({ version, line: lineOf(version), plugins: [], installed: 'unknown' }))
+    return
+  }
+  embeddings(req, res, body)
+}
+
+const embeddings: Handler = (req, res, body) => {
+  if (req.url !== '/v1/embeddings') {
+    res.statusCode = 404
+    res.end('{"error":{"message":"no such route"}}')
+    return
+  }
+  const { model, input } = JSON.parse(body) as { model: string; input: string[] }
+  if (model !== 'all-minilm-l6-v2') {
+    res.statusCode = 404
+    res.end(JSON.stringify({ error: { message: `no model ${model}` } }))
+    return
+  }
+  // Out of order on purpose: the client puts them back by index.
+  const data = input.map((text, index) => ({ object: 'embedding', index, embedding: [text.length, index] })).reverse()
+  res.end(JSON.stringify({ object: 'list', data, model }))
+}
+
+describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
+  let tmp: string
+  const servers: Server[] = []
+  beforeEach(async () => {
+    tmp = await mkdtemp(join(tmpdir(), 'fornax-client-'))
+    await chmod(tmp, 0o700)
+  })
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map(s => new Promise(done => s.close(done))))
+    await rm(tmp, { recursive: true, force: true })
+  })
+
+  const where = (): Where => ({
+    env: { FORNAX_DATA_DIR: tmp },
+    platform: process.platform,
+    home: () => tmp,
+    uid: process.getuid!(),
+  })
+  const client = () => new FornaxClient({ where, host: 'box', timeout: 1_000 })
+
+  /** server.json for a server on `port` holding `token`, as a server writes it. */
+  async function discovery(port: number, token: string, version = '0.4.11', pid = process.pid) {
+    const dir = join(tmp, 'hosts', 'box')
+    await mkdir(dir, { recursive: true, mode: 0o700 })
+    await chmod(join(tmp, 'hosts'), 0o700)
+    await chmod(dir, 0o700)
+    const file = join(dir, 'server.json')
+    await writeFile(file, JSON.stringify({ format: 1, url: `http://127.0.0.1:${port}`, port, pid, version, token, started: '2026-12-31T00:00:00Z' }))
+    await chmod(file, 0o600)
+  }
+
+  async function running(token: string, handle: Handler = info('0.4.11'), attests = true) {
+    const f = await fornax(token, handle, attests)
+    servers.push(f.server)
+    await discovery(f.port, token)
+    return f
+  }
+
+  it("embeds through a server that proves itself, sending the token only after the proof", async () => {
+    const f = await running('token-one')
+    const c = client()
+    expect(await c.embed('all-minilm-l6-v2', ['kiln', 'furnace'])).toEqual([
+      [4, 0],
+      [7, 1],
+    ])
+    expect(f.seen.map(s => [s.path, s.authorization !== ''])).toEqual([
+      ['/health', false],
+      ['/v1/info', true],
+      ['/v1/embeddings', true],
+    ])
+    expect(String(await c.server())).not.toContain('token-one')
+  })
+
+  it('is unavailable with no server.json, saying so', async () => {
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none' } })
+  })
+
+  it('is unavailable for a stale file whose port nothing holds', async () => {
+    const f = await fornax('gone', info('0.4.11'))
+    await new Promise(done => f.server.close(done))
+    await discovery(f.port, 'gone')
+    await expect(client().server()).rejects.toBeInstanceOf(FornaxUnavailable)
+  })
+
+  it('never sends the token to a process on the port that cannot prove it holds it', async () => {
+    const f = await running('real-token')
+    await discovery(f.port, 'what-the-file-says')
+    await expect(client().server()).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.map(s => s.authorization)).toEqual([''])
+  })
+
+  it('is unavailable for a server of another line, and leaves it running', async () => {
+    const f = await running('token', info('0.5.0'))
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'version', version: '0.5.0' } })
+    expect(f.seen.map(s => s.path)).toEqual(['/health', '/v1/info'])
+  })
+
+  it("takes server.json's version from a server older than /v1/info", async () => {
+    await running('token', embeddings)
+    expect((await client().server()).version).toBe('0.4.11')
+  })
+
+  it("is unavailable when server.json says a version of another line and /v1/info isn't there", async () => {
+    const f = await fornax('token', embeddings)
+    servers.push(f.server)
+    await discovery(f.port, 'token', '0.3.9')
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'version' } })
+  })
+
+  it("says the server's own error for a model it can't run", async () => {
+    await running('token')
+    await expect(client().embed('no-such-model', ['x'])).rejects.toEqual(new FornaxError(404, 'no model no-such-model'))
+  })
+
+  it('finds the server again after a restart: a new token, a new port', async () => {
+    const first = await running('first')
+    const c = client()
+    await c.embed('all-minilm-l6-v2', ['a'])
+    await new Promise(done => first.server.close(done))
+    first.server.closeAllConnections()
+    servers.splice(servers.indexOf(first.server), 1)
+    await running('second')
+    expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
+  })
+
+  it('drops the server on a 401 and fails that call, then finds it again', async () => {
+    let refuse = false
+    const f = await running('token', (req, res, body) => {
+      if (refuse && req.url === '/v1/embeddings') {
+        res.statusCode = 401
+        res.end('{"error":{"message":"refused"}}')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    const c = client()
+    await c.embed('all-minilm-l6-v2', ['a'])
+    refuse = true
+    await expect(c.embed('all-minilm-l6-v2', ['a'])).rejects.toMatchObject({ status: 401 })
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(2)
+    refuse = false
+    await c.embed('all-minilm-l6-v2', ['a'])
+    expect(f.seen.filter(s => s.path === '/health')).toHaveLength(2)
+  })
+
+  it('drops a reply without the proof, and does not send the request again', async () => {
+    let attest = true
+    const K = createHash('sha256').update('token').digest()
+    const f = await fornax('token', (req, res, body) => {
+      if (!attest) res.removeHeader('X-Desk-Attestation')
+      info('0.4.11')(req, res, body)
+    })
+    servers.push(f.server)
+    await discovery(f.port, 'token')
+    void K
+    const c = client()
+    await c.embed('all-minilm-l6-v2', ['a'])
+    attest = false
+    await expect(c.embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(2)
+  })
+
+  it('refuses vectors it cannot read', async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') {
+        res.end(JSON.stringify({ data: [{ index: 0, embedding: ['x'] }] }))
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    await expect(client().embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxError)
+  })
+
+  it('asks nothing for no texts', async () => {
+    expect(await client().embed('all-minilm-l6-v2', [])).toEqual([])
+  })
+})

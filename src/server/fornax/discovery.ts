@@ -1,0 +1,231 @@
+import { constants } from 'node:fs'
+import { open } from 'node:fs/promises'
+import { basename, dirname, join, resolve } from 'node:path'
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import { Agent, request } from 'node:http'
+import type { IncomingMessage } from 'node:http'
+import { hostFolder } from './host'
+import { ownFolder } from './strictModes'
+
+/**
+ * Finding the shared Fornax4j server this user's apps share on this computer, by F4J-001 section 2 (fornax4j's
+ * sharing.md, and openai-server.md's "Find the running server" and "Checking it's your server"), read-only: the studio
+ * joins a server that runs, and never starts or installs one (rules 2.12 and 3, which would be the person's choice).
+ * fornax-api's ServerDiscovery is the reference; discovery.test.ts copies its cases.
+ *
+ * A server writes `<data dir>/hosts/<host>/server.json` once it listens. A file is no server unless it is this user's
+ * alone, in a folder of this user's alone reached by a safe path, format 1, with a loopback url on its own port; and
+ * then a stale one unless its pid is alive and the process at its url proves, within 2 s, that it holds the file's
+ * token, without being sent it. Only then is the token sent, and every response after carries the proof too
+ * ({@link Challenge}). A stale file is left alone: the next server replaces it under its lock (rule 2.7).
+ */
+
+export const FILE_NAME = 'server.json'
+export const HOSTS_DIR = 'hosts'
+const FORMAT = 1
+
+/** How long a read of server.json, its folder walk included, and the proof may each take. */
+export const READ_TIMEOUT = 2_000
+export const HEALTH_TIMEOUT = 2_000
+
+/** The most of the file read: far more than a server writes, so a huge one is refused, not read whole. */
+export const MAX_BYTES = 64 << 10
+
+export const CHALLENGE_HEADER = 'X-Desk-Challenge'
+export const ANSWER_HEADER = 'X-Desk-Attestation'
+const CHALLENGE_LABEL = 'fornax-challenge.v1.'
+const ANSWER_LABEL = 'fornax-attest.v1.'
+
+/** A running server, as its server.json names it. The token never prints. */
+export class RunningServer {
+  readonly #token: string
+  constructor(
+    readonly url: string,
+    readonly port: number,
+    readonly pid: number,
+    readonly version: string,
+    token: string,
+    readonly started: string,
+  ) {
+    this.#token = token
+  }
+
+  /** The token, for the Authorization header alone: never logged, never in a URL. */
+  reveal(): string {
+    return this.#token
+  }
+
+  toString(): string {
+    return `Fornax4j ${this.version} (pid ${this.pid}, port ${this.port})`
+  }
+
+  toJSON(): object {
+    return { url: this.url, port: this.port, pid: this.pid, version: this.version }
+  }
+}
+
+/** The discovery file of a data directory for this machine: `<dataDir>/hosts/<host>/server.json`. */
+export const discoveryFile = (dataDir: string, host: string = hostFolder()): string => join(dataDir, HOSTS_DIR, host, FILE_NAME)
+
+/** A loopback url as a server writes it, and nothing more: never a name, localhost included, nor another spelling. */
+const URL = /^http:\/\/(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
+
+/** RFC 6750's b64token, as fornax-api takes a token: one with other characters could break the header, or add one. */
+const TOKEN = /^[A-Za-z0-9._~+/-]+=*$/
+
+/** RFC 3339 / ISO 8601 times as Java's Instant.parse takes them: a Z or an offset, seconds, and optional fractions. */
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/
+const instant = (s: string): boolean => INSTANT.test(s) && !Number.isNaN(Date.parse(s))
+
+/** A discovery file's content as a server, by the rules above; undefined for none. Fields it doesn't know are ignored. */
+export function parseServer(json: string): RunningServer | undefined {
+  let doc: unknown
+  try {
+    doc = JSON.parse(json)
+  } catch {
+    return undefined
+  }
+  if (typeof doc !== 'object' || doc === null || Array.isArray(doc)) return undefined
+  const d = doc as Record<string, unknown>
+  if (d.format !== FORMAT) return undefined
+  const { url, port, pid, version, token, started } = d
+  if (typeof url !== 'string' || typeof version !== 'string' || typeof token !== 'string' || typeof started !== 'string') return undefined
+  if (!Number.isSafeInteger(port) || !Number.isSafeInteger(pid)) return undefined
+  if ((port as number) < 1 || (port as number) > 65535 || (pid as number) < 1 || !TOKEN.test(token)) return undefined
+  if (!instant(started)) return undefined
+  if ('pidStarted' in d && (typeof d.pidStarted !== 'string' || !instant(d.pidStarted))) return undefined
+  const m = URL.exec(url)
+  if (!m || Number(m[2]) !== port) return undefined
+  return new RunningServer(url, port as number, pid as number, version, token, started)
+}
+
+/**
+ * The server a discovery file names, without the stale check; undefined when there is no file, or it isn't taken: in
+ * a folder that isn't this user's alone or on a path someone else could change ({@link ownFolder}), a link or not a
+ * regular file, another user's, one its group or others may read or write, over {@link MAX_BYTES}, changed while it was
+ * read, or not a server by {@link parseServer}. Given up after `limit`: a FIFO in the file's place is opened without
+ * waiting (O_NONBLOCK), and a folder on a hung network mount leaves one of libuv's threads blocked, not the studio.
+ */
+export async function readServer(file: string, uid: number = process.getuid?.() ?? -1, limit: number = READ_TIMEOUT): Promise<RunningServer | undefined> {
+  if (uid < 0) return undefined
+  let timer: NodeJS.Timeout | undefined
+  const late = new Promise<undefined>(done => {
+    timer = setTimeout(() => done(undefined), limit)
+  })
+  try {
+    return await Promise.race([readNow(file, uid).catch(() => undefined), late])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function readNow(file: string, uid: number): Promise<RunningServer | undefined> {
+  const abs = resolve(file)
+  if (dirname(abs) === abs) return undefined
+  const at = join(await ownFolder(dirname(abs), uid), basename(abs))
+  const handle = await open(at, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  try {
+    const before = await handle.stat()
+    if (!before.isFile() || !ownerOnly(before, uid)) return undefined
+    const buffer = Buffer.alloc(MAX_BYTES + 1)
+    let read = 0
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, read, buffer.length - read, read)
+      if (bytesRead === 0) break
+      read += bytesRead
+      if (read > MAX_BYTES) return undefined
+    }
+    const after = await handle.stat()
+    if (!after.isFile() || after.ino !== before.ino || after.dev !== before.dev || after.mtimeMs !== before.mtimeMs || !ownerOnly(after, uid)) return undefined
+    return parseServer(buffer.subarray(0, read).toString('utf8'))
+  } finally {
+    await handle.close()
+  }
+}
+
+/** Whether a file is `uid`'s and neither its group nor others may read or write it. */
+const ownerOnly = (s: { uid: number; mode: number }, uid: number): boolean => s.uid === uid && (s.mode & 0o066) === 0
+
+/** `base64url(HMAC-SHA256(key, label + nonce))`, unpadded, as text: the form both sides compare. */
+const mac = (key: Buffer, label: string, nonce: string): string => createHmac('sha256', key).update(label + nonce, 'ascii').digest('base64url')
+
+/**
+ * A challenge to a server to prove it holds a token, new for each request: K is the SHA-256 of the token's UTF-8 (the
+ * raw 32 bytes), the nonce 16 fresh random bytes as unpadded base64url, and the header `<nonce>.<mac>`.
+ */
+export class Challenge {
+  readonly header: string
+  private constructor(
+    private readonly key: Buffer,
+    readonly nonce: string,
+  ) {
+    this.header = `${nonce}.${mac(key, CHALLENGE_LABEL, nonce)}`
+  }
+
+  static of(token: string, nonce: Buffer = randomBytes(16)): Challenge {
+    return new Challenge(createHash('sha256').update(token, 'utf8').digest(), nonce.toString('base64url'))
+  }
+
+  /** Whether a response, of any status, carries exactly one answer, equal to this nonce's, compared in constant time. */
+  answeredBy(reply: IncomingMessage): boolean {
+    const answers = reply.headersDistinct[ANSWER_HEADER.toLowerCase()] ?? []
+    return answers.length === 1 && this.answers(answers[0]!.trim())
+  }
+
+  answers(answer: string): boolean {
+    const want = Buffer.from(mac(this.key, ANSWER_LABEL, this.nonce), 'ascii')
+    const got = Buffer.from(answer, 'ascii')
+    return got.length === want.length && timingSafeEqual(got, want)
+  }
+}
+
+/**
+ * Whether a process `pid` is alive, as this process can see it. EPERM is a live process of another user's: alive, and
+ * {@link proves} then finds out whether it is the server.
+ */
+export function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/**
+ * The agent a server is talked to on: its own, one socket kept alive, so the token goes on the connection the proof
+ * came on where it can (openai-server.md, "Checking it's your server", step 3). Never the global agent, and never a
+ * proxy: http.request with an agent of its own goes straight to the address.
+ */
+export const agentFor = (): Agent => new Agent({ keepAlive: true, maxSockets: 1 })
+
+/**
+ * The stale check: whether the server's process is alive, and then whether the process listening at its url proves it
+ * holds the file's token, within `timeout`: `GET /health` with no Authorization and a {@link Challenge}, answered with
+ * exactly one good {@link ANSWER_HEADER}, whatever the status (a server with API keys answers 401, and attests anyway).
+ */
+export async function proves(server: RunningServer, agent: Agent, timeout: number = HEALTH_TIMEOUT, isAlive: (pid: number) => boolean = alive): Promise<boolean> {
+  if (!isAlive(server.pid)) return false
+  const challenge = Challenge.of(server.reveal())
+  return new Promise<boolean>(resolved => {
+    let settled = false
+    const done = (ok: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolved(ok)
+    }
+    const req = request(`${server.url}/health`, { method: 'GET', agent, headers: { [CHALLENGE_HEADER]: challenge.header } }, reply => {
+      // Answered once the headers are in: a body that never ends isn't waited on.
+      done(challenge.answeredBy(reply))
+      reply.resume()
+    })
+    // The whole of it, connecting included, within `timeout`: a socket idle timeout alone would let a slow drip run on.
+    const timer = setTimeout(() => {
+      done(false)
+      req.destroy()
+    }, timeout)
+    req.on('error', () => done(false))
+    req.end()
+  })
+}
