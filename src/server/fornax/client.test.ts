@@ -462,6 +462,22 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(1)
   })
 
+  it('fails, never sends again, a call whose connection was lost in the middle of its reply', async () => {
+    const f = await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.write('{"data":', () => req.socket.destroy())
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    const c = client()
+    await expect(c.embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(1)
+    await c.server()
+    expect(f.seen.filter(s => s.path === '/v1/info'), 'the server forgotten, and found again').toHaveLength(2)
+  })
+
   it('never takes the old token to the server restarted on a new port, nor sends a call twice, across a restart mid-batch', async () => {
     let started!: () => void
     const going = new Promise<void>(done => (started = done))

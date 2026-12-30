@@ -1,5 +1,5 @@
 import { request } from 'node:http'
-import type { ClientRequest, IncomingMessage } from 'node:http'
+import type { ClientRequest } from 'node:http'
 import type { Socket } from 'node:net'
 import { agentFor, ANSWER_HEADER, CHALLENGE_HEADER, Challenge, discoveryFile, HEALTH_TIMEOUT, provedSocket, readServer } from './discovery'
 import type { RunningServer } from './discovery'
@@ -256,7 +256,7 @@ function send(server: RunningServer, agent: ReturnType<typeof agentFor>, proved:
           }
           resolved({ status: r.statusCode ?? 0, body: parsed })
         })
-        r.on('error', rejected)
+        r.on('error', (e: Error) => rejected(new Lost(`the connection to Fornax4j was lost during ${path}'s reply: ${e.message}`)))
       },
     )
     req.on('socket', socket => {
@@ -276,7 +276,7 @@ function send(server: RunningServer, agent: ReturnType<typeof agentFor>, proved:
 class NotProved extends Error {}
 /** A reply without the server's proof: from something else on its port. The server is forgotten, the call not resent. */
 class Unproven extends Error {}
-/** A request lost once written (a reset, a time limit): it may have reached the server, so it is never sent again. */
+/** A request lost once written, or its reply cut short (a reset, a time limit): it may have reached the server, so it is never sent again. */
 class Lost extends Error {}
 
 function errorMessage(body: unknown): string | undefined {
