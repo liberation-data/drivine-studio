@@ -44,7 +44,7 @@ interface Joined {
   server: RunningServer
   agent: Agent
   dropped?: boolean
-  /** The proof under way on a new connection ({@link FornaxClient.proved}): no request takes a socket meanwhile. */
+  /** The proof under way on a new connection ({@link FornaxClient.proved}), which every request cut off meanwhile waits on. */
   proving?: Promise<boolean>
 }
 
@@ -273,8 +273,8 @@ export class FornaxClient {
       // A request queued for the agent's one connection is given a new one once the agent is destroyed: never sent there.
       req.on('socket', socket => {
         if (joined.dropped) req?.destroy()
-        // A connection no proof came on (the one proved was closed), or any while a proof is under way: not sent there.
-        else if (!provedOn.has(socket) || joined.proving) req?.destroy(new Unpinned(`${path} had no connection Fornax4j had proved itself on`))
+        // A connection no proof came on (the one proved was closed): not sent there. One proved is, a proof under way or not.
+        else if (!provedOn.has(socket)) req?.destroy(new Unpinned(`${path} had no connection Fornax4j had proved itself on`))
       })
       req.on('error', (e: NodeJS.ErrnoException) => {
         // Cut off before it was sent, its connection unproved: {@link proved} proves the server on a new one first.

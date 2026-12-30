@@ -415,6 +415,24 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     expect(sent.map(s => s.first), 'each token went on a connection a proof came first on').toEqual(['/health', '/health', '/health'])
   })
 
+  it('sends every call of a stream once the server is proved again on a new connection, proving it once', async () => {
+    const f = await running('token')
+    const c = client()
+    await c.embed('all-minilm-l6-v2', ['a'])
+    f.server.closeIdleConnections() // as a server closes a connection left idle
+    await new Promise(done => setTimeout(done, 20))
+    const settled: Promise<number[][]>[] = []
+    // One a turn, so some are queued behind the proof's own /health on the one connection.
+    for (let i = 0; i < 40; i++) {
+      settled.push(c.embed('all-minilm-l6-v2', ['x'.repeat(i + 1)]))
+      await new Promise(done => setImmediate(done))
+    }
+    const results = (await Promise.allSettled(settled)).map(r => (r.status === 'fulfilled' ? r.value : String(r.reason)))
+    expect(results).toEqual(settled.map((_, i) => [[i + 1, 0]]))
+    expect(f.seen.filter(s => s.path === '/health'), 'proved once on finding it, and once on the new connection').toHaveLength(2)
+    expect(f.seen.filter(s => s.authorization !== '').every(s => s.first === '/health'), 'each token went on a connection a proof came first on').toBe(true)
+  })
+
   it('never sends the token on a new connection to a process that took the port and cannot prove it', async () => {
     let attest = true
     const f = await fornax('token', (req, res, body) => info('0.4.11')(req, res, body))
