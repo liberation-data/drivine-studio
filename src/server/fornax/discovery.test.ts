@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash, createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { agentFor, alive, Challenge, discoveryFile, MAX_BYTES, parseServer, proves, readServer, RunningServer } from './discovery'
+import { agentFor, alive, Challenge, discoveryFile, MAX_BYTES, parseServer, provedSocket, proves, readServer, RunningServer } from './discovery'
 
 const TOKEN = 'kM3vT0k3n_with-only-base64url-characters01'
 
@@ -310,5 +310,57 @@ describe('proves', () => {
     const closed = await stub(TOKEN)
     await new Promise(done => closed.server.close(done))
     expect(await proves(named(closed.port), agentFor(), 500)).toBe(false)
+  })
+})
+
+describe('provedSocket', () => {
+  const servers: Server[] = []
+  afterEach(async () => {
+    await Promise.all(servers.splice(0).map(s => new Promise(done => s.close(done))))
+  })
+
+  const named = (port: number) => new RunningServer(`http://127.0.0.1:${port}`, port, process.pid, '0.4.11', TOKEN, '2026-12-18T05:12:09Z')
+
+  it.each(['answers', 'refuses'] as const)('gives the connection a server that %s proved on, never sending it the token', async how => {
+    const s = await stub(TOKEN, how)
+    servers.push(s.server)
+    const agent = agentFor()
+    const socket = await provedSocket(named(s.port), agent)
+    expect(socket).toBeDefined()
+    expect(socket!.destroyed).toBe(false)
+    expect(s.seen).toEqual([''])
+    agent.destroy()
+  })
+
+  it.each(['twice', 'wrong', 'none'] as const)('gives none for a server whose answer is %s', async how => {
+    const s = await stub(TOKEN, how)
+    servers.push(s.server)
+    const agent = agentFor()
+    expect(await provedSocket(named(s.port), agent)).toBeUndefined()
+    agent.destroy()
+  })
+
+  it("gives none, within the time, for a proof whose body never ends: the connection isn't free for the request", async () => {
+    const s = await stub(TOKEN, 'endless')
+    servers.push(s.server)
+    const agent = agentFor()
+    const started = Date.now()
+    expect(await provedSocket(named(s.port), agent, 300)).toBeUndefined()
+    expect(Date.now() - started).toBeLessThan(1_500)
+    agent.destroy()
+    s.server.closeAllConnections()
+  })
+
+  it('calls nothing for a dead pid, and gives none for a server that does not answer in time', async () => {
+    const s = await stub(TOKEN, 'hangs')
+    servers.push(s.server)
+    const agent = agentFor()
+    expect(await provedSocket(named(s.port), agent, 2_000, () => false)).toBeUndefined()
+    expect(s.seen).toEqual([])
+    const started = Date.now()
+    expect(await provedSocket(named(s.port), agent, 300)).toBeUndefined()
+    expect(Date.now() - started).toBeLessThan(1_500)
+    agent.destroy()
+    s.server.closeAllConnections()
   })
 })
