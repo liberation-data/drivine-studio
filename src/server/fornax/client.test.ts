@@ -24,12 +24,15 @@ type Handler = (req: IncomingMessage, res: ServerResponse, body: string) => void
 /** A Fornax4j server stand-in on loopback that holds `token` and attests every response, as the real one does. */
 async function fornax(token: string, handle: Handler, attests = true) {
   const K = createHash('sha256').update(token).digest()
-  const seen: { path: string; authorization: string }[] = []
+  const seen: { path: string; authorization: string; first: string }[] = []
+  // The path of the first request on each connection: the token may only go on one a /health proof came first on.
+  const firsts = new WeakMap<object, string>()
   const server = createServer((req, res) => {
+    if (!firsts.has(req.socket)) firsts.set(req.socket, req.url ?? '')
     const chunks: Buffer[] = []
     req.on('data', (c: Buffer) => chunks.push(c))
     req.on('end', () => {
-      seen.push({ path: req.url ?? '', authorization: String(req.headers.authorization ?? '') })
+      seen.push({ path: req.url ?? '', authorization: String(req.headers.authorization ?? ''), first: firsts.get(req.socket) ?? '' })
       const challenge = String(req.headers['x-desk-challenge'] ?? '')
       const nonce = challenge.slice(0, 22)
       if (attests && createHmac('sha256', K).update('fornax-challenge.v1.' + nonce).digest('base64url') === challenge.slice(23)) {
@@ -398,6 +401,50 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     for (const p of calls) await expect(p).rejects.toBeInstanceOf(FornaxUnavailable)
     expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(1)
     f.server.closeAllConnections()
+  })
+
+  it('proves the server again before sending the token on a new connection, as the one proved was closed', async () => {
+    const f = await running('token')
+    const c = client()
+    await c.embed('all-minilm-l6-v2', ['a'])
+    f.server.closeIdleConnections() // as a server closes a connection left idle
+    await new Promise(done => setTimeout(done, 20))
+    expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
+    const sent = f.seen.filter(s => s.authorization !== '')
+    expect(sent).toHaveLength(3)
+    expect(sent.map(s => s.first), 'each token went on a connection a proof came first on').toEqual(['/health', '/health', '/health'])
+  })
+
+  it('never sends the token on a new connection to a process that took the port and cannot prove it', async () => {
+    let attest = true
+    const f = await fornax('token', (req, res, body) => info('0.4.11')(req, res, body))
+    servers.push(f.server)
+    await discovery(f.port, 'token')
+    f.server.prependListener('request', (_req, res) => {
+      if (!attest) {
+        const set = res.setHeader.bind(res)
+        res.setHeader = (name, value) => (name === 'X-Desk-Attestation' ? res : set(name, value))
+      }
+    })
+    const c = client()
+    await c.embed('all-minilm-l6-v2', ['a'])
+    f.server.closeIdleConnections() // the server's gone, and something else holds its port
+    await new Promise(done => setTimeout(done, 20))
+    attest = false
+    const calls = [c.embed('all-minilm-l6-v2', ['b']), c.embed('all-minilm-l6-v2', ['c'])]
+    for (const p of calls) await expect(p).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.authorization !== '')).toHaveLength(2)
+  })
+
+  it('never sends the token to a server that closes each connection, as none is the one proved', async () => {
+    const f = await running('token')
+    f.server.prependListener('request', (_req, res) => res.setHeader('Connection', 'close'))
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none', detail: expect.stringContaining('closes each connection') } })
+    expect(f.seen.map(s => [s.path, s.authorization])).toEqual([
+      ['/health', ''],
+      ['/health', ''],
+      ['/health', ''],
+    ])
   })
 
   it('asks nothing for no texts', async () => {

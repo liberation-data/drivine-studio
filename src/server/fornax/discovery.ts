@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Agent, request } from 'node:http'
 import type { IncomingMessage } from 'node:http'
+import type { Socket } from 'node:net'
 import { hostFolder, normalizeHost } from './host'
 import { absolute, ownFolder, under } from './strictModes'
 
@@ -206,6 +207,12 @@ export function alive(pid: number): boolean {
 export const agentFor = (): Agent => new Agent({ keepAlive: true, maxSockets: 1 })
 
 /**
+ * The connections a {@link proves} proof came on: the only ones the token may go on, as a connection keeps its peer,
+ * and a process that took the port after a crash can only be reached on a new one (openai-server.md, step 3).
+ */
+export const provedOn = new WeakSet<Socket>()
+
+/**
  * The stale check: whether the server's process is alive, and then whether the process listening at its url proves it
  * holds the file's token, within `timeout`: `GET /health` with no Authorization and a {@link Challenge}, answered with
  * exactly one good {@link ANSWER_HEADER}, whatever the status (a server with API keys answers 401, and attests anyway).
@@ -223,7 +230,9 @@ export async function proves(server: RunningServer, agent: Agent, timeout: numbe
     }
     const req = request(`${server.url}/health`, { method: 'GET', agent, headers: { [CHALLENGE_HEADER]: challenge.header } }, reply => {
       // Answered once the headers are in: a body that never ends isn't waited on.
-      done(challenge.answeredBy(reply))
+      const ok = challenge.answeredBy(reply)
+      if (ok) provedOn.add(reply.socket)
+      done(ok)
       reply.resume()
     })
     // The whole of it, connecting included, within `timeout`: a socket idle timeout alone would let a slow drip run on.
