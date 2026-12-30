@@ -242,6 +242,10 @@ export class FornaxClient {
           r.on('error', e => rejected(joined.dropped ? new Dropped(`Fornax4j was dropped while ${path} was on its way, as another call on it failed`) : e))
         },
       )
+      // A request queued for the agent's one connection is given a new one once the agent is destroyed: never sent there.
+      req.on('socket', () => {
+        if (joined.dropped) req?.destroy()
+      })
       req.on('error', (e: NodeJS.ErrnoException) => {
         // Cut off by a drop (another call's failure, or forget()): it may have reached the server, so it isn't sent again.
         if (joined.dropped) return rejected(new Dropped(`Fornax4j was dropped while ${path} was on its way, as another call on it failed`))

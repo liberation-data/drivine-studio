@@ -383,6 +383,23 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     await expect(client().embed('all-minilm-l6-v2', ['a'])).rejects.toEqual(new FornaxError(503, 'Fornax4j answered 503'))
   })
 
+  it('never sends the calls still queued for its connection once the server is dropped', async () => {
+    let held = 0
+    const f = await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings' && ++held === 1) return // held: the calls behind it wait for the one connection
+      info('0.4.11')(req, res, body)
+    })
+    const c = client()
+    await c.server()
+    const calls = ['a', 'b', 'c'].map(t => c.embed('all-minilm-l6-v2', [t]))
+    calls.forEach(p => p.catch(() => undefined))
+    while (!f.seen.some(s => s.path === '/v1/embeddings')) await new Promise(done => setTimeout(done, 5))
+    c.forget()
+    for (const p of calls) await expect(p).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(1)
+    f.server.closeAllConnections()
+  })
+
   it('asks nothing for no texts', async () => {
     expect(await client().embed('all-minilm-l6-v2', [])).toEqual([])
   })
