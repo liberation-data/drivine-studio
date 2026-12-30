@@ -177,6 +177,7 @@ export class Challenge {
     return answers.length === 1 && this.answers(answers[0]!.trim())
   }
 
+  /** Whether `answer`, one {@link ANSWER_HEADER} value, is this nonce's, compared in constant time. */
   answers(answer: string): boolean {
     const want = Buffer.from(mac(this.key, ANSWER_LABEL, this.nonce), 'ascii')
     const got = Buffer.from(answer, 'ascii')

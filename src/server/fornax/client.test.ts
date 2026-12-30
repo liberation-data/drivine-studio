@@ -332,6 +332,57 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     f.server.closeAllConnections()
   })
 
+  it('finds the server again after forget(), and fails a call on its way without sending it again', async () => {
+    const f = await running('token')
+    const c = client()
+    await c.server()
+    const onItsWay = c.embed('all-minilm-l6-v2', ['a'])
+    c.forget()
+    await expect(onItsWay).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
+    expect(f.seen.filter(s => s.path === '/health')).toHaveLength(2)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings').length, 'the call cut off is not sent again').toBeLessThanOrEqual(2)
+  })
+
+  it("is unavailable, saying so, when the account's home can't be had", async () => {
+    const homeless = new FornaxClient({ where: () => ({ ...where(), env: {}, home: () => { throw new Error('no passwd entry') } }), host: 'box' })
+    await expect(homeless.server()).rejects.toMatchObject({ state: { why: 'none', detail: "Fornax4j's data directory can't be found: no passwd entry" } })
+  })
+
+  it("takes server.json's version when /v1/info names none", async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/info') {
+        res.end('{"line":"0.4"}')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    expect((await client().server()).version).toBe('0.4.11')
+  })
+
+  it('takes vectors without an index in their order', async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') {
+        res.end(JSON.stringify({ data: [{ embedding: [1] }, { embedding: [2] }] }))
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    expect(await client().embed('all-minilm-l6-v2', ['a', 'b'])).toEqual([[1], [2]])
+  })
+
+  it("says the status for an error without OpenAI's shape", async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') {
+        res.statusCode = 503
+        res.end('busy')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    await expect(client().embed('all-minilm-l6-v2', ['a'])).rejects.toEqual(new FornaxError(503, 'Fornax4j answered 503'))
+  })
+
   it('asks nothing for no texts', async () => {
     expect(await client().embed('all-minilm-l6-v2', [])).toEqual([])
   })

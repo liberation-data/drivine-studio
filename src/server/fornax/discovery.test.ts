@@ -219,6 +219,7 @@ describe('alive', () => {
   it('is this process, and not a pid no process has', () => {
     expect(alive(process.pid)).toBe(true)
     expect(alive(2 ** 22 + 12345)).toBe(false)
+    expect(alive(1), "another user's live process (EPERM), as init or launchd is").toBe(true)
   })
 })
 
