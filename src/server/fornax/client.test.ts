@@ -488,6 +488,48 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     }
   })
 
+  it('sends the calls queued behind one whose kept-alive connection the server reset, once it is proved on a new one', async () => {
+    let n = 0
+    const f = await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings' && ++n === 1) {
+        req.socket.destroy() // as a server closes a connection left idle just as a request goes on it
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    const c = client()
+    await c.server()
+    const calls = await Promise.allSettled(['a', 'bb', 'ccc'].map(t => c.embed('all-minilm-l6-v2', [t])))
+    expect(calls.map(r => (r.status === 'fulfilled' ? r.value : String(r.reason)))).toEqual([[[1, 0]], [[2, 0]], [[3, 0]]])
+    expect(f.seen.filter(s => s.path === '/health'), 'proved once on finding it, and once on the new connection').toHaveLength(2)
+    expect(f.seen.filter(s => s.authorization !== '').every(s => s.first === '/health'), 'each token went on a connection a proof came first on').toBe(true)
+  })
+
+  it('sends a call waiting on a proof that forget() cut off to the server found again, never unproved', async () => {
+    let hold = false
+    const held: (() => void)[] = []
+    const f = await running('token')
+    f.server.prependListener('request', (req, res) => {
+      if (hold && req.url === '/health') {
+        const end = res.end.bind(res) as (...a: unknown[]) => ServerResponse
+        res.end = ((...a: unknown[]) => (held.push(() => end(...a)), res)) as typeof res.end
+      }
+    })
+    const c = client()
+    await c.embed('all-minilm-l6-v2', ['a'])
+    f.server.closeIdleConnections() // so the next call proves the server again on a new connection
+    await new Promise(done => setTimeout(done, 20))
+    hold = true
+    const call = c.embed('all-minilm-l6-v2', ['abc'])
+    while (f.seen.filter(s => s.path === '/health').length < 2) await new Promise(done => setTimeout(done, 5))
+    c.forget()
+    hold = false
+    held.splice(0).forEach(go => go())
+    expect(await call).toEqual([[3, 0]])
+    expect(f.seen.filter(s => s.path === '/health')).toHaveLength(3)
+    expect(f.seen.filter(s => s.authorization !== '').every(s => s.first === '/health'), 'each token went on a connection a proof came first on').toBe(true)
+  })
+
   it('asks nothing for no texts', async () => {
     expect(await client().embed('all-minilm-l6-v2', [])).toEqual([])
   })

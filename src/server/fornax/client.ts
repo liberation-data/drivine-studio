@@ -194,8 +194,9 @@ export class FornaxClient {
 
   /**
    * {@link send}, on a connection a proof came on (openai-server.md's "Checking it's your server", steps 2 and 3): a
-   * request given a new one, as the server closed the one proved, is cut off before the token goes, the server proved
-   * again on a new connection, and the request sent on it. A server that no longer proves itself is dropped, and the
+   * request given a new one, as the server closed the one proved, is cut off before the token goes, and one on the one
+   * proved that the server closed before answering is given up; the server is proved again on a new connection, and the
+   * request sent on it. A server that no longer proves itself is dropped, and the
    * call goes to the server found again, never sent there; one that closes each connection fails the call, as the
    * token can't be pinned to one.
    */
@@ -285,8 +286,10 @@ export class FornaxClient {
         // Cut off by a drop (another call's failure, or forget()): it may have reached the server, so it isn't sent again.
         if (joined.dropped) return rejected(new Dropped(`Fornax4j was dropped while ${path} was on its way, as another call on it failed`))
         // Never reached a server: refused, or a kept-alive socket the server had closed before this request went on it.
+        // As for a new connection, {@link proved} proves the server on another first: the server isn't dropped, so the
+        // calls queued behind this one, never sent, aren't failed with it.
         const never = e.code === 'ECONNREFUSED' || (req?.reusedSocket === true && e.code === 'ECONNRESET' && reply === undefined)
-        rejected(never ? new NeverConnected(`Fornax4j isn't answering at ${joined.server.url}`) : e)
+        rejected(never ? new Unpinned(`Fornax4j closed the connection ${path} went on`) : e)
       })
       req.end(payload)
     })
@@ -303,7 +306,7 @@ function drop(joined: Joined): void {
 class NeverConnected extends Error {}
 /** A reply without the server's proof: from something else on its port. */
 class Unproven extends Error {}
-/** A request cut off before it was sent, as its connection is new: the server is proved on it first. */
+/** A request not sent, as its connection is new, or the server closed the one proved: the server is proved on a new one first. */
 class Unpinned extends Error {}
 /** A request cut off as its server was dropped: it may have reached it, so it isn't sent again. */
 class Dropped extends Error {}
