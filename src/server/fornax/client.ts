@@ -250,7 +250,10 @@ export class FornaxClient {
         },
         r => {
           reply = r
-          if (!challenge.answeredBy(r)) {
+          const proved = challenge.answeredBy(r)
+          // Dropped now, not once the call has failed: a request queued behind this one would take its socket first.
+          if (!proved || r.statusCode === 401) joined.dropped = true
+          if (!proved) {
             r.resume()
             rejected(new Unproven(`a reply on Fornax4j's port came without its proof (${ANSWER_HEADER})`))
             return

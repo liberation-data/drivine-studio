@@ -465,6 +465,29 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     ])
   })
 
+
+  it('sends none of the calls queued behind a reply without the proof, or a 401', async () => {
+    for (const refusal of ['unproven', '401']) {
+      let n = 0
+      const f = await running('token', (req, res, body) => {
+        if (req.url === '/v1/embeddings' && ++n === 1) {
+          if (refusal === '401') {
+            res.statusCode = 401
+            res.end('{"error":{"message":"refused"}}')
+            return
+          }
+          res.removeHeader('X-Desk-Attestation')
+        }
+        info('0.4.11')(req, res, body)
+      })
+      const c = client()
+      await c.server()
+      const calls = await Promise.allSettled(['a', 'b', 'c'].map(t => c.embed('all-minilm-l6-v2', [t])))
+      expect(calls.map(r => r.status), refusal).toEqual(['rejected', 'rejected', 'rejected'])
+      expect(f.seen.filter(s => s.path === '/v1/embeddings'), `no request after the ${refusal} reply`).toHaveLength(1)
+    }
+  })
+
   it('asks nothing for no texts', async () => {
     expect(await client().embed('all-minilm-l6-v2', [])).toEqual([])
   })
