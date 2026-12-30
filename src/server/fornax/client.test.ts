@@ -450,6 +450,21 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     expect(pinned(f.seen)).toBe(true)
   })
 
+  it('finds the server again only once for a call whose proved connection closes before its request went each time', async () => {
+    let healths = 0
+    const f = await running('token')
+    f.server.prependListener('request', (req, res) => {
+      // The call's proofs (the 2nd and 4th): the version checks after the 1st and 3rd go on as usual.
+      if (req.url === '/health' && ++healths % 2 === 0) res.setHeader('Connection', 'close')
+    })
+    const c = client()
+    await c.server()
+    await expect(c.embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings'), 'never sent').toHaveLength(0)
+    expect(f.seen.filter(s => s.path === '/v1/info'), 'found again once, not twice').toHaveLength(2)
+    expect(healths).toBe(4)
+  })
+
   it('fails, never sends again, a call whose connection was lost once its request was written', async () => {
     const f = await running('token', (req, res, body) => {
       if (req.url === '/v1/embeddings') {

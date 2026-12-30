@@ -13,10 +13,11 @@ import type { Where } from './locations'
  * Every call is openai-server.md's "Checking it's your server", steps 1 to 4, done literally, on a connection of its
  * own that nothing else shares: open a new connection; prove the server on it (GET /health with a challenge and no
  * token); send the request on that same connection, with a new challenge and the token; take the reply only with the
- * server's answer to that challenge; close the connection. A reply without the answer, or a 401, makes the client
- * forget the server, and fails the call, which may have reached it, so is never sent again; the next call finds the
- * server anew (server.json read again, rule 2.11). A call whose proof failed, or whose connection closed before its
- * request went, never sent the token, so the server is found again and the call made once more.
+ * server's answer to that challenge; close the connection. A reply without the answer, a 401, or a connection lost once
+ * the request was written makes the client forget the server, and fails the call, which may have reached it, so is
+ * never sent again; the next call finds the server anew (server.json read again, rule 2.11). A call whose proof
+ * failed, or whose connection closed before its request went, never sent the token, so the server is found again and
+ * the call made once more.
  *
  * What is shared between calls is the server found (its url, token and version) and nothing on the socket path, so
  * calls running at once can't hand one another a connection, a token or a stale state.
@@ -196,8 +197,9 @@ export class FornaxClient {
    * One request on a connection of its own, proved first: a new agent and its one socket; the proof on it
    * ({@link provedSocket}); the request on that same socket, with a new challenge and the token, its reply taken only
    * with the server's answer; the agent destroyed after, whatever happened. Rejects with {@link NotProved} when the token
-   * never went (no proof, or the proved socket closed before the request was written), and {@link Unproven} for a reply
-   * without the answer. The request is given up after `limit` ms, when given.
+   * never went (no proof, or the proved socket closed before the request was written), {@link Unproven} for a reply
+   * without the answer, and {@link Lost} for a connection lost once written. The request is given up after `limit` ms,
+   * when given.
    */
   private async exchange(server: RunningServer, method: string, path: string, body?: unknown, limit?: number): Promise<{ status: number; body: unknown }> {
     const agent = agentFor()
