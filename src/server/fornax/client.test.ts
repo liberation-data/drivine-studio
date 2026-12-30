@@ -205,19 +205,55 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
 
   it('drops a reply without the proof, and does not send the request again', async () => {
     let attest = true
-    const K = createHash('sha256').update('token').digest()
     const f = await fornax('token', (req, res, body) => {
       if (!attest) res.removeHeader('X-Desk-Attestation')
       info('0.4.11')(req, res, body)
     })
     servers.push(f.server)
     await discovery(f.port, 'token')
-    void K
     const c = client()
     await c.embed('all-minilm-l6-v2', ['a'])
     attest = false
     await expect(c.embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxUnavailable)
     expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(2)
+  })
+
+  it('fails, never sends again, a call on its way when another drops the server, and keeps the server found since', async () => {
+    let calls = 0
+    const f = await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings' && ++calls === 1) {
+        res.statusCode = 401
+        res.end('{"error":{"message":"refused"}}')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    const c = client()
+    await c.server()
+    const a = c.embed('all-minilm-l6-v2', ['a'])
+    const b = c.embed('all-minilm-l6-v2', ['b'])
+    await expect(a).rejects.toMatchObject({ status: 401 })
+    const again = c.server()
+    // Rejected, not sent again: sent again, it would have reached the server found again, which answers.
+    await expect(b).rejects.toBeInstanceOf(FornaxUnavailable)
+    await again
+    expect(await c.embed('all-minilm-l6-v2', ['abc'])).toEqual([[3, 0]])
+    expect(f.seen.filter(s => s.path === '/health'), 'the server found again is kept').toHaveLength(2)
+  })
+
+  it('gives up on a server that hangs on /v1/info, rather than hold every call', async () => {
+    const f = await running('token', (req, res, body) => {
+      if (req.url === '/v1/info') return
+      info('0.4.11')(req, res, body)
+    })
+    const started = Date.now()
+    await expect(new FornaxClient({ where, host: 'box', timeout: 300 }).server()).rejects.toMatchObject({ state: { why: 'none' } })
+    expect(Date.now() - started).toBeLessThan(1_500)
+    f.server.closeAllConnections()
+  })
+
+  it("says it can't check server.json where this user's uid is unknown", async () => {
+    await expect(new FornaxClient({ where: () => ({ ...where(), uid: -1 }), host: 'box' }).server()).rejects.toThrow("can't check a Fornax4j server.json on this system")
   })
 
   it('refuses vectors it cannot read', async () => {

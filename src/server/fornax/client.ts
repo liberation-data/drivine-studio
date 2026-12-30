@@ -1,6 +1,6 @@
 import { request } from 'node:http'
 import type { Agent, ClientRequest, IncomingMessage } from 'node:http'
-import { agentFor, ANSWER_HEADER, CHALLENGE_HEADER, Challenge, discoveryFile, proves, readServer } from './discovery'
+import { agentFor, ANSWER_HEADER, CHALLENGE_HEADER, Challenge, discoveryFile, HEALTH_TIMEOUT, proves, readServer } from './discovery'
 import type { RunningServer } from './discovery'
 import { ConfigRefused, dataDir, here } from './locations'
 import type { Where } from './locations'
@@ -22,6 +22,7 @@ export type NoServer =
   | { why: 'config'; detail: string }
   | { why: 'version'; detail: string; version: string }
 
+/** No server to use, found now or dropped: its state says why. */
 export class FornaxUnavailable extends Error {
   constructor(readonly state: NoServer) {
     super(state.detail)
@@ -38,14 +39,20 @@ export class FornaxError extends Error {
   }
 }
 
+/** A server found and proved, with the agent its requests go on; dropped once a call on it fails, or forget() is called. */
 interface Joined {
   server: RunningServer
   agent: Agent
+  dropped?: boolean
 }
 
+/** What a FornaxClient is told, for tests: by default this process's Where, this machine's host folder, and 2 s. */
 export interface Options {
+  /** Where to look for the data directory and as whom ({@link here}). */
   where?: () => Where
+  /** The host folder in `hosts` ({@link hostFolder}). */
   host?: string
+  /** How long the proof (GET /health) and the version check (GET /v1/info) may each take, in ms. */
   timeout?: number
 }
 
@@ -66,11 +73,16 @@ export class FornaxClient {
     return this.join().then(j => j.server)
   }
 
-  /** Forgets the server found, so the next call finds it again. */
+  /** Forgets the server found, so the next call finds it again; calls on their way to it fail, never sent again. */
   forget(): void {
     const was = this.#joined
     this.#joined = undefined
-    void was?.then(j => j.agent.destroy(), () => undefined)
+    void was?.then(drop, () => undefined)
+  }
+
+  /** {@link forget}, if `joining` is still the server in use: a call that failed late never drops one found since. */
+  private forgetIf(joining: Promise<Joined>): void {
+    if (this.#joined === joining) this.forget()
   }
 
   private join(): Promise<Joined> {
@@ -83,6 +95,9 @@ export class FornaxClient {
 
   private async find(): Promise<Joined> {
     const where = (this.options.where ?? here)()
+    if (where.uid < 0) {
+      throw new FornaxUnavailable({ why: 'none', detail: "the studio can't check a Fornax4j server.json on this system yet: it takes one by its POSIX owner and modes" })
+    }
     let dir: string
     try {
       dir = await dataDir(where)
@@ -116,7 +131,7 @@ export class FornaxClient {
 
   /** The server's own version (GET /v1/info), or server.json's from one older than that route (a 404). */
   private async versionOf(joined: Joined): Promise<string> {
-    const reply = await this.send(joined, 'GET', '/v1/info')
+    const reply = await this.send(joined, 'GET', '/v1/info', undefined, this.options.timeout ?? HEALTH_TIMEOUT)
     if (reply.status === 404) return joined.server.version
     if (reply.status !== 200) throw new FornaxUnavailable({ why: 'none', detail: `Fornax4j's /v1/info answered ${reply.status}` })
     const version = (reply.body as { version?: unknown } | undefined)?.version
@@ -130,22 +145,23 @@ export class FornaxClient {
    */
   async call(method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
     for (let attempt = 0; ; attempt++) {
-      const joined = await this.join()
+      const joining = this.join()
+      const joined = await joining
       try {
         const reply = await this.send(joined, method, path, body)
         if (reply.status === 401) {
-          this.forget()
+          this.forgetIf(joining)
           throw new FornaxError(401, 'Fornax4j refused the studio: it may have restarted')
         }
         if (reply.status < 200 || reply.status >= 300) throw new FornaxError(reply.status, errorMessage(reply.body) ?? `Fornax4j answered ${reply.status}`)
         return reply.body
       } catch (e) {
         if (e instanceof NeverConnected && attempt === 0) {
-          this.forget()
+          this.forgetIf(joining)
           continue
         }
-        if (e instanceof NeverConnected || e instanceof Unproven) this.forget()
-        throw e instanceof NeverConnected || e instanceof Unproven ? new FornaxUnavailable({ why: 'none', detail: e.message }) : e
+        if (e instanceof NeverConnected || e instanceof Unproven || e instanceof Dropped) this.forgetIf(joining)
+        throw e instanceof NeverConnected || e instanceof Unproven || e instanceof Dropped ? new FornaxUnavailable({ why: 'none', detail: e.message }) : e
       }
     }
   }
@@ -170,13 +186,25 @@ export class FornaxClient {
     return vectors
   }
 
-  /** One request, with a fresh challenge and the token, its answer checked; its body as JSON, or undefined for none. */
-  private send(joined: Joined, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  /**
+   * One request, with a fresh challenge and the token, its answer checked; its body as JSON, or undefined for none.
+   * Given up after `limit` ms, when given: the version check is, so a server that hangs on it can't hold every call.
+   */
+  private send(joined: Joined, method: string, path: string, body?: unknown, limit?: number): Promise<{ status: number; body: unknown }> {
     const challenge = Challenge.of(joined.server.reveal())
     const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body), 'utf8')
-    return new Promise((resolved, rejected) => {
+    return new Promise<{ status: number; body: unknown }>((resolve, reject) => {
       let req: ClientRequest | undefined
       let reply: IncomingMessage | undefined
+      const timer = limit === undefined ? undefined : setTimeout(() => req?.destroy(new Error(`Fornax4j didn't answer ${path} within ${limit} ms`)), limit)
+      const resolved = (v: { status: number; body: unknown }) => {
+        clearTimeout(timer)
+        resolve(v)
+      }
+      const rejected = (e: unknown) => {
+        clearTimeout(timer)
+        reject(e)
+      }
       req = request(
         `${joined.server.url}${path}`,
         {
@@ -207,10 +235,12 @@ export class FornaxClient {
             }
             resolved({ status: r.statusCode ?? 0, body: parsed })
           })
-          r.on('error', rejected)
+          r.on('error', e => rejected(joined.dropped ? new Dropped(`Fornax4j was dropped while ${path} was on its way, as another call on it failed`) : e))
         },
       )
       req.on('error', (e: NodeJS.ErrnoException) => {
+        // Cut off by a drop (another call's failure, or forget()): it may have reached the server, so it isn't sent again.
+        if (joined.dropped) return rejected(new Dropped(`Fornax4j was dropped while ${path} was on its way, as another call on it failed`))
         // Never reached a server: refused, or a kept-alive socket the server had closed before this request went on it.
         const never = e.code === 'ECONNREFUSED' || (req?.reusedSocket === true && e.code === 'ECONNRESET' && reply === undefined)
         rejected(never ? new NeverConnected(`Fornax4j isn't answering at ${joined.server.url}`) : e)
@@ -220,8 +250,18 @@ export class FornaxClient {
   }
 }
 
+/** Marks a server dropped, then closes its connections, so the requests on them fail as {@link Dropped}. */
+function drop(joined: Joined): void {
+  joined.dropped = true
+  joined.agent.destroy()
+}
+
+/** A request that never reached a server, so may be sent once more, to the server found again. */
 class NeverConnected extends Error {}
+/** A reply without the server's proof: from something else on its port. */
 class Unproven extends Error {}
+/** A request cut off as its server was dropped: it may have reached it, so it isn't sent again. */
+class Dropped extends Error {}
 
 function errorMessage(body: unknown): string | undefined {
   const message = (body as { error?: { message?: unknown } } | undefined)?.error?.message

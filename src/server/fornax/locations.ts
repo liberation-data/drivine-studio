@@ -18,11 +18,36 @@ export const DATA_DIR_ENV = 'FORNAX_DATA_DIR'
 export const CONFIG_FILE = 'shared-server.properties'
 const DATA_DIR = 'data-dir'
 const ALLOW_USER_CONFIG = 'allow-user-config'
-const MAX_CONFIG_BYTES = 64 << 10
+/** SharedLocations.MAX_BYTES: a few lines are written, so anything far past that is no config. */
+const MAX_CONFIG_BYTES = 16 << 10
+
+/** The keys a config may have, as SharedLocations takes them: the account's may not allow itself. */
+const USER_KEYS = [DATA_DIR, 'model-cache', 'model-dirs', 'library-path', 'backend', 'allow-cpu', 'hub-endpoint', 'offline']
+const MACHINE_KEYS = [...USER_KEYS, ALLOW_USER_CONFIG]
+const PATHS = new Set([DATA_DIR, 'model-cache'])
+const PATH_LISTS = new Set(['model-dirs', 'library-path'])
+const BOOLEANS = new Set([ALLOW_USER_CONFIG, 'allow-cpu', 'offline'])
+const DRIVER_ENVIRONMENT = 'driver-environment'
+const DRIVER_PREFIX = `${DRIVER_ENVIRONMENT}.`
+/** SharedLocations.DRIVER_VARIABLES: the variables a driver-environment.NAME key may set. */
+const DRIVER_VARIABLES = new Set([
+  'VK_ICD_FILENAMES', 'VK_DRIVER_FILES', 'VK_ADD_DRIVER_FILES', 'VK_LOADER_DRIVERS_SELECT', 'VK_LOADER_DRIVERS_DISABLE',
+  'VK_LAYER_PATH', 'VK_ADD_LAYER_PATH', 'VK_IMPLICIT_LAYER_PATH', 'VK_ADD_IMPLICIT_LAYER_PATH', 'VK_INSTANCE_LAYERS',
+  'VK_LOADER_LAYERS_ENABLE', 'VK_LOADER_LAYERS_DISABLE', 'VK_LOADER_LAYERS_ALLOW', 'HSA_TOOLS_LIB', 'ROCBLAS_TENSILE_LIBPATH',
+  'CUDA_INJECTION64_PATH', 'OCL_ICD_VENDORS', 'OCL_ICD_FILENAMES', 'LIBGL_DRIVERS_PATH', 'MESA_LOADER_DRIVER_OVERRIDE',
+])
+/** A list of paths is separated as FORNAX_MODEL_DIRS is: `:` on POSIX, the only systems this client reads a config on. */
+const SEPARATOR = ':'
+const DEFAULT_HUB_ENDPOINT = 'https://huggingface.co'
 
 /** A shared-server.properties that isn't taken, so no server is looked for: which file, and why. */
 export class ConfigRefused extends Error {}
 
+/**
+ * What finding the data directory reads, given so tests can set it: the environment (for FORNAX_DATA_DIR alone), the
+ * platform, the account's home, this user's uid (-1 where there is none, as on Windows: the client then looks for no
+ * server), and the config folders, the machine's and the account's by default.
+ */
 export interface Where {
   env: Record<string, string | undefined>
   platform: NodeJS.Platform
@@ -60,8 +85,10 @@ export function userConfigDir(platform: NodeJS.Platform, home: string): string {
  * The data directory, by the rules above.
  *
  * @throws ConfigRefused for a config that is there but isn't taken: one on a path or of an owner someone else could
- *         change, a link, one that isn't UTF-8 text, one with a byte order mark, a key given twice, a malformed escape,
- *         or a data-dir that isn't a full path or ~/...: fornax-api refuses such a file too, and starts no server by it
+ *         change, a link, one over 16 KiB or that isn't UTF-8 text, one with a byte order mark (or, the machine's, a
+ *         NUL byte), a key given twice, a malformed escape, or any setting SharedLocations refuses ({@link check}): a
+ *         key it doesn't take, a key with no value, a path that isn't a full one or ~/... and the rest. fornax-api
+ *         refuses such a file too, and starts no server by it, so its data-dir names no server to join
  */
 export async function dataDir(where: Where = here()): Promise<string> {
   const fromEnv = where.env[DATA_DIR_ENV]
@@ -69,8 +96,8 @@ export async function dataDir(where: Where = here()): Promise<string> {
   const home = where.home()
   const machineFile = join(where.machineConfigDir ?? machineConfigDir(), CONFIG_FILE)
   const userFile = join(where.userConfigDir ?? userConfigDir(where.platform, home), CONFIG_FILE)
-  const machine = await config(machineFile, where.uid)
-  const user = machine && machine.get(ALLOW_USER_CONFIG) !== 'true' ? undefined : await config(userFile, where.uid)
+  const machine = await config(machineFile, where.uid, true)
+  const user = machine && machine.get(ALLOW_USER_CONFIG) !== 'true' ? undefined : await config(userFile, where.uid, false)
   const set = user?.get(DATA_DIR) ?? machine?.get(DATA_DIR)
   const from = user?.has(DATA_DIR) ? userFile : machineFile
   return set === undefined ? defaultDataDir(where.platform, home) : path(set, home, from)
@@ -78,7 +105,7 @@ export async function dataDir(where: Where = here()): Promise<string> {
 
 function path(value: string, home: string, file: string): string {
   if (value === '~') return home
-  if (value.startsWith('~/')) return join(home, value.slice(2))
+  if (value.startsWith('~/') || value.startsWith('~\\')) return join(home, value.slice(2))
   if (value.startsWith('/')) return value
   throw new ConfigRefused(`${file} sets ${DATA_DIR} to ${value}, which isn't a full path or ~/...`)
 }
@@ -88,14 +115,17 @@ function path(value: string, home: string, file: string): string {
  *
  * @throws ConfigRefused for one that is there and isn't taken
  */
-async function config(file: string, uid: number): Promise<Map<string, string> | undefined> {
+async function config(file: string, uid: number, machine: boolean): Promise<Map<string, string> | undefined> {
   const text = await trusted(file, uid)
   if (text === undefined) return undefined
   if (text.startsWith('\uFEFF')) throw new ConfigRefused(`${file} starts with a byte order mark`)
+  if (machine && text.includes('\0')) throw new ConfigRefused(`${file} has a NUL byte, as UTF-16 text has: save it as UTF-8`)
   const settings = new Map<string, string>()
   try {
     for (const s of parseProperties(text)) {
       if (settings.has(s.key)) throw new ConfigRefused(`${file} gives ${s.key} twice, at line ${s.line}`)
+      const why = check(s.key, s.value.trim(), machine ? MACHINE_KEYS : USER_KEYS)
+      if (why) throw new ConfigRefused(`${file} ${machine ? `at line ${s.line} ` : ''}${why}`)
       settings.set(s.key, s.value.trim())
     }
   } catch (e) {
@@ -103,6 +133,61 @@ async function config(file: string, uid: number): Promise<Map<string, string> | 
     throw e
   }
   return settings
+}
+
+/**
+ * Why SharedLocations.check refuses `key` with `value` (stripped) in a config that takes `keys`, as a phrase after the
+ * file's name; undefined when it takes it. Every key is checked, not only data-dir: a config fornax-api refuses for any
+ * of them starts no server, so the studio refuses it too, rather than look for a server by its data-dir.
+ */
+function check(key: string, value: string, keys: readonly string[]): string | undefined {
+  if (key.startsWith(DRIVER_PREFIX)) {
+    const name = key.slice(DRIVER_PREFIX.length)
+    if (!DRIVER_VARIABLES.has(name)) return `has the key ${key}, but ${name === '' ? 'names no variable' : `${name} isn't`} one of the driver-loading variables ${DRIVER_ENVIRONMENT} sets`
+    if (value === '') return `gives ${key} no value`
+    if (/[\u0000-\u001f\u007f]/.test(value)) return `gives ${key} a value with a control character`
+    return undefined
+  }
+  if (key === DRIVER_ENVIRONMENT) return `has the key ${DRIVER_ENVIRONMENT}, but each variable is a key of its own: ${DRIVER_PREFIX}NAME = value`
+  if (!keys.includes(key)) {
+    if (key === ALLOW_USER_CONFIG) return `has ${ALLOW_USER_CONFIG}, which only the machine's config may have`
+    return `has ${key === '' ? 'a line with no key' : `the key ${key}`}, which it doesn't take (it takes ${[...keys, `${DRIVER_PREFIX}NAME`].sort().join(', ')})`
+  }
+  if (value === '') return `gives ${key} no value`
+  if (key === 'backend') return /^[a-z][a-z0-9]*$/.test(value) ? undefined : `gives ${key} ${value}, which isn't a backend's name (such as vulkan, hip, cuda, metal or cpu)`
+  if (key === 'hub-endpoint') {
+    const why = hubRefusal(value)
+    return why && `gives ${key} ${why}`
+  }
+  if (BOOLEANS.has(key)) return value === 'true' || value === 'false' ? undefined : `gives ${key} ${value}, not true or false`
+  if (PATH_LISTS.has(key)) {
+    for (const e of value.split(SEPARATOR).map(e => e.trim())) {
+      if (e === '') return `gives ${key} an empty entry (they are separated by ${SEPARATOR})`
+      if (!fullPath(e)) return `gives ${key} ${e}, which isn't a full path or one that starts with ~/`
+    }
+    return undefined
+  }
+  return PATHS.has(key) && !fullPath(value) ? `gives ${key} ${value}, which isn't a full path or one that starts with ~/` : undefined
+}
+
+/** Whether `v` is a full path (POSIX's: no NUL, which no path holds), or `~` or `~/...` (the account's home). */
+const fullPath = (v: string): boolean => v === '~' || v.startsWith('~/') || v.startsWith('~\\') || (v.startsWith('/') && !v.includes('\0'))
+
+/**
+ * SharedLocations.hubEndpointRefusal: why `v` isn't a Hub's address, an http or https URL with a host and nothing after
+ * its path (no user name or password, `?`, `#` or `@`); undefined when it is. The value is never repeated.
+ */
+function hubRefusal(v: string): string | undefined {
+  let url: URL | undefined
+  try {
+    url = /^https?:\/\//i.test(v) && !/[\s\u0000-\u001f\u007f]/.test(v) ? new URL(v) : undefined
+  } catch {
+    url = undefined
+  }
+  if (!url || url.hostname === '') return `a value that isn't an http or https URL with a host, such as ${DEFAULT_HUB_ENDPOINT}`
+  if (url.username !== '' || url.password !== '') return 'a URL with a user name or password, which Fornax4j never sends: give the Hub\'s address alone'
+  if (/[?#@]/.test(v)) return `a URL with more than a Hub's address (a ?, # or @ after its host): give the address alone, such as ${DEFAULT_HUB_ENDPOINT}`
+  return undefined
 }
 
 /**

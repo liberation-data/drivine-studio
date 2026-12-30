@@ -1,3 +1,15 @@
+/** A `.properties` file Properties.load would refuse: why, as a phrase after the file's name. */
+export class PropertiesError extends Error {}
+
+/** One setting, with the line (from 1) its logical line starts on, so a refusal can name it. */
+export interface Setting {
+  line: number
+  key: string
+  value: string
+}
+
+const WHITESPACE = new Set([' ', '\t', '\f'])
+
 /**
  * A `.properties` file's settings, read as java.util.Properties.load reads one, which is how Fornax4j reads its
  * shared-server.properties (F4J-001 rule 2.2): natural lines ended by \n, \r or \r\n; a line whose first character
@@ -8,16 +20,6 @@
  *
  * @throws PropertiesError for a malformed \u escape, as Properties.load throws for one
  */
-export class PropertiesError extends Error {}
-
-export interface Setting {
-  line: number
-  key: string
-  value: string
-}
-
-const WHITESPACE = new Set([' ', '\t', '\f'])
-
 export function parseProperties(text: string): Setting[] {
   const natural = text.split(/\r\n|\r|\n/)
   const settings: Setting[] = []

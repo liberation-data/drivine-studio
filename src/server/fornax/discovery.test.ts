@@ -147,6 +147,13 @@ describe.runIf(posix)('readServer', () => {
       await chmod(good, mode)
       expect(await readServer(good), mode.toString(8)).toBeUndefined()
     }
+    await chmod(good, 0o400)
+    expect(await readServer(good), 'read-only for its owner is fine').toBeDefined()
+  })
+
+  it('is no server when this user is unknown', async () => {
+    const f = await ownerOnly(join(tmp, 'server.json'), file('http://127.0.0.1:1', 1, 1))
+    expect(await readServer(f, -1)).toBeUndefined()
   })
 
   it('is no server for a file of another uid', async () => {
@@ -159,9 +166,16 @@ describe.runIf(posix)('readServer', () => {
     await mkdir(join(data, 'hosts', 'box'), { recursive: true })
     const f = await ownerOnly(join(data, 'hosts', 'box', 'server.json'), file('http://127.0.0.1:1', 1, 1))
     expect(await readServer(f)).toBeDefined()
-    await chmod(join(data, 'hosts', 'box'), 0o770)
-    expect(await readServer(f)).toBeUndefined()
+    for (const mode of [0o750, 0o755]) {
+      await chmod(join(data, 'hosts', 'box'), mode)
+      expect(await readServer(f), `the folder ${mode.toString(8)}`).toBeDefined()
+    }
+    for (const mode of [0o770, 0o707, 0o777, 0o1777]) {
+      await chmod(join(data, 'hosts', 'box'), mode)
+      expect(await readServer(f), `the folder ${mode.toString(8)}`).toBeUndefined()
+    }
     await chmod(join(data, 'hosts', 'box'), 0o700)
+    expect(await readServer(join(data, 'hosts', 'box', '..', 'box', 'server.json')), '..').toBeDefined()
     await chmod(join(data, 'hosts'), 0o777)
     expect(await readServer(f), 'a folder on the way others may write').toBeUndefined()
     await chmod(join(data, 'hosts'), 0o1777)
@@ -195,7 +209,7 @@ describe('alive', () => {
 })
 
 /** A stub on loopback that answers /health as a server holding `token` would, or as `how` says. */
-async function stub(token: string, how: 'answers' | 'twice' | 'wrong' | 'none' | 'refuses' | 'hangs' = 'answers'): Promise<{ server: Server; port: number; seen: string[] }> {
+async function stub(token: string, how: 'answers' | 'twice' | 'wrong' | 'none' | 'refuses' | 'hangs' | 'endless' = 'answers'): Promise<{ server: Server; port: number; seen: string[] }> {
   const K = createHash('sha256').update(token).digest()
   const seen: string[] = []
   const server = createServer((req, res) => {
@@ -209,6 +223,11 @@ async function stub(token: string, how: 'answers' | 'twice' | 'wrong' | 'none' |
       res.setHeader('X-Desk-Attestation', how === 'twice' ? [answer, answer] : how === 'wrong' ? answer.slice(1) + 'A' : answer)
     }
     res.statusCode = how === 'refuses' ? 401 : 200
+    if (how === 'endless') {
+      const drip = setInterval(() => res.write('x'.repeat(1024)), 10)
+      res.on('close', () => clearInterval(drip))
+      return
+    }
     res.end('{"status":"ok"}')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
@@ -247,6 +266,17 @@ describe('proves', () => {
     servers.push(s.server)
     expect(await proves(named(s.port), agentFor())).toBe(false)
     expect(s.seen).toEqual([''])
+  })
+
+  it('takes a server once its answer is in, without waiting on a body that never ends', async () => {
+    const s = await stub(TOKEN, 'endless')
+    servers.push(s.server)
+    const agent = agentFor()
+    const started = Date.now()
+    expect(await proves(named(s.port), agent, 1_000)).toBe(true)
+    expect(Date.now() - started).toBeLessThan(900)
+    agent.destroy()
+    s.server.closeAllConnections()
   })
 
   it('calls nothing for a dead pid', async () => {

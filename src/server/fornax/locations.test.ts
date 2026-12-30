@@ -89,6 +89,68 @@ describe.runIf(process.platform !== 'win32')('dataDir', () => {
     await expect(dataDir(where())).rejects.toThrow(ConfigRefused)
   })
 
+  // fornax-api's SharedLocationsTest, aMalformedConfigFailsWithWhy and malformedNewKeysFailWithWhy: a config it refuses
+  // for any key starts no server, so it names no server to join either.
+  it.each([
+    ['cache = /x', "has the key cache, which it doesn't take (it takes allow-cpu, backend, data-dir, driver-environment.NAME, hub-endpoint, library-path, model-cache, model-dirs, offline)"],
+    ['model-dirs = /a:models', "gives model-dirs models, which isn't a full path or one that starts with ~/"],
+    ['model-dirs = /a::/b', 'gives model-dirs an empty entry (they are separated by :)'],
+    ['model-dirs = /a:', 'gives model-dirs an empty entry (they are separated by :)'],
+    ['model-cache = models', "gives model-cache models, which isn't a full path or one that starts with ~/"],
+    ['data-dir =', 'gives data-dir no value'],
+    ['allow-user-config = true', "has allow-user-config, which only the machine's config may have"],
+    ['backend = Vulkan!', "gives backend Vulkan!, which isn't a backend's name (such as vulkan, hip, cuda, metal or cpu)"],
+    ['allow-cpu = yes', 'gives allow-cpu yes, not true or false'],
+    ['library-path = lib', "gives library-path lib, which isn't a full path or one that starts with ~/"],
+    ['hub-endpoint = ftp://mirror', "gives hub-endpoint a value that isn't an http or https URL with a host, such as https://huggingface.co"],
+    ['hub-endpoint = https://me:pw@mirror', 'gives hub-endpoint a URL with a user name or password'],
+    ['hub-endpoint = https://mirror/?x=1', 'gives hub-endpoint a URL with more than a Hub'],
+    ['driver-environment.PATH = /x', "has the key driver-environment.PATH, but PATH isn't one of the driver-loading variables"],
+    ['driver-environment = VK_ICD_FILENAMES=/x', 'has the key driver-environment, but each variable is a key of its own'],
+  ])("refuses the account's config %j, as fornax-api does", async (text, why) => {
+    await config(user, text)
+    await expect(dataDir(where())).rejects.toThrow(`${join(user, 'shared-server.properties')} ${why}`)
+  })
+
+  it('takes every key fornax-api takes, and the one the account may not have only from the machine', async () => {
+    await config(
+      machine,
+      [
+        'allow-user-config = true',
+        'model-cache = ~/hf',
+        'model-dirs = /a:~/b',
+        'library-path = /opt/lib',
+        'backend = vulkan',
+        'allow-cpu = false',
+        'offline = true',
+        'hub-endpoint = https://mirror.example/hf',
+        'driver-environment.VK_ICD_FILENAMES = /usr/share/vulkan/icd.d/radeon_icd.x86_64.json',
+      ].join('\n'),
+    )
+    await config(user, 'data-dir = ~\\\\fornax')
+    expect(await dataDir(where())).toBe('/home/jo/fornax')
+  })
+
+  it("refuses the machine's config naming the line, and one with a NUL byte", async () => {
+    await config(machine, 'model-cache = /a\nallow-user-config = yes')
+    await expect(dataDir(where())).rejects.toThrow(`${join(machine, 'shared-server.properties')} at line 2 gives allow-user-config yes, not true or false`)
+    await config(machine, 'model-cache = /a\n# \0')
+    await expect(dataDir(where())).rejects.toThrow('a NUL byte')
+  })
+
+  it("doesn't read, so doesn't refuse, an account's config the machine's doesn't allow", async () => {
+    await config(machine, 'model-cache = /srv/models')
+    await config(user, 'nonsense = 1')
+    expect(await dataDir(where())).toBe('/home/jo/.local/share/fornax/server')
+  })
+
+  it('refuses a config over 16 KiB, as fornax-api reads no more', async () => {
+    await config(user, `data-dir = /srv/user\n# ${'x'.repeat(16 << 10)}`)
+    await expect(dataDir(where())).rejects.toThrow('is over 16384 bytes')
+    await config(user, `data-dir = /srv/user\n# ${'x'.repeat((16 << 10) - 40)}`)
+    expect(await dataDir(where())).toBe('/srv/user')
+  })
+
   it('refuses a config others may write', async () => {
     await config(user, 'data-dir = /srv/user', 0o666)
     await expect(dataDir(where())).rejects.toThrow(ConfigRefused)
