@@ -2,7 +2,7 @@ import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { accountHome, ConfigRefused, dataDir, defaultDataDir, userConfigDir } from './locations'
+import { accountHome, ConfigRefused, dataDir, defaultDataDir, fullHome, userConfigDir } from './locations'
 import type { Where } from './locations'
 
 describe('defaultDataDir', () => {
@@ -24,6 +24,13 @@ describe('accountHome', () => {
     } finally {
       process.env.HOME = was
     }
+  })
+
+  // AccountHome.checked: no data directory under the working directory for a passwd entry without a full home.
+  it('takes only a full path from the OS', () => {
+    expect(fullHome('/home/jo')).toBe('/home/jo')
+    expect(() => fullHome('')).toThrow('the OS gave none')
+    expect(() => fullHome('home/jo')).toThrow('not a full path')
   })
 })
 

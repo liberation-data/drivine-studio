@@ -267,6 +267,45 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     await expect(client().embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxError)
   })
 
+  it("is unavailable, saying the config, for a shared-server.properties fornax-api refuses", async () => {
+    const config = join(tmp, 'config')
+    await mkdir(config, { mode: 0o700 })
+    await writeFile(join(config, 'shared-server.properties'), 'data-dir = relative\n')
+    await chmod(join(config, 'shared-server.properties'), 0o600)
+    const refused = new FornaxClient({ where: () => ({ ...where(), env: {}, machineConfigDir: join(tmp, 'none'), userConfigDir: config }), host: 'box' })
+    await expect(refused.server()).rejects.toMatchObject({ state: { why: 'config' } })
+  })
+
+  it('is unavailable for a server whose /v1/info fails', async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/info') {
+        res.statusCode = 500
+        res.end('{"error":{"message":"broken"}}')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none', detail: "Fornax4j's /v1/info answered 500" } })
+  })
+
+  it('refuses a vector count other than the texts, or two vectors for one text', async () => {
+    let data: unknown[] = []
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') {
+        res.end(JSON.stringify({ data }))
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    const c = client()
+    data = [{ index: 0, embedding: [1] }]
+    await expect(c.embed('all-minilm-l6-v2', ['a', 'b'])).rejects.toThrow('gave 1 vectors for 2 texts')
+    data = [{ index: 0, embedding: [1] }, { index: 0, embedding: [2] }]
+    await expect(c.embed('all-minilm-l6-v2', ['a', 'b'])).rejects.toThrow("couldn't read")
+    data = [{ index: 0, embedding: [1] }, { index: 2, embedding: [2] }]
+    await expect(c.embed('all-minilm-l6-v2', ['a', 'b'])).rejects.toThrow("couldn't read")
+  })
+
   it('asks nothing for no texts', async () => {
     expect(await client().embed('all-minilm-l6-v2', [])).toEqual([])
   })

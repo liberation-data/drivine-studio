@@ -3,7 +3,7 @@ import { constants } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
 import { parseProperties, PropertiesError } from './properties'
-import { trustedOwner, UnsafePath, walk } from './strictModes'
+import { trustedOwner, under, UnsafePath, walk } from './strictModes'
 
 /**
  * Where the shared Fornax4j server's data directory is, and so its server.json (F4J-001 rules 2.1 to 2.3, fornax-api's
@@ -58,7 +58,18 @@ export interface Where {
 }
 
 /** The account's home from the OS's record of it (libuv's getpwuid_r on POSIX), never $HOME. */
-export const accountHome = (): string => userInfo().homedir
+export const accountHome = (): string => fullHome(userInfo().homedir)
+
+/**
+ * `dir`, the home the OS gave, once it is a full path, as AccountHome.checked takes it: a passwd entry with an empty or
+ * relative home would otherwise put the data directory, and the server.json looked for, under the working directory.
+ *
+ * @throws Error when it isn't one
+ */
+export function fullHome(dir: string): string {
+  if (!dir.startsWith('/')) throw new Error(`the OS gave ${dir === '' ? 'none' : `${dir}, not a full path,`} as this account's home`)
+  return dir
+}
 
 /** This process's Where. */
 export const here = (): Where => ({
@@ -105,7 +116,7 @@ export async function dataDir(where: Where = here()): Promise<string> {
 
 function path(value: string, home: string, file: string): string {
   if (value === '~') return home
-  if (value.startsWith('~/') || value.startsWith('~\\')) return join(home, value.slice(2))
+  if (value.startsWith('~/') || value.startsWith('~\\')) return under(home, value.slice(2))
   if (value.startsWith('/')) return value
   throw new ConfigRefused(`${file} sets ${DATA_DIR} to ${value}, which isn't a full path or ~/...`)
 }

@@ -52,6 +52,13 @@ describe.runIf(process.platform !== 'win32')('walk and ownFolder', () => {
     expect(await walk('/', uid)).toBe('/')
   })
 
+  it('takes ".." after a link from where the link leads, as the kernel does, not by the name', async () => {
+    await mkdir(join(tmp, 'a', 'b'), { recursive: true })
+    await mkdir(join(tmp, 'a', 'c'))
+    await symlink(join(tmp, 'a', 'b'), join(tmp, 'deep'))
+    expect(await walk(`${tmp}/deep/../c`, uid)).toBe(join(tmp, 'a', 'c'))
+  })
+
   it('refuses a folder on the way others may write, and passes a sticky one', async () => {
     await mkdir(join(tmp, 'open', 'mine'), { recursive: true })
     await chmod(join(tmp, 'open'), 0o777)

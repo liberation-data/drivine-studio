@@ -86,10 +86,14 @@ export class FornaxClient {
   }
 
   private join(): Promise<Joined> {
-    this.#joined ??= this.find().catch((e: unknown) => {
-      this.#joined = undefined
-      throw e
-    })
+    if (!this.#joined) {
+      // A failed find forgets itself only: one forget() replaced meanwhile is left to the newer find.
+      const finding: Promise<Joined> = this.find().catch((e: unknown) => {
+        if (this.#joined === finding) this.#joined = undefined
+        throw e
+      })
+      this.#joined = finding
+    }
     return this.#joined
   }
 

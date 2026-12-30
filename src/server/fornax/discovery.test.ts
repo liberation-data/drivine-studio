@@ -106,6 +106,8 @@ describe('Challenge', () => {
 describe('discoveryFile', () => {
   it('is in hosts/<host>, the host normalised', () => {
     expect(discoveryFile('/srv/fornax', 'box')).toBe('/srv/fornax/hosts/box/server.json')
+    expect(discoveryFile('/srv/fornax/', 'box')).toBe('/srv/fornax/hosts/box/server.json')
+    expect(discoveryFile('/', 'box')).toBe('/hosts/box/server.json')
   })
 })
 
@@ -189,6 +191,16 @@ describe.runIf(posix)('readServer', () => {
     await ownerOnly(join(tmp, 'real', 'server.json'), file('http://127.0.0.1:1', 1, 1))
     await symlink(join(tmp, 'real'), join(tmp, 'via'))
     expect(await readServer(join(tmp, 'via', 'server.json'))).toBeDefined()
+  })
+
+  it('reads a data directory with ".." after a link where the kernel, and so the server, has it', async () => {
+    await mkdir(join(tmp, 'a', 'b'), { recursive: true })
+    await mkdir(join(tmp, 'a', 'data', 'hosts', 'box'), { recursive: true, mode: 0o700 })
+    await ownerOnly(join(tmp, 'a', 'data', 'hosts', 'box', 'server.json'), file('http://127.0.0.1:1', 1, 1))
+    await symlink(join(tmp, 'a', 'b'), join(tmp, 'deep'))
+    const f = discoveryFile(`${tmp}/deep/../data`, 'box')
+    expect(f).toBe(`${tmp}/deep/../data/hosts/box/server.json`)
+    expect(await readServer(f)).toBeDefined()
   })
 
   it('gives up on a FIFO in the file place without waiting for a writer', async () => {

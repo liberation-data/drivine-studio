@@ -1,11 +1,11 @@
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Agent, request } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import { hostFolder } from './host'
-import { ownFolder } from './strictModes'
+import { absolute, ownFolder, under } from './strictModes'
 
 /**
  * Finding the shared Fornax4j server this user's apps share on this computer, by F4J-001 section 2 (fornax4j's
@@ -64,8 +64,11 @@ export class RunningServer {
   }
 }
 
-/** The discovery file of a data directory for this machine: `<dataDir>/hosts/<host>/server.json`. */
-export const discoveryFile = (dataDir: string, host: string = hostFolder()): string => join(dataDir, HOSTS_DIR, host, FILE_NAME)
+/**
+ * The discovery file of a data directory for this machine: `<dataDir>/hosts/<host>/server.json`, the data directory as
+ * given, never normalised, so a `..` after a link in it leads where the server's does ({@link absolute}).
+ */
+export const discoveryFile = (dataDir: string, host: string = hostFolder()): string => under(dataDir, HOSTS_DIR, host, FILE_NAME)
 
 /** A loopback url as a server writes it, and nothing more: never a name, localhost included, nor another spelling. */
 const URL = /^http:\/\/(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})$/
@@ -120,7 +123,7 @@ export async function readServer(file: string, uid: number = process.getuid?.() 
 }
 
 async function readNow(file: string, uid: number): Promise<RunningServer | undefined> {
-  const abs = resolve(file)
+  const abs = absolute(file)
   if (dirname(abs) === abs) return undefined
   const at = join(await ownFolder(dirname(abs), uid), basename(abs))
   const handle = await open(at, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)

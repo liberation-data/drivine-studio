@@ -27,13 +27,23 @@ export function unsafeDirectory(dir: string, uid: number, mode: number, trusted:
 }
 
 /**
+ * `path` made absolute against the working directory without normalising it: path.resolve() and path.join() take
+ * `link/..` away by name, where the kernel (and Java's Path, as fornax-api walks it) goes to the link's target's
+ * parent, so a `..` after a link would lead somewhere other than where the server, which opens it as given, is.
+ */
+export const absolute = (path: string): string => (isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`)
+
+/** `dir` with `names` after it, as Java's Path.resolve does: without normalising (see {@link absolute}). */
+export const under = (dir: string, ...names: string[]): string => [dir === sep ? '' : dir.replace(/\/+$/, ''), ...names].join(sep)
+
+/**
  * The real path of `path`, resolved as the kernel would, one name at a time, once every directory a name is looked up
  * in and every link followed is safe ({@link unsafeDirectory}, {@link trustedOwner}). At most 40 links, as the kernel.
  *
  * @throws UnsafePath when one isn't
  */
 export async function walk(path: string, trusted: number): Promise<string> {
-  const abs = resolve(path)
+  const abs = absolute(path)
   let at = parse(abs).root
   const names = abs.slice(at.length).split(sep).filter(n => n !== '')
   const checked = new Set<string>()
