@@ -286,7 +286,10 @@ npm run electron:watch      # the dev server, with the app on it and its dev too
 npm run package:mac         # an unpacked app in dist/; package:mac:dmg, package:win, package:linux and package:all too
 ```
 
-The packages are unsigned, and use Electron's default icon for now.
+Each [release](https://github.com/liberation-data/drivine-studio/releases) carries the macOS app for Apple silicon,
+signed with a Developer ID and notarized by Apple, and the Linux `.deb` and `.rpm` (x86_64), also served from a signed
+package repository. There is no Windows or Intel Mac download yet: build the app yourself for those
+([below](#install-it-yourself)).
 
 `package.json`'s `overrides` hold electron-builder's `tar` at 8 (`app-builder-lib`'s own, and node-gyp 13's), as tar 7
 has advisories fixed only in 8 and electron-builder still asks for `^7`. electron-builder calls tar only to make and
@@ -338,6 +341,15 @@ it never edits a profile. It replaces or removes only a link it made, and leaves
 a disk image or another disk in /Volumes, or a copy macOS has moved to open it, it asks you to move the app to Applications first. Once installed,
 the item reads **Uninstall drivine Command…**; while Studio's link runs another copy's `drivine`, it stays Install, which asks before pointing it at this copy. Where the copy it ran is gone (the app was moved), Studio points its link at itself as it starts. There is no Windows build of `drivine` yet, so no item on Windows.
 
+### Install on macOS
+
+On a Mac with Apple silicon (M1 or later), download `drivine-studio-mac-arm64.dmg` from the
+[releases page](https://github.com/liberation-data/drivine-studio/releases), open it, and drag Drivine Studio to
+Applications. `drivine-studio-mac-arm64.zip` holds the same app, for those who'd rather unzip it. The app is signed and
+notarized, with the ticket stapled to it, so on first launch macOS asks only whether to open an app downloaded from
+the internet, and opens it. The app doesn't update itself: to update, download the new release and replace the app in
+Applications. An Intel Mac has no download: build the app yourself ([below](#install-it-yourself)).
+
 ### Install on Linux
 
 Install `drivine-studio` from Liberation Data's package repository (x86_64), so `dnf upgrade` or `apt upgrade` brings
@@ -361,9 +373,9 @@ installed that way doesn't update itself; the repository install upgrades with t
 
 ### Install it yourself
 
-You can also build the app yourself, on the machine that will run it. A downloaded app is marked by
-the browser that fetched it, and macOS's Gatekeeper and Windows's SmartScreen stop an unsigned one; an app built here
-was never downloaded, so it opens like any other.
+You can also build the app yourself, on the machine that will run it. That is the way to have it on Windows or on an
+Intel Mac, which have no download yet. A downloaded app is marked by the browser that fetched it, and Windows's
+SmartScreen stops an unsigned one; an app built here was never downloaded, so it opens like any other.
 
 You need git and Node.js 22 or later. Then:
 
@@ -374,7 +386,8 @@ npm ci
 ```
 
 - **macOS:** `npm run package:mac` makes `dist/mac-arm64/Drivine Studio.app` on Apple silicon (`dist/mac/` on Intel).
-  Drag it to Applications. It is signed for this Mac alone, which is all a Mac needs to run what it built.
+  Drag it to Applications. It is signed for this Mac alone, which is all a Mac needs to run what it built. An app built
+  on an Intel Mac carries no `drivine` command, as drivine4j publishes none for Intel Macs.
 - **Windows:** `npm run package:win` makes `dist\win-unpacked\Drivine Studio.exe`, to run where it is;
   `npm run package:win:installer` makes an installer in `dist\` as well. Build it on Windows.
 - **Linux:** `npm run package:linux:installers` makes a `.deb` and an `.rpm` in `dist/`. Install with
