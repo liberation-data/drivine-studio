@@ -69,9 +69,10 @@ Run on its own (the desktop app, or `npm run dev`), the studio asks the model of
 [Fornax4j](https://github.com/liberation-data/fornax4j) server that the apps on your computer share, and carries no
 model or model runtime of its own. It joins that server as the Cypher window opens, read-only: it never starts,
 installs or updates Fornax4j, and never downloads the model to it. It checks the server is the one its `server.json`
-names, by the proof that server gives before the studio sends it anything. With no Fornax4j server running, or one
-without the model (`all-minilm-l6-v2`), labels get their chosen and common-word icons alone, and the studio looks
-again a minute later. The labels on a page are asked about in one call. Hosted in a Desk app, the studio asks nothing
+names, by the proof that server gives before the studio sends it anything. With no Fornax4j server running, one too
+busy to give that proof within ten seconds, one whose `server.json` isn't taken (the studio's log says why, and the
+`chmod` that fixes it), or one without the model (`all-minilm-l6-v2`), labels get their chosen and common-word icons
+alone, and the studio looks again a minute later. The labels on a page are asked about in one call. Hosted in a Desk app, the studio asks nothing
 of the computer it runs on: labels get their chosen and common-word icons alone. The page build (`npm run build:page`)
 runs the same model in the browser, from the page's own files. The icons' own vectors are in the repository, made by
 `npm run icon-vectors` after an upgrade of Lucide or the model.

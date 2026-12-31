@@ -65,6 +65,13 @@ describe.runIf(process.platform !== 'win32')('dataDir', () => {
     await config(user, 'data-dir = /srv/user')
     expect(await dataDir(where({ FORNAX_DATA_DIR: '/srv/own' }))).toBe('/srv/own')
     expect(await dataDir(where({ FORNAX_DATA_DIR: '  ' }))).toBe('/srv/user')
+    expect(await dataDir(where({ FORNAX_DATA_DIR: '\t\r\n' }))).toBe('/srv/user')
+    expect(await dataDir(where({ FORNAX_DATA_DIR: '\u3000' })), 'blank by ASCII alone, as fornax-api reads it').toBe('\u3000')
+  })
+
+  it("strips a config value's ASCII whitespace alone, as fornax-api does, not trim()'s", async () => {
+    await config(user, 'data-dir = /srv/user\u00A0 \t')
+    expect(await dataDir(where())).toBe('/srv/user\u00A0')
   })
 
   it('is the default with no config, whatever XDG_DATA_HOME or HOME say', async () => {

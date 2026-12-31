@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash, createHmac } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { agentFor, alive, Challenge, discoveryFile, MAX_BYTES, parseServer, provedSocket, proves, readServer, RunningServer } from './discovery'
+import { agentFor, alive, Challenge, discoveryFile, MAX_BYTES, parseServer, provedSocket, proves, readDiscovery, readServer, RunningServer } from './discovery'
 
 const TOKEN = 'kM3vT0k3n_with-only-base64url-characters01'
 
@@ -203,6 +203,27 @@ describe.runIf(posix)('readServer', () => {
     const f = discoveryFile(`${tmp}/deep/../data`, 'box')
     expect(f).toBe(`${tmp}/deep/../data/hosts/box/server.json`)
     expect(await readServer(f)).toBeDefined()
+  })
+
+  it('says why a file is missing or not taken, with the chmod that fixes a mode', async () => {
+    expect(await readDiscovery(join(tmp, 'server.json')), 'no file').toEqual({ missing: true })
+    expect(await readDiscovery(join(tmp, 'hosts', 'box', 'server.json')), 'no folder').toEqual({ missing: true })
+    const good = await ownerOnly(join(tmp, 'good.json'), file('http://127.0.0.1:1', 1, 1))
+    expect(await readDiscovery(good)).toHaveProperty('server')
+    await symlink(good, join(tmp, 'server.json'))
+    expect(await readDiscovery(join(tmp, 'server.json'))).toEqual({ refused: expect.stringContaining('symbolic link') })
+    await chmod(good, 0o640)
+    expect(await readDiscovery(good)).toEqual({ refused: expect.stringContaining(`chmod 600 ${good}`) })
+    await chmod(good, 0o600)
+    expect(await readDiscovery(good, (process.getuid?.() ?? 0) + 1)).toEqual({ refused: expect.stringContaining('belongs to uid') })
+    await mkdir(join(tmp, 'dir'))
+    expect(await readDiscovery(join(tmp, 'dir'))).toEqual({ refused: expect.stringContaining("isn't a regular file") })
+    await chmod(join(tmp, 'dir'), 0o777)
+    expect(await readDiscovery(join(tmp, 'dir', 'server.json'))).toEqual({ refused: expect.stringContaining(`chmod 700 ${await realpath(join(tmp, 'dir'))}`) })
+    const huge = await ownerOnly(join(tmp, 'huge.json'), file('http://127.0.0.1:1', 1, 1, `, "pad": "${'x'.repeat(MAX_BYTES)}"`))
+    expect(await readDiscovery(huge)).toEqual({ refused: expect.stringContaining(`over ${MAX_BYTES} bytes`) })
+    const other = await ownerOnly(join(tmp, 'other.json'), '{"format": 2}')
+    expect(await readDiscovery(other)).toEqual({ refused: expect.stringContaining("isn't a server.json") })
   })
 
   it('gives up on a FIFO in the file place without waiting for a writer', async () => {
