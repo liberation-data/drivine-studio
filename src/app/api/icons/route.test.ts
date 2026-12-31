@@ -125,7 +125,7 @@ describe('/api/icons/lists', () => {
 })
 
 describe('/api/icons/explain', () => {
-  // A model that finds nothing like any icon, in place of the studio's, which would be downloaded.
+  // A model that finds nothing like any icon, in place of the studio's, which would be asked of a Fornax4j server.
   const shared = globalThis as { drivineStudioEmbed?: unknown }
   beforeEach(() => {
     shared.drivineStudioEmbed = { model: Promise.resolve(async () => new Array<number>(384).fill(0)) }

@@ -29,7 +29,7 @@ describe('findIcons', () => {
     refoundAll()
     let answer: (icons: Record<string, LabelIcon>) => void = () => undefined
     const finding = findIcons(['Probe'], () => new Promise(resolve => (answer = resolve)))
-    // A word of their own is added while the first is still being found, as while the model downloads.
+    // A word of their own is added while the first is still being found, as while the model is asked.
     refoundAll()
     answer({ Probe: { icon: null, source: 'none' } })
     await finding
