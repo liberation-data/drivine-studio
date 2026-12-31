@@ -389,6 +389,17 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     expect((await client().server()).version).toBe('0.4.11')
   })
 
+  it("is unavailable for a dev server whose /v1/info line is null, as a dev build's is", async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/info') {
+        res.end('{"version":"dev","line":null}')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'version', version: 'dev' } })
+  })
+
   it('takes vectors without an index in their order', async () => {
     await running('token', (req, res, body) => {
       if (req.url === '/v1/embeddings') {
