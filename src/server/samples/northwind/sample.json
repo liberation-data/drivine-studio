@@ -1,0 +1,25 @@
+{
+  "title": "Northwind",
+  "description": "Microsoft's sample trading company as a graph: its products and their categories and suppliers, its customers, employees and shippers, and 830 orders with what each ordered.",
+  "source": {
+    "name": "Microsoft SQL Server samples (instnwnd.sql)",
+    "url": "https://github.com/microsoft/sql-server-samples/tree/master/samples/databases/northwind-pubs"
+  },
+  "licence": "MIT",
+  "nodes": 1047,
+  "relationships": 4807,
+  "queries": [
+    {
+      "title": "Who supplies the dairy products?",
+      "cypher": "MATCH (s:Supplier)-[:SUPPLIES]->(p:Product)-[:PART_OF]->(:Category {name: 'Dairy Products'})\nRETURN s, p"
+    },
+    {
+      "title": "The five best-selling products",
+      "cypher": "MATCH (:Order)-[o:ORDERS]->(p:Product)\nRETURN p.name AS product, sum(o.quantity) AS sold\nORDER BY sold DESC\nLIMIT 5"
+    },
+    {
+      "title": "Who reports to whom",
+      "cypher": "MATCH (employee:Employee)-[r:REPORTS_TO]->(boss:Employee)\nRETURN employee, r, boss"
+    }
+  ]
+}

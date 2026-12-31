@@ -1,0 +1,29 @@
+{
+  "title": "Kitchen",
+  "description": "A small graph of recipes, written for Drivine Studio: thirteen recipes from six cuisines, the chefs who made them and who they trained under, and what each uses, by weight. Each recipe has a flavour vector and a time to cook.",
+  "source": {
+    "name": "Drivine Studio",
+    "url": "https://github.com/liberation-data/drivine-studio"
+  },
+  "licence": "Apache-2.0",
+  "nodes": 66,
+  "relationships": 118,
+  "queries": [
+    {
+      "title": "Which chef trained whom",
+      "cypher": "MATCH (chef:Chef)-[t:TRAINED_UNDER]->(teacher:Chef)\nRETURN chef, t, teacher"
+    },
+    {
+      "title": "What goes into pad thai",
+      "cypher": "MATCH (r:Recipe {name: 'Pad thai'})-[u:USES]->(i:Ingredient)\nRETURN r, u, i"
+    },
+    {
+      "title": "The quickest recipes",
+      "cypher": "MATCH (r:Recipe)-[:FROM]->(c:Cuisine)\nRETURN r.name AS recipe, c.name AS cuisine, r.cookTime AS cookTime\nORDER BY r.cookTime\nLIMIT 5"
+    },
+    {
+      "title": "Ingredients each cuisine uses most",
+      "cypher": "MATCH (c:Cuisine)<-[:FROM]-(:Recipe)-[u:USES]->(i:Ingredient)\nRETURN c.name AS cuisine, i.name AS ingredient, sum(u.grams) AS grams\nORDER BY grams DESC\nLIMIT 10"
+    }
+  ]
+}

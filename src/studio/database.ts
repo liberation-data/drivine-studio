@@ -215,6 +215,25 @@ export const testConnection = (id: string): Promise<{ milliseconds: number; inUs
 export const makeGraph = (id: string): Promise<{ graph: string }> =>
   ask(`${API}/connections/${encodeURIComponent(id)}/graph`, json('POST')).then(r => read<{ graph: string }>(r))
 
+/** A sample graph (#76), as the server lists it. */
+export interface SampleGraph {
+  id: string
+  title: string
+  description: string
+  source: { name: string; url: string }
+  licence: string
+  nodes: number
+  relationships: number
+  queries: { title: string; cypher: string }[]
+}
+
+/** The sample graphs there are. */
+export const sampleGraphs = (): Promise<SampleGraph[]> => ask(`${API}/samples`, { cache: 'no-store' }).then(r => read<SampleGraph[]>(r))
+
+/** New sample graph: a new SQLite file with the sample loaded, its connection, and the saved query to open in Cypher. */
+export const makeSampleGraph = (id: string): Promise<{ connection: StudioConnection; query?: { title: string; cypher: string } }> =>
+  ask(`${API}/samples`, json('POST', { id })).then(r => read<{ connection: StudioConnection; query?: { title: string; cypher: string } }>(r))
+
 /** How Docker and the container for these settings stand. Never the password: the status needs only type and port. */
 export const dockerStatus = (draft: Pick<DockerDraft, 'type' | 'host' | 'port'>, id?: string): Promise<DockerStatus> =>
   ask(`${API}/docker?${new URLSearchParams({ type: draft.type, host: draft.host, port: draft.port, ...(id ? { id } : {}) })}`, { cache: 'no-store' })
