@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listConnections } from '../connections'
-import { compileSql } from '../compiledSql'
 import { forget, readRows, run } from '../datasources'
 import { makeSample, sample, samples, statements } from './index'
 
@@ -57,10 +56,11 @@ describe('the samples', () => {
       expect(answered.rows.length, query.title).toBeGreaterThan(0)
     }
     expect(made.query).toEqual(sample(id).queries[0])
-    // The query opened draws a graph, with its relationships, and returns one item: no advice to return a map on SQL stores.
+    // The query opened draws a graph, its nodes with their labels, so the legend and icons have something to show: it
+    // returns the nodes beside the relationship, as a relationship alone draws its ends without labels.
     const opened = await run(made.connection, made.query!.cypher, {}, 50)
     expect([opened.graph.nodes.length > 0, opened.graph.relationships.length > 0]).toEqual([true, true])
-    expect(compileSql(made.query!.cypher, 'SQLITE', 'drivine')).toMatchObject({ warnings: [] })
+    expect(opened.graph.nodes.every(n => n.labels.length > 0), 'every node drawn has its labels').toBe(true)
     expect(made.connection).toMatchObject({ type: 'SQLITE', name: sample(id).title, graph: 'drivine' })
     expect(made.connection.allowWrites).toBeUndefined()
     await forget(made.connection.id)

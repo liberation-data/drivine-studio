@@ -11,11 +11,11 @@
   "queries": [
     {
       "title": "Which chef trained whom",
-      "cypher": "MATCH (chef:Chef)-[t:TRAINED_UNDER]->(teacher:Chef)\nRETURN t"
+      "cypher": "MATCH (chef:Chef)-[t:TRAINED_UNDER]->(teacher:Chef)\nRETURN chef, t, teacher"
     },
     {
       "title": "What goes into pad thai",
-      "cypher": "MATCH (r:Recipe {name: 'Pad thai'})-[u:USES]->(i:Ingredient)\nRETURN u"
+      "cypher": "MATCH (r:Recipe {name: 'Pad thai'})-[u:USES]->(i:Ingredient)\nRETURN r, u, i"
     },
     {
       "title": "The quickest recipes",

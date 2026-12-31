@@ -11,7 +11,7 @@
   "queries": [
     {
       "title": "Who supplies the dairy products?",
-      "cypher": "MATCH (:Supplier)-[supplies:SUPPLIES]->(:Product)-[:PART_OF]->(:Category {name: 'Dairy Products'})\nRETURN supplies"
+      "cypher": "MATCH (s:Supplier)-[supplies:SUPPLIES]->(p:Product)-[:PART_OF]->(:Category {name: 'Dairy Products'})\nRETURN s, supplies, p"
     },
     {
       "title": "The five best-selling products",
@@ -19,7 +19,7 @@
     },
     {
       "title": "Who reports to whom",
-      "cypher": "MATCH (employee:Employee)-[r:REPORTS_TO]->(boss:Employee)\nRETURN r"
+      "cypher": "MATCH (employee:Employee)-[r:REPORTS_TO]->(boss:Employee)\nRETURN employee, r, boss"
     }
   ]
 }

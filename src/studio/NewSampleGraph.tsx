@@ -1,4 +1,4 @@
-import { Button, ChoiceGroup, Loading, Sheet } from '@liberation-data/desk/react'
+import { Button, ChoiceGroup, Loading, Sheet, Spinner } from '@liberation-data/desk/react'
 import { useEffect, useRef, useState } from 'react'
 import { makeSampleGraph, sampleGraphs } from './database'
 import type { SampleGraph, StudioConnection } from './database'
@@ -64,6 +64,8 @@ export function NewSampleGraph({ onMade, onCancel }: { onMade: (made: MadeSample
       description="Makes a sample graph to look at, in a new SQLite file on this computer, and a connection to it that only reads."
       actions={
         <>
+          {/* Seen turning, and said: the disabled button's words alone are neither (HIG.md §7). */}
+          {busy && <Spinner label="Creating the sample graph" size="small" />}
           <Button onClick={onCancel} disabled={busy}>Cancel</Button>
           <Button intent="default" onClick={make} disabled={busy || !chosen}>{busy ? 'Creating the Sample Graph…' : 'Create Sample Graph'}</Button>
         </>
