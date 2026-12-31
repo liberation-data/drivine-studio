@@ -82,10 +82,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # unpacked: the folder electron-builder unpacks the app to, which names any arch but x64, its default.
           - arch: x64
             runner: ubuntu-24.04
+            unpacked: dist/linux-unpacked
           - arch: arm64
             runner: ubuntu-24.04-arm
+            unpacked: dist/linux-arm64-unpacked
     # A newer run replaces an older one on the same ref, but a release run is
     # never cancelled, so a release isn't left without its Linux packages.
     concurrency:
@@ -126,7 +129,7 @@ jobs:
       - name: Check the drivine command runs
         run: |
           set -euo pipefail
-          "dist/linux-unpacked/resources/cli/drivine" --version
+          "${{ matrix.unpacked }}/resources/cli/drivine" --version
 
       # The packaged app must carry its architecture's builds of its native modules,
       # and its own Node (Electron's, as utilityProcess runs the server) must
@@ -135,7 +138,7 @@ jobs:
       - name: Check the native modules load
         run: |
           set -euo pipefail
-          root=dist/linux-unpacked
+          root=${{ matrix.unpacked }}
           modules="$root/resources/app/.next/standalone/node_modules"
           echo "Native modules in the package:"
           find "$root" -name '*.node' -exec file {} + | sed "s|$root/||"
@@ -148,7 +151,7 @@ jobs:
       - name: Check the packaged server has no symlinks
         run: |
           set -euo pipefail
-          links=$(find dist/linux-unpacked/resources/app/.next/standalone -type l)
+          links=$(find ${{ matrix.unpacked }}/resources/app/.next/standalone -type l)
           [ -z "$links" ] || { echo "::error::symlinks in the packaged server:"; echo "$links"; exit 1; }
           deb=$(dpkg-deb -c dist/*.deb | awk '$1 ~ /^l/ && /\.next\/standalone\//')
           [ -z "$deb" ] || { echo "::error::symlinks in the .deb's server:"; echo "$deb"; exit 1; }
@@ -234,7 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
-          app="dist/linux-unpacked/drivine-studio"
+          app="${{ matrix.unpacked }}/drivine-studio"
           launch() {
             xvfb-run -a "$app" "$@" > "$RUNNER_TEMP/app.log" 2>&1 &
             pid=$!
@@ -281,7 +284,7 @@ jobs:
           sudo apt-get install -y -qq x11-utils > /dev/null
           # The window's WM_CLASS, as xwininfo gives it: ("instance" "class").
           xvfb-run -a bash -c '
-            dist/linux-unpacked/drivine-studio --no-sandbox > "$RUNNER_TEMP/wm.log" 2>&1 &
+            ${{ matrix.unpacked }}/drivine-studio --no-sandbox > "$RUNNER_TEMP/wm.log" 2>&1 &
             pid=$!
             found=
             for _ in $(seq 1 90); do
@@ -332,7 +335,7 @@ jobs:
           node-version: 26.11.1
 
       - name: Start it as a Desk host does
-        run: node scripts/check-desk-server.mjs "dist/linux-unpacked/resources/app/.next/standalone"
+        run: node scripts/check-desk-server.mjs "${{ matrix.unpacked }}/resources/app/.next/standalone"
 
       - name: Upload the packages
         uses: actions/upload-artifact@v4
