@@ -1,0 +1,78 @@
+# Writes SHA256SUMS for a release (#87): the sha256 of every file attached to it, so `sha256sum -c SHA256SUMS` checks a
+# full download. Each file's provenance is attested by the workflow that attached it (linux-build.yml and
+# macos-signed.yml), for `gh attestation verify`.
+#
+# - When a release's Linux build or macOS signed build has finished, its files attached. The two attach separately (the
+#   Linux packages after their linux-release approval), so this runs after each, and the run after the second covers
+#   both: each run hashes whatever the release holds then, and replaces SHA256SUMS.
+# - By hand, for a tag, to write it again.
+#
+# Nothing is built here. It downloads the release's files, checks each against the digest GitHub recorded on upload,
+# hashes them, and uploads the one file.
+name: Release checksums
+
+on:
+  workflow_run:
+    workflows: [Linux build, macOS signed build]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release's tag, such as v0.7.1
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  sums:
+    name: SHA256SUMS for ${{ github.event.workflow_run.head_branch || inputs.tag }}
+    # A build run by a release (its head_branch is the release's tag) that succeeded, its files attached; or by hand.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # One at a time for a tag, so the run after the last attach is the one whose SHA256SUMS stays. On the job, not the
+    # workflow: a skipped run (a failed build, say) then takes no place in the queue, so it can't replace a pending one.
+    concurrency:
+      group: release-checksums-${{ github.event.workflow_run.head_branch || inputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download the release's files
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::$TAG isn't a release tag (vX.Y.Z)"; exit 1; }
+          mkdir assets
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir assets
+          rm -f assets/SHA256SUMS
+          ls -l assets
+          [ -n "$(ls -A assets)" ] || { echo "::error::$TAG has no files to hash"; exit 1; }
+
+      # GitHub records a sha256 for each file as it is uploaded: a file that downloads with another was changed or cut
+      # short on the way, and its sum would be wrong.
+      - name: Check each against the digest recorded on upload
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" \
+            | jq -r '.assets[] | select(.name != "SHA256SUMS" and .state == "uploaded") | "\(.name)\t\(.digest // "")"' \
+            | while IFS=$'\t' read -r name digest; do
+                [ -f "assets/$name" ] || { echo "::error::$name is on the release but didn't download"; exit 1; }
+                [ -n "$digest" ] || { echo "::warning::$name has no recorded digest to check against"; continue; }
+                actual="sha256:$(sha256sum "assets/$name" | cut -d' ' -f1)"
+                [ "$actual" = "$digest" ] || { echo "::error::$name downloaded as $actual, not $digest"; exit 1; }
+                echo "$name: $digest"
+              done
+
+      - name: Write and attach SHA256SUMS
+        run: |
+          set -euo pipefail
+          (cd assets && sha256sum -- * | sort -k 2) > SHA256SUMS
+          cat SHA256SUMS
+          (cd assets && sha256sum -c ../SHA256SUMS)
+          gh release upload "$TAG" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

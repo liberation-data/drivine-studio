@@ -344,11 +344,22 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # For the attestation below: an OIDC token to sign it with (Sigstore), and leave to store it.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: drivine-studio-linux-x64
           path: assets
+      # Build provenance (#87): a signed SLSA attestation that this workflow run, at this commit, made each file, so
+      # `gh attestation verify <file> --repo liberation-data/drivine-studio` can check a download. Made here, beside
+      # the upload, so the job that holds these permissions runs no build code either.
+      - name: Attest the files' provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: 'assets/*'
       # --clobber, so re-running a failed release run replaces the assets.
       - name: Upload to the release
         env:
