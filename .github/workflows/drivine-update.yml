@@ -24,12 +24,6 @@ permissions:
 concurrency:
   group: drivine-update
 
-# onnxruntime-node's install script downloads optional extras (on Linux, the CUDA execution providers) from its own
-# host at npm ci (#264), and a slow host failed the job. The CPU runtime is bundled in the package, and nothing built
-# or tested here loads onnxruntime-node (the icons' model is the shared Fornax4j server's, #272), so skip the download.
-env:
-  ONNXRUNTIME_NODE_INSTALL: skip
-
 jobs:
   # Reads npm, and runs npm: with a token that may only read. No package's
   # scripts are run.
