@@ -1,4 +1,4 @@
-# Hands a release's .deb and .rpm to Liberation Data's package repository (packages.liberation-data.com), so that
+# Hands a release's x86_64 .deb and .rpm to Liberation Data's package repository (packages.liberation-data.com), so that
 # `dnf upgrade` and `apt upgrade` pick up new versions (#239). It sends that repository a repository_dispatch; its own
 # workflow downloads the two packages from this release, signs them, rebuilds its dnf and apt metadata and publishes.
 # Nothing is built or signed here, and no signing key is in this repository. After fornax-studio's packages.yml.
@@ -59,9 +59,11 @@ jobs:
           release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG")
           jq -e '.draft == false and .prerelease == false' <<< "$release" > /dev/null \
             || { echo "::error::$TAG is a draft or a pre-release: only a full release is handed to the package repository"; exit 1; }
-          for kind in deb rpm; do
-            n=$(jq --arg k ".$kind" '[.assets[] | select(.state == "uploaded" and (.name | endswith($k)))] | length' <<< "$release")
-            [ "$n" = 1 ] || { echo "::error::$TAG has $n .$kind packages, not one"; exit 1; }
+          # The x86_64 pair, by the names the package repository takes (its products.toml): the arm64 .deb and .rpm on
+          # the release are a download alone until it publishes them too (liberation-data/packages#15).
+          for name in drivine-studio-linux-amd64.deb drivine-studio-linux-x86_64.rpm; do
+            n=$(jq --arg n "$name" '[.assets[] | select(.state == "uploaded" and .name == $n)] | length' <<< "$release")
+            [ "$n" = 1 ] || { echo "::error::$TAG has no uploaded $name"; exit 1; }
           done
           jq -r '.assets[] | select(.name | test("\\.(deb|rpm)$")) | "\(.name)  \(.digest // "no digest")"' <<< "$release"
 

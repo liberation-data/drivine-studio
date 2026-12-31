@@ -287,9 +287,9 @@ npm run package:mac         # an unpacked app in dist/; package:mac:dmg, package
 ```
 
 Each [release](https://github.com/liberation-data/drivine-studio/releases) carries the macOS app for Apple silicon,
-signed with a Developer ID and notarized by Apple, and the Linux `.deb` and `.rpm` (x86_64), also served from a signed
-package repository. There is no Windows or Intel Mac download yet: build the app yourself for those
-([below](#install-it-yourself)).
+signed with a Developer ID and notarized by Apple, and the Linux `.deb` and `.rpm` (x86_64, also served from a signed
+package repository; and, from the release after v0.7.1, arm64). There is no Windows or Intel Mac download yet: build the
+app yourself for those ([below](#install-it-yourself)).
 
 `package.json`'s `overrides` hold electron-builder's `tar` at 8 (`app-builder-lib`'s own, and node-gyp 13's), as tar 7
 has advisories fixed only in 8 and electron-builder still asks for `^7`. electron-builder calls tar only to make and
@@ -370,6 +370,12 @@ To install just this once instead, the `.deb` and `.rpm` are on the
 [releases page](https://github.com/liberation-data/drivine-studio/releases):
 `sudo apt install ./drivine-studio-linux-amd64.deb` or `sudo dnf install ./drivine-studio-linux-x86_64.rpm`. A package
 installed that way doesn't update itself; the repository install upgrades with the rest of the system.
+
+On an arm64 machine (a Raspberry Pi 4 or 5 on a 64-bit OS, an Ampere server, an arm64 VM), releases after v0.7.1 carry
+`drivine-studio-linux-arm64.deb` and `drivine-studio-linux-aarch64.rpm`, to install this way:
+`sudo apt install ./drivine-studio-linux-arm64.deb` or `sudo dnf install ./drivine-studio-linux-aarch64.rpm`. The
+package repository has no arm64 packages yet ([liberation-data/packages#15](https://github.com/liberation-data/packages/issues/15)),
+so the lines above install nothing there, and an arm64 install is updated by hand, with each release's package.
 
 ### Checking a download
 
