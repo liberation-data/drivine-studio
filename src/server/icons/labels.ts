@@ -89,7 +89,7 @@ function iconVectors(): Vectors {
 /** A text as a unit vector, as the icons' vectors were made. */
 export type Embed = (text: string) => Promise<number[]>
 
-/** How long the studio goes without a model it couldn't load before it tries again, as the network may be back. */
+/** How long the studio goes without a model it couldn't have before it looks again, as a Fornax4j server may have started. */
 export const RETRY = 60_000
 
 /** The icons' model as Fornax4j's catalogue names it: all-MiniLM-L6-v2, the model icon-vectors.json names, mean pooled. */
@@ -100,7 +100,7 @@ export const FORNAX_MODEL = 'all-minilm-l6-v2'
  * window opens (/api/icons/warm, #83), read-only, never started, installed or given the model by the studio. Null when
  * there is no server to join, or it can't run the model: labels then get the common words' icons alone, until RETRY
  * has passed. Once joined, the client finds the server again by itself when it restarts; a call that fails then fails
- * that label's icon alone.
+ * the icons of the labels asked in it alone (one call for a turn's labels, {@link batched}).
  * Hosted, always null, without a word on stderr: a hosted studio asks nothing of the machine it runs on (#265), so it
  * never looks for a server, and labels get their chosen and common-word icons alone.
  * On globalThis, as Next may give each route its own copy of this module.
@@ -202,8 +202,10 @@ async function iconOf(label: string, file: IconsFile, near: () => Promise<Pick |
 export async function iconsOf(labels: string[], embed: Embed | null = null): Promise<Record<string, LabelIcon>> {
   const file = await iconsFile()
   const found: Record<string, LabelIcon> = Object.create(null)
-  // All at once, so the labels the model is asked about go to it in one call.
-  await Promise.all([...new Set(labels)].map(async label => (found[label] = await iconOf(label, file, () => nearest(label, embed, file.onlyByName)))))
+  // All at once, so the labels the model is asked about go to it in one call; kept in the order asked.
+  const asked = [...new Set(labels)]
+  const icons = await Promise.all(asked.map(label => iconOf(label, file, () => nearest(label, embed, file.onlyByName))))
+  asked.forEach((label, i) => (found[label] = icons[i]!))
   return found
 }
 
@@ -223,15 +225,17 @@ export interface Explained extends LabelIcon {
 export async function explain(labels: string[], count: number = PICKS, embed: Embed | null = null): Promise<Record<string, Explained>> {
   const file = await iconsFile()
   const found: Record<string, Explained> = Object.create(null)
-  // All at once, so the model is asked about them in one call.
-  await Promise.all(
-    [...new Set(labels)].map(async label => {
+  // All at once, so the model is asked about them in one call; kept in the order asked.
+  const asked = [...new Set(labels)]
+  const explained = await Promise.all(
+    asked.map(async (label): Promise<Explained> => {
       // Asked once, for the picks and the icon alike; a model that fails gives neither.
       const near = await nearestFew(label, count, embed, file.onlyByName).catch(() => [])
       const icon = await iconOf(label, file, async () => near[0])
       const word = icon.source === 'common' ? commonWord(label, file.words) : undefined
-      found[label] = { ...icon, ...(word ? { word: word.word, own: word.own } : {}), picks: near.map(it => ({ icon: it.icon, score: rounded(it.score) })) }
+      return { ...icon, ...(word ? { word: word.word, own: word.own } : {}), picks: near.map(it => ({ icon: it.icon, score: rounded(it.score) })) }
     }),
   )
+  asked.forEach((label, i) => (found[label] = explained[i]!))
   return found
 }

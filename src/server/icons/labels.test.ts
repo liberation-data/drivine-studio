@@ -238,6 +238,21 @@ describe('iconsOf', () => {
       Person: { icon: 'user', source: 'common' },
     })
   })
+
+  it("keeps the labels in the order asked, though the model's answer comes after the common words'", async () => {
+    expect(Object.keys(await iconsOf(['Probe', 'Person', 'Gizmo'], like('flask-conical')))).toEqual(['Probe', 'Person', 'Gizmo'])
+    expect(Object.keys(await explain(['Probe', 'Person', 'Gizmo'], 3, like('flask-conical')))).toEqual(['Probe', 'Person', 'Gizmo'])
+  })
+
+  it('asks a batched model about every label at once, and gives each its own answer', async () => {
+    const asked: string[][] = []
+    const model = batched(async texts => (asked.push(texts), Promise.all(texts.map(t => like(t === 'probe' ? 'flask-conical' : 'cigarette')(t)))))
+    const icons = await iconsOf(['Probe', 'Person', 'Cigarette'], model)
+    expect(asked).toEqual([['probe', 'cigarette']])
+    expect(icons.Probe).toMatchObject({ icon: 'flask-conical', source: 'nearest' })
+    expect(icons.Cigarette).toMatchObject({ icon: 'cigarette', source: 'nearest' })
+    expect(icons.Person).toEqual({ icon: 'user', source: 'common' })
+  })
 })
 
 describe('the icons file', () => {

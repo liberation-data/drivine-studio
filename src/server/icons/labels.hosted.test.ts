@@ -19,7 +19,7 @@ vi.mock('../fornax/client', () => ({
   },
 }))
 
-const { explain, iconsOf } = await import('./labels')
+const { embedder, explain, iconsOf, RETRY } = await import('./labels')
 const { POST } = await import('../../app/api/icons/warm/route')
 
 // A launch as desk-server.cjs keeps it: the studio hosted, as a host starts it.
@@ -104,5 +104,36 @@ describe('run on its own, the studio embeds through Fornax4j', () => {
       ['all-minilm-l6-v2', ['icon']],
       ['all-minilm-l6-v2', ['probe', 'gizmo']],
     ])
+  })
+
+  it('takes no model from a server whose all-minilm-l6-v2 gives vectors of other dimensions, and looks again after RETRY', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    fornax.embed.mockImplementationOnce(async (_model, texts) => texts.map(() => new Array<number>(768).fill(0)))
+    expect(await embedder(undefined, 0)).toBeNull()
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('768 dimensions, not the icons\' 384'))
+    expect(await embedder(undefined, RETRY - 1)).toBeNull()
+    expect(await embedder(undefined, RETRY)).not.toBeNull()
+    expect(fornax.made).toBe(1)
+  })
+
+  it('takes no model when the server is not there or cannot run it', async () => {
+    vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+    fornax.embed.mockRejectedValueOnce(new Error('no Fornax4j server'))
+    expect(await embedder(undefined, 0)).toBeNull()
+    fornax.embed.mockResolvedValueOnce([])
+    expect(await embedder(undefined, RETRY)).toBeNull()
+  })
+
+  it('gives the labels of a call that fails no icon, keeps the model, and asks it again for the next', async () => {
+    const model = await embedder()
+    expect(model).not.toBeNull()
+    fornax.embed.mockRejectedValueOnce(new Error('connection lost'))
+    expect(await iconsOf(['Probe', 'Gizmo', 'Person'])).toEqual({
+      Probe: { icon: null, source: 'none' },
+      Gizmo: { icon: null, source: 'none' },
+      Person: { icon: 'user', source: 'common' },
+    })
+    expect((await iconsOf(['Probe'])).Probe).toMatchObject({ source: 'none', score: 0 })
+    expect(await embedder()).toBe(model)
   })
 })
