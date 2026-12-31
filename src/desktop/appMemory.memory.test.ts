@@ -14,15 +14,16 @@ import { SAMPLE } from '../page/sample'
 
 /*
  * The desktop app's memory, as Desk measures every Desk app's (@liberation-data/desk/memory): the PSS of Electron's
- * main process and every process Chromium started for it, and the studio's server with its icon model. The server is a
+ * main process and every process Chromium started for it, and the studio's server. The server is a
  * utility process, but Next names it `next-server` once it starts, so Desk finds no `--type` and counts it as a program
  * the app started: counted here all the same (withStarted), as it is the studio's own. Held to the budgets in
  * memory-budget.json, in MiB:
  *
  * - idle: the app started, its window drawn, nothing opened.
  * - session: the app started on a SQLite file of a few films (as `drivine-studio films.db` opens one), so the Cypher
- *   window opens on its whole graph and draws it with the labels' icons; measured once the icon model it started
- *   loading is loaded, downloaded to the app's home as on a first start.
+ *   window opens on its whole graph and draws it with the labels' icons. The icons' model is the shared Fornax4j
+ *   server's (#272), another program's memory, so none is waited for: the runner has no Fornax4j server, and labels
+ *   get their chosen and common-word icons.
  *
  *   npm run package:linux && npm run test:memory
  *
@@ -37,9 +38,8 @@ const THERE = process.platform === 'linux' && existsSync(APP)
 const SLOW = 180_000
 // The idle test's waits: the launch and the dock (120 s each), the pause, then the measurement: above their sum, as SESSION.
 const IDLE = 300_000
-// The session's waits in turn: the launch and the toast (120 s each), the icon model (150 s), then the measurement. Its
-// own timeout is above their sum, so a model that can't be fetched fails with modelLoaded's message, not a timeout.
-const SESSION = 420_000
+// The session's waits in turn: the launch and the toast (120 s each), then the measurement: above their sum, as IDLE.
+const SESSION = 300_000
 
 if (!THERE && process.env.CI) throw new Error(`appMemory: ${APP} is not there, or this is not Linux: did the packaging fail?`)
 if (!THERE) console.warn(`appMemory: skipped, ${APP} is not there or this is not Linux: npm run package:linux first`)
@@ -118,25 +118,6 @@ async function films(): Promise<string> {
   return file
 }
 
-/**
- * Waits for the icon model the Cypher window started loading (#83), downloaded to the app's home on its first use:
- * until a label no common word names gets the model's picks. So the session's number always holds the model, and never
- * depends on how fast the download was that night.
- */
-async function modelLoaded(port: number): Promise<void> {
-  const until = Date.now() + 150_000
-  while (Date.now() < until) {
-    const answer = await fetch(`http://localhost:${port}/api/icons/explain`, {
-      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ labels: ['Spaceship'], picks: 1 }),
-      // The first answer waits on the download: one that stalls is given up at the deadline, not waited on past it.
-      signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
-    }).then(r => (r.ok ? (r.json() as Promise<Record<string, { picks: unknown[] }>>) : undefined), () => undefined)
-    if (answer?.Spaceship?.picks.length) return
-    await pause(2000)
-  }
-  throw new Error('appMemory: the icon model was not loaded within 150 s: is its download reachable from here?')
-}
-
 describe.skipIf(!THERE)('the desktop app\'s memory', () => {
   it('holds to its budget idle, its window drawn and nothing opened', async () => {
     const { app } = await launch()
@@ -150,12 +131,11 @@ describe.skipIf(!THERE)('the desktop app\'s memory', () => {
 
   it('holds to its budget after a session: a SQLite file opened, its graph drawn in Cypher with its icons', async () => {
     const file = await films()
-    const { app, port } = await launch([file])
+    const { app } = await launch([file])
     const window = await app.firstWindow()
     const icons = window.waitForResponse(r => r.url().endsWith('/api/icons') && r.request().method() === 'POST', { timeout: 120_000 })
     await window.locator('.desk-toast-message', { hasText: 'Opened films.db' }).waitFor({ timeout: 120_000 })
     expect((await icons).ok()).toBe(true)
-    await modelLoaded(port)
     await pause(10_000)
     expect(await measured('session', app)).toBe(true)
     await app.close()

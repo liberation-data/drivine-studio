@@ -5,8 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { embedder, iconsOf } from './labels'
 
 /**
- * Labels with the icons that would be right for them, found with the studio's own model: `npm run test:icons`, which
- * downloads the model on its first run. An empty list is a label with no icon right enough, which should get none.
+ * Labels with the icons that would be right for them, found with the studio's model on the shared Fornax4j server:
+ * `npm run test:icons`, with a Fornax4j server running that has all-minilm-l6-v2. The icons' vectors were made with
+ * the ONNX build of the same model (scripts/icon-vectors.mjs), so this is also the check that Fornax4j's build of it
+ * still finds them: a drift between the two shows here as wrong icons or fewer right. An empty list is a label with no icon right enough, which should get none.
  * A wrong icon fails, as it reads worse than none; so does finding fewer right than RIGHT, which a better model or list
  * raises. Change either, and this says what it fixed and what it broke.
  */
@@ -44,7 +46,7 @@ const RIGHT = 28
 
 describe.runIf(process.env.STUDIO_ICON_MODEL)("the studio's model", () => {
   it('gives each label a right icon or none, and finds at least as many right as before', async () => {
-    // The model from the studio's home, where it is cached, but not the icons chosen there, as they aren't the model's.
+    // The model through Fornax4j, but not the icons chosen in the studio's home, as they aren't the model's.
     const model = await embedder()
     const saved = process.env.DRIVINE_STUDIO_HOME
     const home = await mkdtemp(join(tmpdir(), 'studio-icons-'))

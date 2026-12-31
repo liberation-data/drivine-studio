@@ -17,13 +17,10 @@ const config: NextConfig = {
   // Drivine, its compiler (which finds its Wasm beside itself) and the database clients it loads run on the server as
   // Node has them, not bundled.
   serverExternalPackages: [
-    '@liberation-data/drivine', '@liberation-data/drivine-cypher-compiler', 'neo4j-driver', 'falkordb', 'oracledb', 'pg', 'pg-cursor', '@huggingface/transformers',
+    '@liberation-data/drivine', '@liberation-data/drivine-cypher-compiler', 'neo4j-driver', 'falkordb', 'oracledb', 'pg', 'pg-cursor',
   ],
-  // Read from disk by the icon routes, which tracing can't see: the icons' vectors, and Lucide's icons and tags.
-  //
-  // And onnxruntime-node, which the icons' model runs on: transformers loads it through createRequire, which tracing
-  // can't follow, so without this it is left out and the model never loads in a packaged app. Its binding only for
-  // the platform and architecture building, as each is tens of megabytes and the app is packaged on the one it's for.
+  // Read from disk by the icon routes, which tracing can't see: the icons' vectors, and Lucide's icons and tags. (The
+  // icons' model is the shared Fornax4j server's, #272: the app carries no model or runtime of its own.)
   outputFileTracingIncludes: {
     // Drivine requires its compiler by a name tracing can't follow: its CommonJS entry is left out without this.
     //
@@ -34,10 +31,6 @@ const config: NextConfig = {
     ],
     '/api/icons/**': [
       './src/server/icons/icon-vectors.*', './node_modules/lucide-static/icons/*.svg', './node_modules/lucide-static/tags.json',
-      './node_modules/onnxruntime-node/package.json', './node_modules/onnxruntime-node/dist/*.js',
-      // onnxruntime-node requires onnxruntime-common's CommonJS build; tracing found only the ESM one transformers imports.
-      './node_modules/onnxruntime-common/dist/cjs/**',
-      `./node_modules/onnxruntime-node/bin/napi-v6/${process.platform}/${process.arch}/*`,
     ],
   },
   // Lucide's fonts, sprite and scripts, which tracing takes with the rest of the package, and nothing reads; and the
