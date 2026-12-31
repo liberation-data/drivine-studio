@@ -29,6 +29,8 @@ const config: NextConfig = {
       './node_modules/@liberation-data/drivine-cypher-compiler/**', './node_modules/@js-joda/core/dist/**', './node_modules/@js-joda/core/package.json',
       './node_modules/@liberation-data/desk/package.json', './node_modules/@liberation-data/desk/dist/backend/**',
     ],
+    // The sample graphs (#76): read from disk by the samples route, which tracing can't see.
+    '/api/samples': ['./src/server/samples/*/*'],
     '/api/icons/**': [
       './src/server/icons/icon-vectors.*', './node_modules/lucide-static/icons/*.svg', './node_modules/lucide-static/tags.json',
     ],
@@ -36,6 +38,9 @@ const config: NextConfig = {
   // Lucide's fonts, sprite and scripts, which tracing takes with the rest of the package, and nothing reads; and the
   // icons' sources and tests, which it takes with the vectors beside them.
   outputFileTracingExcludes: {
+    // The samples' sources, tests and conversion script (#76), which tracing takes with the sample files it reads, and
+    // nothing runs: every route has them, as each answers a SampleError (http.ts), and so does /desk/session.
+    '/**': ['./src/server/samples/*.ts', './src/app/api/samples/*.ts', './scripts/samples/**'],
     '/api/icons/**': ['./src/server/icons/*.ts', './node_modules/lucide-static/font/**', './node_modules/lucide-static/dist/**', './node_modules/lucide-static/sprite.svg', './node_modules/lucide-static/icon-nodes.json'],
   },
 }

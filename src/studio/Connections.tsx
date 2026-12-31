@@ -15,6 +15,8 @@ import { filePicker } from './nativeMenu'
 import { deskHost } from './hosted'
 import { hostedByDesk } from './hostedDesk'
 import { useOnline } from './online'
+import { NewSampleGraph } from './NewSampleGraph'
+import type { MadeSampleGraph } from './NewSampleGraph'
 
 // `noGraph`: the database has no graph, and the studio can make it there, if asked to (Create the Graph).
 // `inUse`: another application has the SQLite file open, so Studio reads a copy of it and writes nothing to it (#251).
@@ -29,7 +31,7 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e))
  * Use) beside it. Long enough to want room of its own, the editor is not a sheet over the list it was chosen from.
  */
 export function Connections() {
-  const { connections, connectionProblem, reloadConnections, connection: active, chooseConnection } = useStudio()
+  const { connections, connectionProblem, reloadConnections, connection: active, chooseConnection, openInCypher } = useStudio()
   // A lamp beside each that can be tried: up, or not running (see down).
   const up = useOnline((connections ?? []).filter(c => RUNS_CYPHER.includes(c.type)).map(c => c.id))
   const [chosen, setChosen] = useState<Chosen>(() => active?.id ?? null)
@@ -41,6 +43,18 @@ export function Connections() {
   const [makingInDocker, setMakingInDocker] = useState(false)
   // Hosted, none: the studio runs no containers (#267).
   const offered = useMemo(() => containersOffered(hostedByDesk()), [])
+  // A sample graph to make (#76), asked for in a sheet. Hosted, none: it is a file made in the studio's home.
+  const [makingSample, setMakingSample] = useState(false)
+  const samplesShown = useMemo(() => samplesOffered(hostedByDesk()), [])
+  // Made: chosen and used, and its first saved query opened in Cypher, so there is something to look at at once.
+  const sampleMade = ({ connection, query }: MadeSampleGraph) => {
+    setMakingSample(false)
+    setDirty(false)
+    setChosen(connection.id)
+    reloadConnections()
+    chooseConnection(connection.id)
+    if (query) openInCypher(query.cypher, '', undefined, connection.id)
+  }
   const [startFor, setStartFor] = useState<string | null>(null)
   const [tests, setTests] = useState<Record<string, Test>>({})
   const [problem, setProblem] = useState<string | null>(null)
@@ -99,6 +113,7 @@ export function Connections() {
             −
           </Button>
           {offered && <Button size="small" onClick={() => setMakingInDocker(true)} title="Run a new database in Docker, and connect to it">New in Docker…</Button>}
+          {samplesShown && <Button size="small" onClick={() => setMakingSample(true)} title="Make a sample graph to look at, in a new SQLite file">New Sample Graph…</Button>}
         </Toolbar>
       }
     >
@@ -169,9 +184,15 @@ export function Connections() {
             <h2>No connections</h2>
             <p>Add the database the studio is to read: Neo4j, Memgraph, FalkorDB, Neptune, Postgres, Oracle or a SQLite file.</p>
             <Button onClick={() => choose('new')}>Add Connection</Button>
+            {samplesShown && (
+              <p className="desk-text-small desk-text-muted">
+                Nothing to connect to yet? <Button size="small" onClick={() => setMakingSample(true)}>New Sample Graph…</Button>
+              </p>
+            )}
           </div>
         )}
       </Split>
+      {samplesShown && makingSample && <NewSampleGraph onCancel={() => setMakingSample(false)} onMade={sampleMade} />}
       {offered && makingInDocker && (
         <NewInDocker
           connections={connections ?? []}
@@ -634,6 +655,12 @@ function ConnectionEditor({ editing, inUse, test, onTest, onUse, onNewInDocker, 
  * studio's run on its own.
  */
 export const containersOffered = (hosted: boolean): boolean => !hosted
+
+/**
+ * Whether the studio offers New Sample Graph (#76). Not hosted: a sample is a SQLite file the studio makes in its home,
+ * and a host may give it a home of its own, where the file would be the hosted session's, not the person's.
+ */
+export const samplesOffered = (hosted: boolean): boolean => !hosted
 
 /**
  * Which of a saved connection's Docker offers its editor shows (#193): the fix where its own or linked container is

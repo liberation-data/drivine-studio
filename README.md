@@ -125,6 +125,22 @@ it says how to start it on this system (Docker Desktop on macOS and Windows; on 
 Docker Desktop's user service), and where Linux refuses this user Docker's socket, to join the `docker` group; the
 studio never starts Docker itself.
 
+**New Sample Graph…**, beside New in Docker and on the empty Connections window, in the desktop app and the studio run
+on its own (never hosted), makes a sample graph to look at, with no server and nothing downloaded: a new SQLite file in
+`samples/` in the studio's home (`northwind.db`, then `northwind-2.db` beside it, never over one there), the sample
+loaded into it with Cypher through Drivine, and a connection to it named after the sample. The connection is added only
+once the sample is in, and only reads, as an opened file's does: Allow writes, in its editor, is the person's to turn on.
+The studio then uses it, and opens the sample's first saved query in Cypher. Where the sample doesn't load, it says why,
+and keeps neither the file nor a connection. There are two samples, each saying where it is from and under what licence:
+
+- **Northwind**, Microsoft's sample trading company, converted to a graph (`scripts/samples/northwind.mjs`) from
+  `instnwnd.sql` in [microsoft/sql-server-samples](https://github.com/microsoft/sql-server-samples/tree/master/samples/databases/northwind-pubs),
+  under the MIT licence, whose notice is in `src/server/samples/northwind/LICENSE`.
+- **Kitchen**, a small graph of recipes written for the studio, under its own Apache-2.0 licence.
+
+Each is a folder in `src/server/samples`: its `sample.json` (what it is, its source, licence, size and saved queries),
+its `load.cypher` (its statements, each ending in a `;` at the end of a line) and its rows, `data.json`.
+
 Any other connection only connects, to a database already running, a Docker one included. Once a connection to this
 machine passes its test, its editor names the Docker container that publishes its port and serves its kind, with the
 image it was made from, and **Link It** links the connection to that very container (not one found in its place since
@@ -465,7 +481,8 @@ Hosted, it runs no containers either. A host may give it a home of its own, wher
 containers would be the hosted session's, not the person's own, so **New in Docker…**, a connection's container, the
 link to one and Settings' **Containers** are not shown, and every route that would run `docker` or `podman` is refused
 with a 404, `A hosted studio runs no containers.`: nothing is run, whoever asks. New in Docker is the desktop app's,
-and the studio's run on its own.
+and the studio's run on its own. For the same reason **New Sample Graph…** is not shown, and `/api/samples` answers a 404,
+`A hosted studio makes no sample graph.`: a sample is a file made in the studio's home.
 
 Started by hand, the same settings can be given in the environment instead: `DESK_SESSION_SECRET`,
 `DESK_WORKSPACE_ID`, `DESK_ORIGIN`, `HOSTNAME=127.0.0.1` and `PORT=<that port>`, and the world's database as below.
