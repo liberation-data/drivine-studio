@@ -24,11 +24,6 @@ on:
 permissions:
   contents: read
 
-# One at a time for a tag, so the run after the last attach is the one whose SHA256SUMS stays.
-concurrency:
-  group: release-checksums-${{ github.event.workflow_run.head_branch || inputs.tag }}
-  cancel-in-progress: false
-
 jobs:
   sums:
     name: SHA256SUMS for ${{ github.event.workflow_run.head_branch || inputs.tag }}
@@ -38,6 +33,11 @@ jobs:
       (github.event.workflow_run.event == 'release' && github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # One at a time for a tag, so the run after the last attach is the one whose SHA256SUMS stays. On the job, not the
+    # workflow: a skipped run (a failed build, say) then takes no place in the queue, so it can't replace a pending one.
+    concurrency:
+      group: release-checksums-${{ github.event.workflow_run.head_branch || inputs.tag }}
+      cancel-in-progress: false
     permissions:
       contents: write
     env:
