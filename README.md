@@ -386,7 +386,8 @@ npm ci
 ```
 
 - **macOS:** `npm run package:mac` makes `dist/mac-arm64/Drivine Studio.app` on Apple silicon (`dist/mac/` on Intel).
-  Drag it to Applications. It is signed for this Mac alone, which is all a Mac needs to run what it built.
+  Drag it to Applications. It is signed for this Mac alone, which is all a Mac needs to run what it built. An app built
+  on an Intel Mac carries no `drivine` command, as drivine4j publishes none for Intel Macs.
 - **Windows:** `npm run package:win` makes `dist\win-unpacked\Drivine Studio.exe`, to run where it is;
   `npm run package:win:installer` makes an installer in `dist\` as well. Build it on Windows.
 - **Linux:** `npm run package:linux:installers` makes a `.deb` and an `.rpm` in `dist/`. Install with
