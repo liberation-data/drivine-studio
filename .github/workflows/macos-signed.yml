@@ -8,11 +8,11 @@ name: macOS signed build
 # `environment: apple-signing`, so the secrets are only ever exposed to this
 # signing job and only on those refs.
 #
-# PER-ARCH, NOT UNIVERSAL. The app's icon feature loads @huggingface/transformers
-# on the Next.js server (src/server/icons/labels.ts), which pulls in the native
-# modules onnxruntime-node and sharp. Those ship as single-architecture darwin
-# binaries (@img/sharp-darwin-arm64, and onnxruntime-node's .node), and
-# with output: 'standalone' + serverExternalPackages they are copied into
+# PER-ARCH, NOT UNIVERSAL. The Next.js server's tracing takes in the native
+# module sharp, which ships as single-architecture darwin binaries
+# (@img/sharp-darwin-arm64). (The icons' model is the shared Fornax4j
+# server's, #272: the app carries no ONNX runtime.) With output: 'standalone'
+# it is copied into
 # .next/standalone/node_modules and signed inside the .app. A universal (lipo)
 # build cannot merge single-arch .node files cleanly, so we build a single arm64
 # app on an Apple-silicon runner, where `npm ci` fetches the arm64 native
@@ -94,7 +94,7 @@ jobs:
       - name: Sign and notarize
         # --${{ matrix.arch }} packages a single-architecture app on this runner's
         # native arch. electron-builder signs every Mach-O inside the .app
-        # (including the bundled onnxruntime-node / sharp .node files), notarizes
+        # (including the bundled sharp .node files), notarizes
         # it, and staples the ticket to the .app. This is the only step the
         # signing secrets are exposed to.
         run: npx electron-builder --mac --${{ matrix.arch }} --publish never
@@ -139,11 +139,10 @@ jobs:
           codesign --verify --strict --verbose=2 "$CLI"
           "$CLI" --version
 
-      # The signed app must carry, and load, the native modules its server
-      # needs: sharp, and onnxruntime-node for the icons' model. v0.1.0 shipped
-      # without onnxruntime-node, and the studio fell back to the common words'
-      # icons without saying so. Run under the app's own Electron, as its server
-      # runs. Same script as linux-build.yml.
+      # The signed app must carry, and load, the native module its server
+      # needs, sharp, and carry no ONNX runtime of its own (#271, #272). Run
+      # under the app's own Electron, as its server runs. Same script as
+      # linux-build.yml.
       - name: Check the native modules load
         run: |
           set -euo pipefail
@@ -151,7 +150,7 @@ jobs:
           modules="$APP/Contents/Resources/app/.next/standalone/node_modules"
           echo "Native modules in the app:"
           find "$APP/Contents/Resources/app" -name '*.node' -exec file {} + | sed "s|$APP/Contents/Resources/app/||"
-          ELECTRON_RUN_AS_NODE=1 "$APP/Contents/MacOS/Drivine Studio" scripts/check-native-modules.cjs "$modules" node_modules
+          ELECTRON_RUN_AS_NODE=1 "$APP/Contents/MacOS/Drivine Studio" scripts/check-native-modules.cjs "$modules"
 
       # Open With (#236): the app offers to open SQLite files, as a viewer and an alternate, so installing it changes no
       # file's app, and with a document icon macOS draws, not the app's own. main.cjs takes them by open-file.

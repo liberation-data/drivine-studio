@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   allows, choose, chooseWord, chosen, COMMON, common, commonWord, embedder, explain, iconsFile, iconsOf, NEAREST, nearestTo, ONLY_BY_NAME, rankTo,
-  RETRY, takeOnlyByName, wordOf, words,
+  RETRY, takeOnlyByName, wordOf, words, batched,
 } from './labels'
 import type { Embed } from './labels'
 import { isIcon } from './lucide'
@@ -336,5 +336,33 @@ describe('explain', () => {
   it('leaves out of the picks an icon taken only by name', async () => {
     const found = await explain(['Patient'], 5, like('cigarette'))
     expect(found.Patient?.picks.map(it => it.icon)).not.toContain('cigarette')
+  })
+})
+
+describe('batched', () => {
+  it('asks once for every text asked for in the same turn, each caller getting its own vector', async () => {
+    const asked: string[][] = []
+    const embed = batched(async texts => (asked.push(texts), texts.map(t => [t.length])))
+    expect(await Promise.all([embed('a'), embed('bb'), embed('ccc')])).toEqual([[1], [2], [3]])
+    expect(await embed('dddd')).toEqual([4])
+    expect(asked).toEqual([['a', 'bb', 'ccc'], ['dddd']])
+  })
+
+  it("fails every caller of a batch whose call fails, and leaves the next batch to try again", async () => {
+    let fail = true
+    const embed = batched(async texts => {
+      if (fail) throw new Error('no server')
+      return texts.map(() => [1])
+    })
+    await expect(Promise.all([embed('a'), embed('b')])).rejects.toThrow('no server')
+    fail = false
+    expect(await embed('c')).toEqual([1])
+  })
+
+  it('fails the caller left without a vector', async () => {
+    const embed = batched(async () => [[1]])
+    const [a, b] = await Promise.allSettled([embed('a'), embed('b')])
+    expect(a).toEqual({ status: 'fulfilled', value: [1] })
+    expect(b.status).toBe('rejected')
   })
 })

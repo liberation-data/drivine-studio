@@ -14,9 +14,9 @@ name: Linux build
 # drivine.org puts the latest release's (or the newest there is) at drivine.org/studio. It is loaded in
 # three browsers first, so a page that doesn't work is never attached.
 #
-# x64 only for now. onnxruntime-node and sharp are single-architecture native
-# modules, so the job builds on an x64 runner, where `npm ci` installs their
-# linux-x64 builds, and checks below that the packaged app loads them. arm64
+# x64 only for now. sharp is a single-architecture native module, so the job
+# builds on an x64 runner, where `npm ci` installs its linux-x64 build, and
+# checks below that the packaged app loads it. arm64
 # would be a second leg on an arm64 runner (ubuntu-24.04-arm), not done here.
 
 on:
@@ -125,7 +125,7 @@ jobs:
           echo "Native modules in the package:"
           find "$root" -name '*.node' -exec file {} + | sed "s|$root/||"
           # Electron's own Node, as the packaged server runs under it.
-          ELECTRON_RUN_AS_NODE=1 "$root/drivine-studio" scripts/check-native-modules.cjs "$modules" node_modules
+          ELECTRON_RUN_AS_NODE=1 "$root/drivine-studio" scripts/check-native-modules.cjs "$modules"
 
       # A Desk host's runtime takes regular files only: the packaged server, and the
       # .deb's copy of it, must hold no symlink (Turbopack's aliases for the

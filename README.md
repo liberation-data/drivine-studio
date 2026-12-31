@@ -51,7 +51,7 @@ Each label in a graph is drawn with an icon from [Lucide](https://lucide.dev), f
    with its icon, and the words you add in Settings. The label's words are looked up whole, then each from the last,
    in your words first, so `GithubPerson` is a person, `SampleDocNode` a document, and a word of yours can give one
    of the built-in words another icon.
-3. **The nearest icon by meaning.** A small local model, `all-MiniLM-L6-v2` (23 MB, quantized, on the CPU),
+3. **The nearest icon by meaning.** A small model, `all-MiniLM-L6-v2`, on your computer (below),
    compares the label's words with each icon's name and tags, and takes the nearest. The icon is used only when it
    is near enough: below that, the model was as often wrong as right in a test of sixty labels, and the node is drawn
    plain. An icon of one particular thing, such as a cigarette, a rat or a phone, is taken only for a label that names
@@ -65,15 +65,22 @@ a click. Your own common words and icons taken only by name are kept in `icons.j
 `{ labels, words, onlyByName }`; the built-in lists are shown beside them, and are changed only in the studio's code.
 Try a Label shows what a label you type would get, and why, with the model's nearest icons and how near each is.
 
-Run on its own (the desktop app, or `npm run dev`), the studio downloads the model once, from Hugging Face, to `models`
-in its home (`~/.drivine-studio/models`, or under `DRIVINE_STUDIO_HOME`), and starts loading it as the Cypher window
-opens, so it is ready by the time a statement's labels need it; offline before then, labels get their chosen and
-common-word icons alone, and the download is tried again a minute later. Hosted in a Desk app, the studio downloads
-nothing and never loads the model: labels get their chosen and common-word icons alone. The icons' own vectors are in
-the repository, made by `npm run icon-vectors` after an upgrade of Lucide or the model.
-`npm run test:icons` runs the model over sixty labels with the icons that would be right for them, and fails on a wrong
-icon, or on fewer right than before: run it after a change to the model, the common words or the icons taken only by
-name.
+Run on its own (the desktop app, or `npm run dev`), the studio asks the model of the
+[Fornax4j](https://github.com/liberation-data/fornax4j) server that the apps on your computer share, and carries no
+model or model runtime of its own. It joins that server as the Cypher window opens, read-only: it never starts,
+installs or updates Fornax4j, and never downloads the model to it. It checks the server is the one its `server.json`
+names, by the proof that server gives before the studio sends it anything. With no Fornax4j server running, or one
+without the model (`all-minilm-l6-v2`), labels get their chosen and common-word icons alone, and the studio looks
+again a minute later. The labels on a page are asked about in one call. Hosted in a Desk app, the studio asks nothing
+of the computer it runs on: labels get their chosen and common-word icons alone. The page build (`npm run build:page`)
+runs the same model in the browser, from the page's own files. The icons' own vectors are in the repository, made by
+`npm run icon-vectors` after an upgrade of Lucide or the model.
+`npm run test:icons` runs the model, through a running Fornax4j server, over sixty labels with the icons that would be
+right for them, and fails on a wrong icon, or on fewer right than before: run it after a change to the model, the
+common words or the icons taken only by name, or to Fornax4j's build of the model.
+
+Earlier versions of the studio ran the model themselves, and kept it in `models` in its home (`~/.drivine-studio/models`); that folder
+is no longer read.
 
 ## Appearance
 
