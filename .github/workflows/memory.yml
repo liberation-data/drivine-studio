@@ -27,6 +27,12 @@ on:
 permissions:
   contents: read
 
+# onnxruntime-node's install script downloads optional extras (on Linux, the CUDA execution providers) from its own
+# host at npm ci (#264), and a slow host failed the job. The CPU runtime is bundled in the package, and nothing built
+# or tested here loads onnxruntime-node (the icons' model is the shared Fornax4j server's, #272), so skip the download.
+env:
+  ONNXRUNTIME_NODE_INSTALL: skip
+
 jobs:
   memory:
     name: The app's memory (x64)
