@@ -371,6 +371,17 @@ To install just this once instead, the `.deb` and `.rpm` are on the
 `sudo apt install ./drivine-studio-linux-amd64.deb` or `sudo dnf install ./drivine-studio-linux-x86_64.rpm`. A package
 installed that way doesn't update itself; the repository install upgrades with the rest of the system.
 
+### Checking a download
+
+Each release after v0.7.1 carries `SHA256SUMS`, the sha256 of every file on it, and an attestation of each file's
+build provenance: that this repository's release workflow, at the release's commit, made it. With the files you
+downloaded in one folder:
+
+```sh
+sha256sum -c --ignore-missing SHA256SUMS                                   # shasum -a 256 -c on a Mac
+gh attestation verify drivine-studio-mac-arm64.dmg --repo liberation-data/drivine-studio
+```
+
 ### Install it yourself
 
 You can also build the app yourself, on the machine that will run it. That is the way to have it on Windows or on an
