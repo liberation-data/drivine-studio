@@ -103,7 +103,7 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     home: () => tmp,
     uid: process.getuid!(),
   })
-  const client = () => new FornaxClient({ where, host: 'box', timeout: 1_000 })
+  const client = () => new FornaxClient({ where, host: 'box', timeout: 1_000, busyFor: 300 })
 
   /** server.json for a server on `port` holding `token`, as a server writes it. */
   async function discovery(port: number, token: string, version = '0.4.11', pid = process.pid) {
@@ -153,8 +153,10 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
   it('never sends the token to a process on the port that cannot prove it holds it', async () => {
     const f = await running('real-token')
     await discovery(f.port, 'what-the-file-says')
-    await expect(client().server()).rejects.toBeInstanceOf(FornaxUnavailable)
-    expect(f.seen.map(s => s.authorization)).toEqual([''])
+    // Its pid is alive, so it is asked again until it is called busy: never sent the token.
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'busy' } })
+    expect(f.seen.length).toBeGreaterThan(1)
+    expect(f.seen.every(s => s.path === '/health' && s.authorization === '')).toBe(true)
   })
 
   it('is unavailable for a server of another line, and leaves it running', async () => {
@@ -354,7 +356,7 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     await expect(homeless.server()).rejects.toMatchObject({ state: { why: 'none', detail: "Fornax4j's data directory can't be found: no passwd entry" } })
   })
 
-  it("takes server.json's version when /v1/info names none", async () => {
+  it('is unavailable for a /v1/info that answers 200 naming no version, as every server with the route says it', async () => {
     await running('token', (req, res, body) => {
       if (req.url === '/v1/info') {
         res.end('{"line":"0.4"}')
@@ -362,7 +364,18 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
       }
       info('0.4.11')(req, res, body)
     })
-    expect((await client().server()).version).toBe('0.4.11')
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none', detail: "Fornax4j's /v1/info named no version" } })
+  })
+
+  it("takes /v1/info's line over the one the studio would work out from its version", async () => {
+    await running('token', (req, res, body) => {
+      if (req.url === '/v1/info') {
+        res.end('{"version":"0.4.11","line":"0.5"}')
+        return
+      }
+      info('0.4.11')(req, res, body)
+    })
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'version', version: '0.4.11' } })
   })
 
   it('takes vectors without an index in their order', async () => {
@@ -429,8 +442,8 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     f.server.prependListener('request', (req, res) => {
       if (req.url === '/health') res.setHeader('Connection', 'close')
     })
-    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none' } })
-    expect(f.seen.map(s => [s.path, s.authorization])).toEqual([['/health', '']])
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'busy' } })
+    expect(f.seen.every(s => s.path === '/health' && s.authorization === '')).toBe(true)
   })
 
   it('finds the server again, once, for a call whose proved connection closed before its request went', async () => {
@@ -525,6 +538,50 @@ describe.runIf(process.platform !== 'win32')('FornaxClient', () => {
     expect(second.seen.every(s => s.authorization !== 'Bearer old-token'), 'the old token never reached the new server').toBe(true)
     expect(second.seen.filter(s => s.path === '/v1/embeddings'), 'none of the calls lost with the old server sent again').toHaveLength(5 + outcomes.length - lost.length)
     expect(pinned(second.seen)).toBe(true)
+  })
+
+  it('is unavailable at once, not busy, for a server.json whose pid is dead', async () => {
+    const f = await fornax('token', info('0.4.11'))
+    servers.push(f.server)
+    await discovery(f.port, 'other-token', '0.4.11', 2 ** 22 + 12345)
+    const started = Date.now()
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'none', detail: expect.stringContaining("isn't running") } })
+    expect(Date.now() - started).toBeLessThan(250)
+    expect(f.seen).toEqual([])
+  })
+
+  it('joins a live server that proves itself once it is done being busy', async () => {
+    // Its first three proofs come back without the answer, as from a server too busy to give one.
+    let busy = 3
+    const f = await running('token')
+    f.server.prependListener('request', (req, res) => {
+      if (req.url === '/health' && busy-- > 0) {
+        const set = res.setHeader.bind(res)
+        res.setHeader = (name, value) => (name === 'X-Desk-Attestation' ? res : set(name, value))
+      }
+    })
+    const c = new FornaxClient({ where, host: 'box', timeout: 1_000, busyFor: 2_000 })
+    expect((await c.server()).version).toBe('0.4.11')
+    expect(f.seen.filter(s => s.path === '/health')).toHaveLength(4)
+    expect(f.seen.filter(s => s.authorization !== '').map(s => s.path)).toEqual(['/v1/info'])
+  })
+
+  it("says why a server.json isn't taken, with the chmod that fixes it", async () => {
+    const f = await running('token')
+    await chmod(join(tmp, 'hosts', 'box', 'server.json'), 0o644)
+    await expect(client().server()).rejects.toMatchObject({ state: { why: 'refused', detail: expect.stringContaining('chmod 600') } })
+    expect(f.seen).toEqual([])
+  })
+
+  it('gives up on an ordinary call that hangs, after its time limit, and never sends it again', async () => {
+    const f = await running('token', (req, res, body) => {
+      if (req.url === '/v1/embeddings') return
+      info('0.4.11')(req, res, body)
+    })
+    const c = new FornaxClient({ where, host: 'box', timeout: 1_000, callTimeout: 300 })
+    await expect(c.embed('all-minilm-l6-v2', ['a'])).rejects.toBeInstanceOf(FornaxUnavailable)
+    expect(f.seen.filter(s => s.path === '/v1/embeddings')).toHaveLength(1)
+    f.server.closeAllConnections()
   })
 
   it('asks nothing for no texts', async () => {

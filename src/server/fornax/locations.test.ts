@@ -88,7 +88,7 @@ describe.runIf(process.platform !== 'win32')('dataDir', () => {
 
   it.each([
     ['a key twice', 'data-dir = /a\ndata-dir = /b'],
-    ['a byte order mark', '﻿data-dir = /a'],
+    ['a byte order mark', '\uFEFFdata-dir = /a'],
     ['a data-dir that is not a full path', 'data-dir = relative/path'],
     ['a malformed escape', 'data-dir = \\u12'],
   ])('refuses a config with %s, as fornax-api does', async (_, text) => {

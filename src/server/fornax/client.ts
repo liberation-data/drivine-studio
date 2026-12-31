@@ -1,7 +1,7 @@
 import { request } from 'node:http'
 import type { ClientRequest } from 'node:http'
 import type { Socket } from 'node:net'
-import { agentFor, ANSWER_HEADER, CHALLENGE_HEADER, Challenge, discoveryFile, HEALTH_TIMEOUT, provedSocket, readServer } from './discovery'
+import { agentFor, alive, ANSWER_HEADER, CHALLENGE_HEADER, Challenge, discoveryFile, HEALTH_TIMEOUT, provedSocket, readDiscovery } from './discovery'
 import type { RunningServer } from './discovery'
 import { ConfigRefused, dataDir, here } from './locations'
 import type { Where } from './locations'
@@ -29,6 +29,10 @@ export const LINE = '0.4'
 /** Why there is no server to use, in words for the studio's log (and later its Settings). */
 export type NoServer =
   | { why: 'none'; detail: string }
+  /** A server.json is there, but isn't taken: on a path, or with modes, someone else could change (its detail says the fix). */
+  | { why: 'refused'; detail: string }
+  /** A server.json names a live process that didn't prove itself in time: busy, as with loading a model (rules 2.9, 2.10). */
+  | { why: 'busy'; detail: string }
   | { why: 'config'; detail: string }
   | { why: 'version'; detail: string; version: string }
 
@@ -62,7 +66,18 @@ export interface Options {
   host?: string
   /** How long the proof (GET /health) and the version check (GET /v1/info) may each take, in ms. */
   timeout?: number
+  /** How long a server.json naming a live process is asked for its proof again, every {@link RETRY_PROOF} ms, before it is called busy. */
+  busyFor?: number
+  /** How long an ordinary call may take, in ms: long enough for the server to load a model first. */
+  callTimeout?: number
 }
+
+/** How long the studio asks a live server that hasn't proved itself again, before it says it's busy (rule 2.9). */
+export const BUSY_FOR = 10_000
+/** How often a live server that hasn't proved itself is asked again (rule 2.9: "every 100 ms or so"). */
+export const RETRY_PROOF = 100
+/** How long an ordinary call may take: minutes, as the server may load the model for it first. Lost after, never resent. */
+export const CALL_TIMEOUT = 5 * 60_000
 
 /** The line a Fornax4j version is on: `0.y` before 1.0, else the major; undefined for `dev` or one that isn't a version. */
 export function lineOf(version: string): string | undefined {
@@ -116,29 +131,44 @@ export class FornaxClient {
       throw new FornaxUnavailable({ why: 'none', detail: `Fornax4j's data directory can't be found: ${(e as Error).message}` })
     }
     const file = discoveryFile(dir, this.options.host)
-    const server = await readServer(file, where.uid)
-    if (!server) throw new FornaxUnavailable({ why: 'none', detail: `no Fornax4j server is running (none named in ${file})` })
-    let version: string
-    try {
-      version = await this.versionOf(server)
-    } catch (e) {
-      if (e instanceof FornaxUnavailable) throw e
-      if (e instanceof NotProved) throw new FornaxUnavailable({ why: 'none', detail: `${file} names a server that isn't running, or isn't answering` })
-      throw new FornaxUnavailable({ why: 'none', detail: `Fornax4j's version couldn't be read: ${(e as Error).message}` })
+    const read = await readDiscovery(file, where.uid)
+    if ('missing' in read) throw new FornaxUnavailable({ why: 'none', detail: `no Fornax4j server is running (none named in ${file})` })
+    if ('refused' in read) throw new FornaxUnavailable({ why: 'refused', detail: `Fornax4j's server.json isn't taken: ${read.refused}` })
+    const { server } = read
+    const busyUntil = Date.now() + (this.options.busyFor ?? BUSY_FOR)
+    for (;;) {
+      let info: { version: string; line: string | undefined }
+      try {
+        info = await this.versionOf(server)
+      } catch (e) {
+        if (e instanceof FornaxUnavailable) throw e
+        if (!(e instanceof NotProved)) throw new FornaxUnavailable({ why: 'none', detail: `Fornax4j's version couldn't be read: ${(e as Error).message}` })
+        // A dead pid is stale at once; a live one may be a server busy loading a model: asked again, then called busy.
+        if (!alive(server.pid)) throw new FornaxUnavailable({ why: 'none', detail: `${file} names a server that isn't running` })
+        if (Date.now() + RETRY_PROOF >= busyUntil) {
+          throw new FornaxUnavailable({ why: 'busy', detail: `the Fornax4j server ${file} names (pid ${server.pid}) is running but didn't answer: it may be busy, as with loading a model` })
+        }
+        await new Promise(done => setTimeout(done, RETRY_PROOF))
+        continue
+      }
+      if ((info.line ?? lineOf(info.version)) !== LINE) {
+        throw new FornaxUnavailable({ why: 'version', version: info.version, detail: `Fornax4j ${info.version} is running; the studio works with Fornax4j ${LINE}.x` })
+      }
+      return { server }
     }
-    if (lineOf(version) !== LINE) {
-      throw new FornaxUnavailable({ why: 'version', version, detail: `Fornax4j ${version} is running; the studio works with Fornax4j ${LINE}.x` })
-    }
-    return { server }
   }
 
-  /** The server's own version (GET /v1/info), or server.json's from one older than that route (a 404). */
-  private async versionOf(server: RunningServer): Promise<string> {
+  /**
+   * The server's own version and line (GET /v1/info). From one older than that route (a 404), server.json's version,
+   * its line found by {@link lineOf}; a 200 without a version is no server, as every server with the route says it.
+   */
+  private async versionOf(server: RunningServer): Promise<{ version: string; line: string | undefined }> {
     const reply = await this.exchange(server, 'GET', '/v1/info', undefined, this.options.timeout ?? HEALTH_TIMEOUT)
-    if (reply.status === 404) return server.version
+    if (reply.status === 404) return { version: server.version, line: undefined }
     if (reply.status !== 200) throw new FornaxUnavailable({ why: 'none', detail: `Fornax4j's /v1/info answered ${reply.status}` })
-    const version = (reply.body as { version?: unknown } | undefined)?.version
-    return typeof version === 'string' ? version : server.version
+    const body = reply.body as { version?: unknown; line?: unknown } | undefined
+    if (typeof body?.version !== 'string') throw new FornaxUnavailable({ why: 'none', detail: "Fornax4j's /v1/info named no version" })
+    return { version: body.version, line: typeof body.line === 'string' ? body.line : undefined }
   }
 
   /**
@@ -151,7 +181,7 @@ export class FornaxClient {
       const joining = this.join()
       const { server } = await joining
       try {
-        const reply = await this.exchange(server, method, path, body)
+        const reply = await this.exchange(server, method, path, body, this.options.callTimeout ?? CALL_TIMEOUT)
         if (reply.status === 401) {
           this.forgetIf(joining)
           throw new FornaxError(401, 'Fornax4j refused the studio: it may have restarted')
