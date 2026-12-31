@@ -11,15 +11,15 @@
   "queries": [
     {
       "title": "Which chef trained whom",
-      "cypher": "MATCH (chef:Chef)-[t:TRAINED_UNDER]->(teacher:Chef)\nRETURN chef, t, teacher"
+      "cypher": "MATCH (chef:Chef)-[t:TRAINED_UNDER]->(teacher:Chef)\nRETURN t"
     },
     {
       "title": "What goes into pad thai",
-      "cypher": "MATCH (r:Recipe {name: 'Pad thai'})-[u:USES]->(i:Ingredient)\nRETURN r, u, i"
+      "cypher": "MATCH (r:Recipe {name: 'Pad thai'})-[u:USES]->(i:Ingredient)\nRETURN u"
     },
     {
       "title": "The quickest recipes",
-      "cypher": "MATCH (r:Recipe)-[:FROM]->(c:Cuisine)\nRETURN r.name AS recipe, c.name AS cuisine, r.cookTime AS cookTime\nORDER BY r.cookTime\nLIMIT 5"
+      "cypher": "MATCH (r:Recipe)-[:FROM]->(c:Cuisine)\nRETURN r.name AS recipe, c.name AS cuisine, r.cookTime AS cookTime\nORDER BY r.cookTime.minutes, recipe\nLIMIT 5"
     },
     {
       "title": "Ingredients each cuisine uses most",

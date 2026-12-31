@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { listConnections } from '../connections'
-import { forget, readRows } from '../datasources'
+import { compileSql } from '../compiledSql'
+import { forget, readRows, run } from '../datasources'
 import { makeSample, sample, samples, statements } from './index'
 
 // A load that fails at its nth statement (`failAt`), and what the connections were as it ran: otherwise Drivine's own.
@@ -56,10 +57,22 @@ describe('the samples', () => {
       expect(answered.rows.length, query.title).toBeGreaterThan(0)
     }
     expect(made.query).toEqual(sample(id).queries[0])
+    // The query opened draws a graph, with its relationships, and returns one item: no advice to return a map on SQL stores.
+    const opened = await run(made.connection, made.query!.cypher, {}, 50)
+    expect([opened.graph.nodes.length > 0, opened.graph.relationships.length > 0]).toEqual([true, true])
+    expect(compileSql(made.query!.cypher, 'SQLITE', 'drivine')).toMatchObject({ warnings: [] })
     expect(made.connection).toMatchObject({ type: 'SQLITE', name: sample(id).title, graph: 'drivine' })
     expect(made.connection.allowWrites).toBeUndefined()
     await forget(made.connection.id)
   }, 120_000)
+
+  it('orders the quickest recipes by their time to cook, not by how it is written', async () => {
+    const made = await makeSample('kitchen')
+    const quickest = sample('kitchen').queries.find(q => q.title === 'The quickest recipes')!
+    const answered = await readRows(made.connection, quickest.cypher, {}, 50, v => v)
+    expect(answered.rows.map(row => row[0])).toEqual(['Guacamole', 'Omelette aux fines herbes', 'Miso soup', 'Spaghetti al pomodoro', 'Fish tacos'])
+    await forget(made.connection.id)
+  })
 
   it('makes a second copy of a sample beside the first, never over it', async () => {
     const first = await makeSample('kitchen')
