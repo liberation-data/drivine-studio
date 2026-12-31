@@ -145,6 +145,16 @@ describe.skipIf(!BUILT)('the built server.js, run on its own', () => {
     expect(JSON.parse(answer.body)).toEqual([])
   })
 
+  it('makes a sample graph from the files it carries, and carries none of their sources (#76)', async () => {
+    const origin = `http://127.0.0.1:${server.port}`
+    const listed = await ask('127.0.0.1', server.port, { path: '/api/samples' })
+    expect((JSON.parse(listed.body) as { id: string }[]).map(s => s.id).sort()).toEqual(['kitchen', 'northwind'])
+    const made = await ask('127.0.0.1', server.port, { method: 'POST', path: '/api/samples', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'kitchen' }) })
+    expect(made.status, made.body).toBe(200)
+    expect(JSON.parse(made.body)).toMatchObject({ connection: { name: 'Kitchen', type: 'SQLITE' }, query: { title: 'Which chef trained whom' } })
+    expect(existsSync(join(STANDALONE, 'src', 'server', 'samples', 'index.ts'))).toBe(false)
+  }, SLOW)
+
   it('has no /desk/session to sign in at', async () => {
     const answer = await ask('127.0.0.1', server.port, { method: 'POST', path: '/desk/session', headers: { origin: `http://127.0.0.1:${server.port}`, 'content-type': 'application/json' }, body: '{}' })
     expect(answer.status).toBe(404)

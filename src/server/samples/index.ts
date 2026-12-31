@@ -1,9 +1,10 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { addConnection, removeConnection } from '../connections'
-import type { Connection } from '../connections'
-import { makeGraph, readRows } from '../datasources'
+import { addConnection } from '../connections'
+import type { Connection, ConnectionInput } from '../connections'
+import { forget, makeGraph, readRows } from '../datasources'
 import { studioHome } from '../home'
 
 /**
@@ -98,22 +99,27 @@ export interface MadeSample {
 
 /**
  * New sample graph: a new SQLite file in the studio's home, the sample loaded into it, and a connection to it named
- * after the sample, that only reads, as a sample is for looking at. Offline, with no server. Where a statement fails,
- * the connection is removed again (its file is kept, as a file a user may look at), and why is said.
+ * after the sample, that only reads, as a sample is for looking at. Offline, with no server. Loaded on a connection
+ * of its own that isn't saved, so that Connections never lists a graph half made, nor can it be run on meanwhile; the
+ * connection is added once the sample is in. Where a statement fails, the file is removed again, as a half-made
+ * sample is no use to look at and would push the next one to a numbered name, and why is said.
  */
 export async function makeSample(id: string): Promise<MadeSample> {
   const it = sample(id)
   const file = await newFile(id)
-  const connection = await addConnection({ name: it.title, type: 'SQLITE', host: '', database: file, graph: 'drivine' })
+  const input: ConnectionInput = { name: it.title, type: 'SQLITE', host: '', database: file, graph: 'drivine' }
+  const loading: Connection = { ...input, id: `sample-${randomUUID()}`, source: 'studio' }
   try {
-    await makeGraph(connection)
+    await makeGraph(loading)
     const rows = data(id)
     for (const statement of statements(id)) {
-      await readRows(connection, statement, rows, 0, value => value, { writes: true })
+      await readRows(loading, statement, rows, 0, value => value, { writes: true })
     }
   } catch (e) {
-    await removeConnection(connection.id).catch(() => undefined)
+    await forget(loading.id)
+    await Promise.all(['', '-wal', '-shm', '-journal'].map(end => rm(`${file}${end}`, { force: true })))
     throw new SampleError(`The sample graph ${it.title} didn't load: ${e instanceof Error ? e.message : String(e)}`)
   }
-  return { connection, query: it.queries[0] }
+  await forget(loading.id)
+  return { connection: await addConnection(input), query: it.queries[0] }
 }

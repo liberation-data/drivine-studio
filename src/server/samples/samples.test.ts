@@ -1,13 +1,32 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { listConnections } from '../connections'
 import { forget, readRows } from '../datasources'
 import { makeSample, sample, samples, statements } from './index'
+
+// A load that fails at its nth statement (`failAt`), and what the connections were as it ran: otherwise Drivine's own.
+const load = vi.hoisted(() => ({ failAt: 0, ran: 0, listedMeanwhile: [] as string[][] }))
+vi.mock('../datasources', async original => {
+  const real = await original<typeof import('../datasources')>()
+  return {
+    ...real,
+    readRows: (async (...args: Parameters<typeof real.readRows>) => {
+      if (args[4] !== undefined && args[5]?.writes) {
+        load.ran++
+        load.listedMeanwhile.push((await listConnections()).map(c => c.name))
+        if (load.ran === load.failAt) throw new Error('the disk is full')
+      }
+      return real.readRows(...args)
+    }) as typeof real.readRows,
+  }
+})
 
 let home: string
 const saved = process.env.DRIVINE_STUDIO_HOME
 beforeEach(async () => {
+  Object.assign(load, { failAt: 0, ran: 0, listedMeanwhile: [] })
   home = await mkdtemp(join(tmpdir(), 'studio-samples-'))
   process.env.DRIVINE_STUDIO_HOME = home
 })
@@ -48,6 +67,32 @@ describe('the samples', () => {
     expect([first.connection.database, second.connection.database]).toEqual([join(home, 'samples', 'kitchen.db'), join(home, 'samples', 'kitchen-2.db')])
     await forget(first.connection.id)
     await forget(second.connection.id)
+  })
+
+  it('makes two at once, each in a file of its own', async () => {
+    const made = await Promise.all([makeSample('kitchen'), makeSample('kitchen')])
+    expect(made.map(m => m.connection.database).sort()).toEqual([join(home, 'samples', 'kitchen-2.db'), join(home, 'samples', 'kitchen.db')])
+    for (const m of made) await forget(m.connection.id)
+  })
+
+  it('lists no connection to a graph still loading: it is added once the sample is in', async () => {
+    const made = await makeSample('kitchen')
+    expect(load.listedMeanwhile.length).toBe(statements('kitchen').length)
+    expect(load.listedMeanwhile.every(names => names.length === 0)).toBe(true)
+    expect((await listConnections()).map(c => c.id)).toEqual([made.connection.id])
+    await forget(made.connection.id)
+  })
+
+  it('where a statement fails, says why, and leaves neither a connection nor a half-made file', async () => {
+    load.failAt = 3
+    await expect(makeSample('kitchen')).rejects.toThrow('The sample graph Kitchen didn\'t load: the disk is full')
+    expect(await listConnections()).toEqual([])
+    expect(await readdir(join(home, 'samples'))).toEqual([])
+    // So the next has the sample's own name, not kitchen-2.db beside a broken one.
+    load.failAt = 0
+    const made = await makeSample('kitchen')
+    expect(made.connection.database).toBe(join(home, 'samples', 'kitchen.db'))
+    await forget(made.connection.id)
   })
 
   it('refuses a sample there is none of', async () => {
