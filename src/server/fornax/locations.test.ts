@@ -66,7 +66,7 @@ describe.runIf(process.platform !== 'win32')('dataDir', () => {
     expect(await dataDir(where({ FORNAX_DATA_DIR: '/srv/own' }))).toBe('/srv/own')
     expect(await dataDir(where({ FORNAX_DATA_DIR: '  ' }))).toBe('/srv/user')
     expect(await dataDir(where({ FORNAX_DATA_DIR: '\t\r\n' }))).toBe('/srv/user')
-    expect(await dataDir(where({ FORNAX_DATA_DIR: '\u3000' })), 'blank by ASCII alone, as fornax-api reads it').toBe('\u3000')
+    expect(await dataDir(where({ FORNAX_DATA_DIR: '\u3000' })), "blank by ASCII alone (fornax-api's isBlank() would take U+3000 as blank)").toBe('\u3000')
   })
 
   it("strips a config value's ASCII whitespace alone, as fornax-api does, not trim()'s", async () => {
