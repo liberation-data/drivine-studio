@@ -2,6 +2,7 @@ import { open } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { userInfo } from 'node:os'
 import { join } from 'node:path'
+import { stripAscii } from './host'
 import { parseProperties, PropertiesError } from './properties'
 import { trustedOwner, under, UnsafePath, walk } from './strictModes'
 
@@ -76,7 +77,8 @@ export const here = (): Where => ({
   env: process.env,
   platform: process.platform,
   home: accountHome,
-  uid: process.getuid?.() ?? -1,
+  // The effective uid, as the kernel checks a file's owner by it (fornax-api's processUid).
+  uid: process.geteuid?.() ?? -1,
 })
 
 /** The shared server's data directory when no config moves it: under the account's home, no environment read. */
@@ -103,7 +105,7 @@ export function userConfigDir(platform: NodeJS.Platform, home: string): string {
  */
 export async function dataDir(where: Where = here()): Promise<string> {
   const fromEnv = where.env[DATA_DIR_ENV]
-  if (fromEnv !== undefined && fromEnv.trim() !== '') return fromEnv
+  if (fromEnv !== undefined && stripAscii(fromEnv) !== '') return fromEnv
   const home = where.home()
   const machineFile = join(where.machineConfigDir ?? machineConfigDir(), CONFIG_FILE)
   const userFile = join(where.userConfigDir ?? userConfigDir(where.platform, home), CONFIG_FILE)
@@ -135,9 +137,9 @@ async function config(file: string, uid: number, machine: boolean): Promise<Map<
   try {
     for (const s of parseProperties(text)) {
       if (settings.has(s.key)) throw new ConfigRefused(`${file} gives ${s.key} twice, at line ${s.line}`)
-      const why = check(s.key, s.value.trim(), machine ? MACHINE_KEYS : USER_KEYS)
+      const why = check(s.key, stripAscii(s.value), machine ? MACHINE_KEYS : USER_KEYS)
       if (why) throw new ConfigRefused(`${file} ${machine ? `at line ${s.line} ` : ''}${why}`)
-      settings.set(s.key, s.value.trim())
+      settings.set(s.key, stripAscii(s.value))
     }
   } catch (e) {
     if (e instanceof PropertiesError) throw new ConfigRefused(`${file} ${e.message}`)
@@ -172,7 +174,7 @@ function check(key: string, value: string, keys: readonly string[]): string | un
   }
   if (BOOLEANS.has(key)) return value === 'true' || value === 'false' ? undefined : `gives ${key} ${value}, not true or false`
   if (PATH_LISTS.has(key)) {
-    for (const e of value.split(SEPARATOR).map(e => e.trim())) {
+    for (const e of value.split(SEPARATOR).map(e => stripAscii(e))) {
       if (e === '') return `gives ${key} an empty entry (they are separated by ${SEPARATOR})`
       if (!fullPath(e)) return `gives ${key} ${e}, which isn't a full path or one that starts with ~/`
     }

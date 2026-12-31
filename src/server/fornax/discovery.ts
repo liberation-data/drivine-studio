@@ -1,12 +1,12 @@
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname } from 'node:path'
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 import { Agent, request } from 'node:http'
 import type { IncomingMessage } from 'node:http'
 import type { Socket } from 'node:net'
 import { hostFolder, normalizeHost } from './host'
-import { absolute, ownFolder, under } from './strictModes'
+import { absolute, ownFolder, under, UnsafePath } from './strictModes'
 
 /**
  * Finding the shared Fornax4j server this user's apps share on this computer, by F4J-001 section 2 (fornax4j's
@@ -105,52 +105,84 @@ export function parseServer(json: string): RunningServer | undefined {
   return new RunningServer(url, port as number, pid as number, version, token, started)
 }
 
+/** What reading a discovery file found: a server, no file there, or a file that isn't taken, and why. */
+export type ServerRead = { server: RunningServer } | { missing: true } | { refused: string }
+
 /**
- * The server a discovery file names, without the stale check; undefined when there is no file, or it isn't taken: in
- * a folder that isn't this user's alone or on a path someone else could change ({@link ownFolder}), a link or not a
- * regular file, another user's, one its group or others may read or write, over {@link MAX_BYTES}, changed while it was
- * read, or not a server by {@link parseServer}. Given up after `limit`: a FIFO in the file's place is opened without
- * waiting (O_NONBLOCK), and a folder on a hung network mount leaves one of libuv's threads blocked, not the studio.
+ * The server a discovery file names, without the stale check; undefined when there is no file, or it isn't taken
+ * ({@link readDiscovery}, which says why).
  */
-export async function readServer(file: string, uid: number = process.getuid?.() ?? -1, limit: number = READ_TIMEOUT): Promise<RunningServer | undefined> {
-  if (uid < 0) return undefined
+export async function readServer(file: string, uid: number = process.geteuid?.() ?? -1, limit: number = READ_TIMEOUT): Promise<RunningServer | undefined> {
+  const read = await readDiscovery(file, uid, limit)
+  return 'server' in read ? read.server : undefined
+}
+
+/**
+ * A discovery file read by rule 2.6, saying why one isn't taken, so the person can fix it (a `chmod`, as fornax-api's
+ * refusals give one): a folder that isn't this user's alone or a path someone else could change ({@link ownFolder}),
+ * a link or not a regular file, another user's, one its group or others may read or write, over {@link MAX_BYTES},
+ * changed while it was read, or not a server by {@link parseServer}. `uid` is the effective uid, as the kernel checks a
+ * file's owner by it. Given up after `limit`: a FIFO in the file's place is opened without waiting (O_NONBLOCK), and a
+ * folder on a hung network mount leaves one of libuv's threads blocked, not the studio.
+ */
+export async function readDiscovery(file: string, uid: number = process.geteuid?.() ?? -1, limit: number = READ_TIMEOUT): Promise<ServerRead> {
+  if (uid < 0) return { refused: `${file} can't be checked: this process's user isn't known` }
   let timer: NodeJS.Timeout | undefined
-  const late = new Promise<undefined>(done => {
-    timer = setTimeout(() => done(undefined), limit)
+  const late = new Promise<ServerRead>(done => {
+    timer = setTimeout(() => done({ refused: `${file} took over ${limit} ms to read` }), limit)
   })
   try {
-    return await Promise.race([readNow(file, uid).catch(() => undefined), late])
+    return await Promise.race([
+      readNow(file, uid).catch((e: unknown): ServerRead => {
+        const code = (e as NodeJS.ErrnoException).code
+        if (code === 'ENOENT' || code === 'ENOTDIR') return { missing: true }
+        if (e instanceof UnsafePath) return { refused: `${file} ${e.message}` }
+        if (code === 'ELOOP' || code === 'EMLINK') return { refused: `${file} is a symbolic link, which isn't taken` }
+        return { refused: `${file} can't be read: ${(e as Error).message}` }
+      }),
+      late,
+    ])
   } finally {
     clearTimeout(timer)
   }
 }
 
-async function readNow(file: string, uid: number): Promise<RunningServer | undefined> {
+async function readNow(file: string, uid: number): Promise<ServerRead> {
   const abs = absolute(file)
-  if (dirname(abs) === abs) return undefined
-  const at = join(await ownFolder(dirname(abs), uid), basename(abs))
+  if (dirname(abs) === abs) return { missing: true }
+  const at = under(await ownFolder(dirname(abs), uid), basename(abs))
   const handle = await open(at, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const before = await handle.stat()
-    if (!before.isFile() || !ownerOnly(before, uid)) return undefined
+    const unsafe = unsafeFile(before, uid, file)
+    if (unsafe) return { refused: unsafe }
     const buffer = Buffer.alloc(MAX_BYTES + 1)
     let read = 0
     for (;;) {
       const { bytesRead } = await handle.read(buffer, read, buffer.length - read, read)
       if (bytesRead === 0) break
       read += bytesRead
-      if (read > MAX_BYTES) return undefined
+      if (read > MAX_BYTES) return { refused: `${file} is over ${MAX_BYTES} bytes, which no server writes` }
     }
     const after = await handle.stat()
-    if (!after.isFile() || after.ino !== before.ino || after.dev !== before.dev || after.mtimeMs !== before.mtimeMs || !ownerOnly(after, uid)) return undefined
-    return parseServer(buffer.subarray(0, read).toString('utf8'))
+    if (after.ino !== before.ino || after.dev !== before.dev || after.mtimeMs !== before.mtimeMs) return { refused: `${file} changed while it was read` }
+    const unsafeAfter = unsafeFile(after, uid, file)
+    if (unsafeAfter) return { refused: unsafeAfter }
+    const server = parseServer(buffer.subarray(0, read).toString('utf8'))
+    return server ? { server } : { refused: `${file} isn't a server.json a Fornax4j server writes (format 1, a loopback url on its port)` }
   } finally {
     await handle.close()
   }
 }
 
-/** Whether a file is `uid`'s and neither its group nor others may read or write it. */
-const ownerOnly = (s: { uid: number; mode: number }, uid: number): boolean => s.uid === uid && (s.mode & 0o066) === 0
+/** Why a discovery file isn't this user's alone, with the fix where there is one; undefined when it is. */
+function unsafeFile(s: { uid: number; mode: number; isFile(): boolean }, uid: number, file: string): string | undefined {
+  if (!s.isFile()) return `${file} isn't a regular file`
+  if (s.uid !== uid) return `${file} belongs to uid ${s.uid}, not this user`
+  if ((s.mode & 0o066) !== 0) return `${file} can be read or written by others, so its token isn't this user's alone: chmod 600 ${file}`
+  return undefined
+}
+
 
 /** `base64url(HMAC-SHA256(key, label + nonce))`, unpadded, as text: the form both sides compare. */
 const mac = (key: Buffer, label: string, nonce: string): string => createHmac('sha256', key).update(label + nonce, 'ascii').digest('base64url')

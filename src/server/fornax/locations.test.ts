@@ -65,6 +65,13 @@ describe.runIf(process.platform !== 'win32')('dataDir', () => {
     await config(user, 'data-dir = /srv/user')
     expect(await dataDir(where({ FORNAX_DATA_DIR: '/srv/own' }))).toBe('/srv/own')
     expect(await dataDir(where({ FORNAX_DATA_DIR: '  ' }))).toBe('/srv/user')
+    expect(await dataDir(where({ FORNAX_DATA_DIR: '\t\r\n' }))).toBe('/srv/user')
+    expect(await dataDir(where({ FORNAX_DATA_DIR: '\u3000' })), "blank by ASCII alone (fornax-api's isBlank() would take U+3000 as blank)").toBe('\u3000')
+  })
+
+  it("strips a config value's ASCII whitespace alone, as fornax-api does, not trim()'s", async () => {
+    await config(user, 'data-dir = /srv/user\u00A0 \t')
+    expect(await dataDir(where())).toBe('/srv/user\u00A0')
   })
 
   it('is the default with no config, whatever XDG_DATA_HOME or HOME say', async () => {
@@ -88,7 +95,7 @@ describe.runIf(process.platform !== 'win32')('dataDir', () => {
 
   it.each([
     ['a key twice', 'data-dir = /a\ndata-dir = /b'],
-    ['a byte order mark', '﻿data-dir = /a'],
+    ['a byte order mark', '\uFEFFdata-dir = /a'],
     ['a data-dir that is not a full path', 'data-dir = relative/path'],
     ['a malformed escape', 'data-dir = \\u12'],
   ])('refuses a config with %s, as fornax-api does', async (_, text) => {
