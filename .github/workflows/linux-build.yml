@@ -1,6 +1,6 @@
 name: Linux build
 
-# Builds the Linux Studio app with electron-builder: a .deb and an .rpm, x64.
+# Builds the Linux Studio app with electron-builder: a .deb and an .rpm, for x64 and arm64.
 # Part of #77. Nothing is signed: Linux has no Gatekeeper or SmartScreen to
 # satisfy, so this needs no secrets. Attaching the packages to a release waits
 # for a reviewer, in the `linux-release` environment.
@@ -14,10 +14,10 @@ name: Linux build
 # drivine.org puts the latest release's (or the newest there is) at drivine.org/studio. It is loaded in
 # three browsers first, so a page that doesn't work is never attached.
 #
-# x64 only for now. sharp is a single-architecture native module, so the job
-# builds on an x64 runner, where `npm ci` installs its linux-x64 build, and
-# checks below that the packaged app loads it. arm64
-# would be a second leg on an arm64 runner (ubuntu-24.04-arm), not done here.
+# One leg per architecture (#86), each on a runner of its own architecture: sharp is a single-architecture native
+# module, so `npm ci` installs the runner's build of it, and each leg checks that its packaged app loads it. The page
+# is the same on both, so only the x64 leg builds it. Liberation Data's package repository takes the x64 pair alone so
+# far (liberation-data/packages#15): the arm64 .deb and .rpm are on the release, to install by hand.
 
 on:
   workflow_dispatch:
@@ -74,13 +74,25 @@ env:
 
 jobs:
   build:
-    name: Build and check (x64)
-    runs-on: ubuntu-24.04
+    name: Build and check (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
+    strategy:
+      # Each leg's result on its own: a failing arm64 doesn't cancel the x64 check, nor the reverse.
+      fail-fast: false
+      matrix:
+        include:
+          # unpacked: the folder electron-builder unpacks the app to, which names any arch but x64, its default.
+          - arch: x64
+            runner: ubuntu-24.04
+            unpacked: dist/linux-unpacked
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            unpacked: dist/linux-arm64-unpacked
     # A newer run replaces an older one on the same ref, but a release run is
     # never cancelled, so a release isn't left without its Linux packages.
     concurrency:
-      group: linux-build-${{ github.event.release.tag_name || github.ref }}
+      group: linux-build-${{ github.event.release.tag_name || github.ref }}-${{ matrix.arch }}
       cancel-in-progress: ${{ github.event_name != 'release' }}
 
     steps:
@@ -107,26 +119,26 @@ jobs:
       # The drivine command the app carries (#94), at the version package.json
       # pins, checked against drivine4j's .sha256.
       - name: Fetch the drivine command
-        run: node scripts/fetch-cli.mjs linux x64
+        run: node scripts/fetch-cli.mjs linux ${{ matrix.arch }}
 
       - name: Package
-        run: npx electron-builder --linux --x64 --publish never
+        run: npx electron-builder --linux --${{ matrix.arch }} --publish never
 
       # Install drivine Command… links to this binary: it must be in the package,
       # and run.
       - name: Check the drivine command runs
         run: |
           set -euo pipefail
-          "dist/linux-unpacked/resources/cli/drivine" --version
+          "${{ matrix.unpacked }}/resources/cli/drivine" --version
 
-      # The packaged app must carry the linux-x64 builds of its native modules,
+      # The packaged app must carry its architecture's builds of its native modules,
       # and its own Node (Electron's, as utilityProcess runs the server) must
       # load them. A missing or wrong-architecture .node fails here rather than
       # on a user's first icon lookup.
       - name: Check the native modules load
         run: |
           set -euo pipefail
-          root=dist/linux-unpacked
+          root=${{ matrix.unpacked }}
           modules="$root/resources/app/.next/standalone/node_modules"
           echo "Native modules in the package:"
           find "$root" -name '*.node' -exec file {} + | sed "s|$root/||"
@@ -139,7 +151,7 @@ jobs:
       - name: Check the packaged server has no symlinks
         run: |
           set -euo pipefail
-          links=$(find dist/linux-unpacked/resources/app/.next/standalone -type l)
+          links=$(find ${{ matrix.unpacked }}/resources/app/.next/standalone -type l)
           [ -z "$links" ] || { echo "::error::symlinks in the packaged server:"; echo "$links"; exit 1; }
           deb=$(dpkg-deb -c dist/*.deb | awk '$1 ~ /^l/ && /\.next\/standalone\//')
           [ -z "$deb" ] || { echo "::error::symlinks in the .deb's server:"; echo "$deb"; exit 1; }
@@ -225,7 +237,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq && sudo apt-get install -y -qq xvfb > /dev/null
-          app="dist/linux-unpacked/drivine-studio"
+          app="${{ matrix.unpacked }}/drivine-studio"
           launch() {
             xvfb-run -a "$app" "$@" > "$RUNNER_TEMP/app.log" 2>&1 &
             pid=$!
@@ -250,7 +262,7 @@ jobs:
           fi
           stop
           {
-            echo "### Drivine Studio, Linux x64"
+            echo "### Drivine Studio, Linux ${{ matrix.arch }}"
             echo
             echo "- the app starts and its server answers (--no-sandbox, under xvfb)"
             echo
@@ -272,7 +284,7 @@ jobs:
           sudo apt-get install -y -qq x11-utils > /dev/null
           # The window's WM_CLASS, as xwininfo gives it: ("instance" "class").
           xvfb-run -a bash -c '
-            dist/linux-unpacked/drivine-studio --no-sandbox > "$RUNNER_TEMP/wm.log" 2>&1 &
+            ${{ matrix.unpacked }}/drivine-studio --no-sandbox > "$RUNNER_TEMP/wm.log" 2>&1 &
             pid=$!
             found=
             for _ in $(seq 1 90); do
@@ -288,23 +300,28 @@ jobs:
           '
           echo "The packages' StartupWMClass and the window's WM_CLASS are both drivine-studio."
 
-      # The page's icon model, which build:page downloads at the revision it names.
+      # The page's icon model, which build:page downloads at the revision it names. The page is the same on both
+      # architectures, so the x64 leg alone builds, tests and packs it.
       - name: Keep the page's icon model
+        if: matrix.arch == 'x64'
         uses: actions/cache@v4
         with:
           path: .cache/page-model
           key: page-model-${{ hashFiles('scripts/build-page.mjs') }}
 
       - name: Build the studio in the browser
+        if: matrix.arch == 'x64'
         run: npm run build:page
 
       - name: Load it in three browsers
+        if: matrix.arch == 'x64'
         run: |
           set -euo pipefail
           npx playwright install --with-deps chromium firefox webkit
           npm run test:page
 
       - name: Pack it
+        if: matrix.arch == 'x64'
         run: |
           set -euo pipefail
           tar -czf dist/drivine-studio-page.tgz --format=ustar -C dist-page --owner=0 --group=0 --numeric-owner .
@@ -318,12 +335,12 @@ jobs:
           node-version: 26.11.1
 
       - name: Start it as a Desk host does
-        run: node scripts/check-desk-server.mjs "dist/linux-unpacked/resources/app/.next/standalone"
+        run: node scripts/check-desk-server.mjs "${{ matrix.unpacked }}/resources/app/.next/standalone"
 
       - name: Upload the packages
         uses: actions/upload-artifact@v4
         with:
-          name: drivine-studio-linux-x64
+          name: drivine-studio-linux-${{ matrix.arch }}
           path: |
             dist/*.deb
             dist/*.rpm
@@ -349,9 +366,11 @@ jobs:
       attestations: write
       artifact-metadata: write
     steps:
+      # Both legs' packages, and the x64 leg's page, in one folder.
       - uses: actions/download-artifact@v4
         with:
-          name: drivine-studio-linux-x64
+          pattern: drivine-studio-linux-*
+          merge-multiple: true
           path: assets
       # Build provenance (#87): a signed SLSA attestation that this workflow run, at this commit, made each file, so
       # `gh attestation verify <file> --repo liberation-data/drivine-studio` can check a download. Made here, beside
