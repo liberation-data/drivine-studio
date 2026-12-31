@@ -35,6 +35,13 @@ export function NewSampleGraph({ onMade, onCancel }: { onMade: (made: MadeSample
     )
   }, [])
 
+  // Listed after the sheet opened, so its focus went to Cancel, where Return cancels: it goes to the chosen card once
+  // there are cards, so the arrows choose and Return creates (HIG.md §6).
+  const form = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (samples) form.current?.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true })
+  }, [samples])
+
   // Set at once, before the state is: Return submits as well as the button, and a second press would make a second file.
   const making = useRef(false)
   const make = () => {
@@ -58,11 +65,12 @@ export function NewSampleGraph({ onMade, onCancel }: { onMade: (made: MadeSample
       actions={
         <>
           <Button onClick={onCancel} disabled={busy}>Cancel</Button>
-          <Button intent="default" onClick={make} disabled={busy || !chosen}>{busy ? 'Making…' : 'Create Sample Graph'}</Button>
+          <Button intent="default" onClick={make} disabled={busy || !chosen}>{busy ? 'Creating the Sample Graph…' : 'Create Sample Graph'}</Button>
         </>
       }
     >
       <form
+        ref={form}
         className="studio-form"
         onSubmit={event => {
           event.preventDefault()
@@ -83,7 +91,7 @@ export function NewSampleGraph({ onMade, onCancel }: { onMade: (made: MadeSample
                 <>
                   {s.description}{' '}
                   <span className="desk-text-muted">
-                    From <a href={s.source.url} target="_blank" rel="noreferrer">{s.source.name}</a>, under the {s.licence} licence.
+                    From <a href={s.source.url} target="_blank" rel="noreferrer" style={{ color: 'var(--desk-link)' }}>{s.source.name}</a>, under the {s.licence} licence.
                   </span>
                 </>
               ),
